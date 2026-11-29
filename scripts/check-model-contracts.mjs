@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stagedSnapshot } from './staged-snapshot.mjs'
+import { lineOf } from './transaction-graph-lib.mjs'
 import { checkIpcWireParity } from './ipc-wire-parity.mjs'
 import {
   bareEntityImports,
@@ -23,6 +24,7 @@ import {
   isBooleanField,
   isMoneyLeafField,
   rustProductionText,
+  rustStringLiterals,
   rustStructDeclarations,
   rustStructFields,
   rustTauriCommandDeclarations,
@@ -89,6 +91,7 @@ const REQUIRED_FILES = [
   'src-tauri/crates/core/src/db/sea/ops/usage.rs',
   'src-tauri/crates/core/src/db/types.rs',
   'src-tauri/crates/provider-sdk/src/decimal.rs',
+  'src-tauri/crates/decimal/src/lib.rs',
   'src-tauri/crates/core/src/events.rs',
   'src-tauri/crates/core/src/hooks/mod.rs',
   'src-tauri/crates/core/src/logging/reader.rs',
@@ -1791,7 +1794,7 @@ for (const file of [...filesUnder('src-tauri/crates/core/src', ['.rs']), ...file
   }
 }
 
-const decimalFile = 'src-tauri/crates/provider-sdk/src/decimal.rs'
+const decimalFile = 'src-tauri/crates/decimal/src/lib.rs'
 const decimalSource = readAt(decimalFile)
 if (decimalSource == null) add(decimalFile, '缺少统一 Decimal 边界类型')
 for (const [pattern, message] of [
@@ -1828,6 +1831,7 @@ for (const [pattern, message] of [
 const ENTITY_DIR = 'src-tauri/crates/core/src/db/entity/'
 const RUST_CRATE_DIRS = [
   'src-tauri/crates/core/src',
+  'src-tauri/crates/decimal/src',
   'src-tauri/crates/provider-sdk/src',
   'src-tauri/crates/providers/src',
   'src-tauri/src',
@@ -1880,6 +1884,91 @@ for (const [file, source] of rustSources) {
     for (const match of text.matchAll(RAW_SQL)) {
       const line = text.slice(0, match.index).split('\n').length
       add(file, `第 ${line} 行禁止 ${match[0].replace(/\($/, '')}：原生 SQL 只经 db/sql.rs 与桥接 / 基线文件`)
+    }
+  }
+}
+
+// ── Server 扩展列的兼容契约（S0d）─────────────────────────────────────────────
+//
+// server 在每张 core 表上追加自己的列，靠 `x_` 前缀与 core 区分（meridian-server 计划
+// 的 DTO 分层：core entity = Base，server 表 = Base + x_ 扩展列）。这三条让 core 侧
+// 保持不知道它们存在，代价是任何一条被绕过时行为是静默的：
+//   2. core 的实体与迁移（mNNN_* 与 PostgreSQL 渲染 pg_text.rs）不得定义 `x_` 列——
+//      扩展列只属于 server 的迁移。pg_text 也在内，是因为结构等价会刻意忽略 `x_` 列：
+//      只靠读回比较，加进渲染的 x_ 列两边都看不见。
+//   4. PostgreSQL 渲染只许建新表或 ALTER，不许 DROP TABLE / RENAME TO / 重建拷贝：
+//      u_* schema 里那等于删数据，不是改形状（SQLite 的 m0002 重建在 PG 上没有对应物）。
+//   6. db/sql.rs 不许 SELECT *，业务代码不许按位置读列——server 加列之后，`*` 多出的
+//      列和索引位次都会让读取静默错位。
+{
+  const X_COLUMN = /\bx_[a-z0-9_]+\b/g
+  for (const [file, source] of rustSources) {
+    if (source == null || testOnlyFiles.has(file)) continue
+    const entityFile = file.startsWith(ENTITY_DIR)
+    const schemaMigration = /^src-tauri\/crates\/core\/src\/db\/sea\/migration\/(?:m[0-9]+_[^/]+|pg_text)\.rs$/.test(
+      file,
+    )
+    if (!entityFile && !schemaMigration) continue
+    // 实体列是 Rust 标识符，迁移的 DDL 在字符串里。注释里的示例两边都不算。
+    const found = entityFile
+      ? [...rustProductionText(source).matchAll(X_COLUMN)].map((match) => ({ column: match[0], index: match.index }))
+      : rustStringLiterals(source).flatMap((literal) =>
+          [...literal.text.matchAll(X_COLUMN)].map((match) => ({ column: match[0], index: literal.index })),
+        )
+    for (const { column, index } of found) {
+      add(
+        file,
+        `第 ${lineOf(source, index)} 行定义了 ${column}：x_ 列只属于 server 的扩展迁移，core 的实体与迁移渲染（含 pg_text.rs）不得定义它`,
+      )
+    }
+  }
+
+  const pgTextFile = 'src-tauri/crates/core/src/db/sea/migration/pg_text.rs'
+  const pgText = readAt(pgTextFile)
+  if (pgText != null) {
+    const forbidden = [
+      // `target_table` carries the verb prefixes it recognises ("drop table "),
+      // so a match must see the object name too, not just the two words. A
+      // normal string literal spells a quoted name as \"name\", hence the
+      // backslash in the class.
+      [/\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?[A-Za-z_"\\]/i, 'DROP TABLE'],
+      [/\bRENAME\s+TO\s+[A-Za-z_"\\]/i, 'RENAME TO'],
+      [/\bCREATE\s+TABLE\b[^;]*?\bAS\s+(?:SELECT|WITH)\b/i, 'CREATE TABLE … AS SELECT'],
+      [/\bINSERT\s+INTO\b[^;]*?\bSELECT\b/i, 'INSERT INTO … SELECT（重建拷贝）'],
+    ]
+    for (const literal of rustStringLiterals(pgText)) {
+      for (const [pattern, label] of forbidden) {
+        if (pattern.test(literal.text)) {
+          add(
+            pgTextFile,
+            `第 ${lineOf(pgText, literal.index)} 行的 PostgreSQL 渲染含有 ${label}：PG 只许建新表或 ALTER，禁止重建 core 表`,
+          )
+        }
+      }
+    }
+  }
+
+  const sqlFile = 'src-tauri/crates/core/src/db/sql.rs'
+  const sqlSource = readAt(sqlFile)
+  if (sqlSource != null) {
+    for (const literal of rustStringLiterals(sqlSource)) {
+      if (/(?:\bSELECT\s+\*|\b\w+\.\*)/i.test(literal.text)) {
+        add(
+          sqlFile,
+          `第 ${lineOf(sqlSource, literal.index)} 行有 SELECT *：列数与列序由数据库决定，server 的 x_ 列会让它错位；显式列出列`,
+        )
+      }
+    }
+  }
+  for (const [file, source] of rustSources) {
+    if (source == null || testOnlyFiles.has(file)) continue
+    if (STATEMENT_ALLOWED.has(file) || file.startsWith(STATEMENT_ALLOWED_DIR)) continue
+    const text = rustProductionText(source)
+    for (const match of text.matchAll(/\btry_get_by_index\b/g)) {
+      add(
+        file,
+        `第 ${lineOf(text, match.index)} 行禁止 try_get_by_index：按位置读列在 server 加 x_ 列后会静默错位，用列名 try_get`,
+      )
     }
   }
 }
