@@ -898,13 +898,11 @@ pub async fn delete_provider(app: tauri::AppHandle, request: ProviderDeleteReque
         .await
         .map_err(|e| e.to_string())?;
     finish_guarded_provider_mutation(guarded)?;
-    tokio::task::spawn_blocking(move || {
-        let key_name = provider_secret_name(&id);
-        let _ = secrets.delete(&SecretScope::Global, &SecretName::new(&key_name).unwrap());
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    let key_name = provider_secret_name(&id);
+    let _ = secrets
+        .delete(&SecretScope::Global, &SecretName::new(&key_name).unwrap())
+        .await;
+    Ok(())
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -937,27 +935,20 @@ pub async fn set_provider_key(app: tauri::AppHandle, request: ProviderKeyUpdateR
     let api_key = request.api_key;
     // The key is written inside the write that checked the barrier, so a review
     // cannot freeze this provider between the check and the new credential.
-    // The secret store is blocking I/O, so it runs off the runtime while the
-    // write waits for it.
     let guarded = services
         .db
         .write(async |tx| {
             if let Some(refused) = provider_barrier(tx, &pid, &conversation_ids).await? {
                 return Ok(Ok(refused));
             }
-            let (secrets, key_name, api_key) = (secrets.clone(), key_name.clone(), api_key.clone());
-            let stored = tokio::task::spawn_blocking(move || {
-                secrets
-                    .set(
-                        &SecretScope::Global,
-                        &SecretName::new(&key_name).expect("provider secret name is valid"),
-                        &api_key,
-                    )
-                    .map_err(|error| error.to_string())
-            })
-            .await
-            .map_err(|error| error.to_string())
-            .and_then(|stored| stored);
+            let stored = secrets
+                .set(
+                    &SecretScope::Global,
+                    &SecretName::new(&key_name).expect("provider secret name is valid"),
+                    &api_key,
+                )
+                .await
+                .map_err(|error| error.to_string());
             if let Err(error) = stored {
                 return Ok(Err(error));
             }
@@ -980,6 +971,7 @@ pub async fn test_provider_key(app: tauri::AppHandle, request: ProviderKeyTestRe
     match services
         .secrets
         .get(&SecretScope::Global, &SecretName::new(&key_name).unwrap())
+        .await
     {
         Ok(value) => Ok(value.is_some()),
         Err(e) => {
@@ -1117,7 +1109,7 @@ pub async fn list_provider_models(
     // demanding one would make the picker unusable for a login that never has
     // one. Everything else still fails here rather than sending an anonymous
     // request that comes back as an unexplained 401.
-    let api_key = match get_provider_api_key(&secrets, &provider_id) {
+    let api_key = match get_provider_api_key(&secrets, &provider_id).await {
         Some(key) => key,
         None if transport_profile == "chatgpt_codex" || transport_profile == "local_native" => String::new(),
         None => return Err("API Key not set for this provider".into()),
@@ -1189,7 +1181,9 @@ pub async fn get_provider_balance(
         return Ok(None);
     }
 
-    let api_key = get_provider_api_key(&secrets, &provider_id).ok_or("API Key not set for this provider")?;
+    let api_key = get_provider_api_key(&secrets, &provider_id)
+        .await
+        .ok_or("API Key not set for this provider")?;
     meridian_core::provider::balance::fetch_balance(identity, &api_key)
         .await
         .map(|balance| Some(balance.into()))

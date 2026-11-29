@@ -41,6 +41,7 @@ pub async fn set_secret(app: tauri::AppHandle, request: SecretUpsertRequest) -> 
     services
         .secrets
         .set(&SecretScope::Global, &name, &request.value)
+        .await
         .map_err(|e| e.to_string())
 }
 
@@ -51,6 +52,7 @@ pub async fn get_secret(app: tauri::AppHandle, request: SecretReadRequest) -> Re
     services
         .secrets
         .get(&SecretScope::Global, &name)
+        .await
         .map_err(|e| e.to_string())
 }
 
@@ -61,6 +63,7 @@ pub async fn delete_secret(app: tauri::AppHandle, request: SecretDeleteRequest) 
     services
         .secrets
         .delete(&SecretScope::Global, &name)
+        .await
         .map_err(|e| e.to_string())
 }
 

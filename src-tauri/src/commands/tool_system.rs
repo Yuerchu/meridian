@@ -305,22 +305,24 @@ impl ServiceKey {
 }
 
 #[tauri::command]
-pub fn set_service_key(app: tauri::AppHandle, request: ServiceKeyUpdateRequest) -> Result<(), String> {
+pub async fn set_service_key(app: tauri::AppHandle, request: ServiceKeyUpdateRequest) -> Result<(), String> {
     let services = app.services();
     let name = SecretName::new(request.service.secret_name()).expect("service key names are static and valid");
     services
         .secrets
         .set(&SecretScope::Global, &name, &request.key)
+        .await
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn test_service_key(app: tauri::AppHandle, request: ServiceKeyTestRequest) -> Result<bool, String> {
+pub async fn test_service_key(app: tauri::AppHandle, request: ServiceKeyTestRequest) -> Result<bool, String> {
     let services = app.services();
     let name = SecretName::new(request.service.secret_name()).expect("service key names are static and valid");
     services
         .secrets
         .get(&SecretScope::Global, &name)
+        .await
         .map(|value| value.is_some())
         .map_err(|error| error.to_string())
 }

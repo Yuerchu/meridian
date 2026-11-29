@@ -1979,6 +1979,10 @@ async fn chat_inner(
         files_root: files_root.clone(),
         accept_edits,
         keep_recent,
+        // The desktop turn has no speaker gate and no session-scoped channel
+        // hooks; both are inherited by sub-agents on the OneBot runner (H1).
+        authorizer: None,
+        extra_turn_hooks: Vec::new(),
     };
 
     // The loop itself is shared with the OneBot runner now. What stays here is

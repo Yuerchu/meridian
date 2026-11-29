@@ -811,10 +811,10 @@ macro_rules! with_all_commands {
             async commands::tool_system => delete_tool_preset(
                 request: $crate::commands::tool_system::ToolPresetDeleteRequest,
             ),
-            sync commands::tool_system => set_service_key(
+            async commands::tool_system => set_service_key(
                 request: $crate::commands::tool_system::ServiceKeyUpdateRequest,
             ),
-            sync commands::tool_system => test_service_key(
+            async commands::tool_system => test_service_key(
                 request: $crate::commands::tool_system::ServiceKeyTestRequest,
             ),
         }

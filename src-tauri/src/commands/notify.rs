@@ -324,12 +324,12 @@ pub async fn list_notification_webhooks(app: tauri::AppHandle) -> Result<Notific
         .await
         .map_err(|error| error.to_string())?;
 
-    rows.into_iter()
-        .map(|row| {
-            let has_secret = notify::read_webhook_secret(&services.secrets, &row.id).is_some();
-            NotificationWebhookInfoResponse::build(row, has_secret)
-        })
-        .collect()
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let has_secret = notify::read_webhook_secret(&services.secrets, &row.id).await.is_some();
+        items.push(NotificationWebhookInfoResponse::build(row, has_secret)?);
+    }
+    Ok(items)
 }
 
 #[tauri::command]
@@ -377,7 +377,7 @@ pub async fn create_notification_webhook(
 
     // After the row, so a keyring failure cannot leave a secret behind for an
     // id nothing points at.
-    notify::write_webhook_secret(&services.secrets, &id, request.secret.0.as_deref())?;
+    notify::write_webhook_secret(&services.secrets, &id, request.secret.0.as_deref()).await?;
     let has_secret = request.secret.0.is_some_and(|secret| !secret.is_empty());
     NotificationWebhookInfoResponse::build(row, has_secret)
 }
@@ -407,7 +407,7 @@ pub async fn update_notification_webhook(
         .await
         .map_err(|error| error.to_string())?;
 
-    notify::write_webhook_secret(&services.secrets, &request.id, request.secret.0.as_deref())?;
+    notify::write_webhook_secret(&services.secrets, &request.id, request.secret.0.as_deref()).await?;
     let has_secret = request.secret.0.is_some_and(|secret| !secret.is_empty());
     NotificationWebhookInfoResponse::build(row, has_secret)
 }
@@ -428,7 +428,7 @@ pub async fn delete_notification_webhook(
     // After the row is gone: a keyring entry with no row is unreachable, while
     // a row with no secret would silently send unsigned requests to a vendor
     // that requires a signature.
-    notify::write_webhook_secret(&services.secrets, &id, None)
+    notify::write_webhook_secret(&services.secrets, &id, None).await
 }
 
 /// Send one test alert to one endpoint.
