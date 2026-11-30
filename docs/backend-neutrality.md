@@ -4,23 +4,24 @@ SeaORM 侧的新代码只用查询构建器和 `sea_query`，原生 SQL 只经 `
 SQLite 专属构造在迁移到 SeaORM 时打 `// backend: sqlite-only` 标记并登记在这里，
 PostgreSQL 服务端版本动工时按这份清单逐项给出对应实现。
 
-**ops 层已经跑在 PostgreSQL 上（S0b，2026-11-28）。** `db::sea::ops`、`agent::*` 与 `db::sql`
-的测试在两个后端上各跑一遍，CI 有独立的 postgres job（core `postgres` feature +
-`MERIDIAN_PG_URL`，另跑该 feature 的 clippy）；
-测试库由 `db/sea/migration/pg.rs` 从迁移后的 SQLite schema 读回并翻译。下面「查询构建器里的 SQLite 片段」
-与「依赖 SQLite 语义的构建器查询」两节因此清空了，`db/sql.rs` 一节的待办也已兑现——留着表头是
+**ops 层与生产 PostgreSQL 迁移器已经合入 core main（S0a–S0d，2026-11-29，PR #103，`e963188`），
+本仓已 pin 到该提交。**
+`db::sea::ops`、`agent::*`、`db::sql` 与 PG 迁移等价测试在两个后端上各跑一遍，CI 有独立的
+postgres job（core `postgres` feature + `MERIDIAN_PG_URL`，另跑该 feature 的 clippy）。
+测试库也由 `db/sea/migration/pg.rs` 的**生产 `PgMigrator`** 建立，不再从 SQLite schema 翻译，
+更没有「PostgreSQL 拒绝就跳过」的路径。下面「查询构建器里的 SQLite 片段」与
+「依赖 SQLite 语义的构建器查询」两节因此清空了，`db/sql.rs` 一节的待办也已兑现——留着表头是
 因为模型契约检查器按节名核对，新增一条 SQLite 专属构造时它仍然要求登记在原位。
 
-还没做的在 S0c：PostgreSQL 的**迁移器**。今天的 PG schema 是测试翻译器建的，75 条 `CHECK`、
-12 条部分索引过滤、3 个触发器里凡 PostgreSQL 拒绝的都被跳过并打印，而不是给出对应文本。
+S0d 的 server 扩展列兼容门禁见下一节；多用户 `control` / `u_<uid>` 容器则属于 PR6。
 
 三处两个后端故意不同，都不是待办：
 - **事务**（`db/sea/cap.rs`）：`Db::write` 在 PostgreSQL 上首句取 `pg_advisory_xact_lock(lock_key)`，
   等价于 SQLite 的 `BEGIN IMMEDIATE`「一次一个写者」；`Db::read` 用 `REPEATABLE READ`，对应
   deferred 读的单快照语义。键按 schema 取，所以不同用户的写者互不阻塞。去掉这一句，
   `db::sea::ops` 的 4 个并发测试在 PostgreSQL 上变红。
-- **延迟外键**（`db/sea/migration/pg.rs` 的 `DEFERRED_FOREIGN_KEYS`）：`conversations.head_message_id` 在
-  PostgreSQL 上是 `DEFERRABLE INITIALLY DEFERRED`。删子树时它指向正在消失的行，修正它的
+- **延迟外键**（`db/sea/migration/pg_text.rs` 的基线外键渲染）：
+  `conversations.head_message_id` 在 PostgreSQL 上是 `DEFERRABLE INITIALLY DEFERRED`。删子树时它指向正在消失的行，修正它的
   `ON DELETE SET NULL` 还没跑，而 message-count 触发器已经更新了同一条 conversation；
   PostgreSQL 会在那次更新上校验这个键，SQLite 不会（更新没碰键列）。
 - **注入失败的测试手段**（`db/sea/mod.rs` 的 `refuse_message_writes_for_tests` /
@@ -34,22 +35,49 @@ PostgreSQL 服务端版本动工时按这份清单逐项给出对应实现。
 下面三类是原样透传的 SQLite 文本，由 `migration/mod.rs` 里带 `backend: sqlite-only`
 注释的三个辅助函数接收：
 
-| 构造 | 数量 | 透传方式 | PostgreSQL 时要做的事 |
+| 构造 | 数量 | 透传方式 | PostgreSQL 实现 |
 |---|---|---|---|
-| 触发器（`messages` 的 `sort_order` 推进、`conversations.message_count` 增减） | 3 | `trigger(sql)` | 改写为 PL/pgSQL 触发器函数——测试翻译器（`db/sea/migration/pg.rs` 的 `TRIGGERS`）已有这三条的 PL/pgSQL 版本，S0c 的迁移器搬过去即可；翻译器遇到没登记的触发器会 panic |
-| 部分索引的 `WHERE` 过滤 | 12 | `index(.., Some(filter))` | 语法基本通用，逐条核对引号与函数。翻译器当前把它们当「可选」语句：PostgreSQL 拒绝就跳过并打印，所以测试库少的是索引而不是约束 |
-| `CHECK` 表达式（`json_valid`、`typeof`、`GLOB`、`instr`、枚举 `IN`、金额格式） | 75 | `check(expr)` | `json_valid`→`jsonb` 类型、`GLOB`→正则、`typeof`→列类型本身保证。同上按「可选」跳过——**所以今天 PG 测试库的约束比 SQLite 弱，S0c 之前别把它当等价** |
+| 触发器（`messages` 的 `sort_order` 推进、`conversations.message_count` 增减） | 3 | `trigger(sql)` | **已做**：`pg_text.rs` 给出 PL/pgSQL 函数与触发器；遇到未登记的 SQLite 对象直接拒绝迁移 |
+| 部分索引的 `WHERE` 过滤 | 12 | `index(.., Some(filter))` | **已做**：这些谓词都是标准 SQL，全部保留；PG 读回时把 `IN` 的 `= ANY(ARRAY…)` 写法与多余括号归一后逐条比对 |
+| `CHECK` 表达式（`json_valid`、`typeof`、`GLOB`、`instr`、枚举 `IN`、金额格式） | 75 | `check(expr)` | **已做**：标准 SQL 原样保留；金额与 sha256 转正则；JSON 用 schema 内的 immutable 校验函数，非法 JSON 返回 false 而不是抛另一种错误。任何残留 SQLite token 都是迁移错误，不能跳过 |
 
 数量由 `db/sea/equivalence_tests.rs` 里的常量钉住，改了基线会先在那里红。
 
 ## 基线之后的迁移
 
-基线之后的每个迁移整文件是 SQLite 文本（`sqlite_statements()`，`diesel_test_db` 执行同一份），
-非 SQLite 后端在 `up` 里直接拒绝：PostgreSQL 的 schema 从约束完整的形状起步，不需要这些改表步骤。
+SQLite 的 `Migrator` 保持原样；`migration::pg::migrate` 用同名 `PgMigrator` 覆盖 baseline 与
+m0002–m0019。逐条 PG 语句集中在 `migration/pg_text.rs`：m0002 只补 slug CHECK，不做 SQLite
+式重建；m0004 是旧 SQLite 贴纸数据修复，在 PG 上为空操作；m0010 / m0018 / m0019 按 entity
+宽度把时间与序号列建成 BIGINT。PG 永不「建新表-拷贝-删旧表」——`no_postgres_migration_rebuilds_a_table`
+把整条链渲染后检查，模型契约检查器另有同一条文字规则。
 
-| 迁移 | SQLite 专属的部分 | PostgreSQL 时要做的事 |
-|---|---|---|
-| `m0002_skill_keys` | 建新表、拷贝、删旧表、改名的重建（SQLite 不能给已有列补 `NOT NULL`/`CHECK`）；`CHECK` 用 `GLOB '*[^-a-z0-9]*'`；`PRAGMA foreign_keys` 守卫与 `foreign_key_check` 收尾检查 | 建表时直接写 `dir_name text NOT NULL PRIMARY KEY CHECK (dir_name ~ '^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$')`，不需要迁移 |
+`TableSet::All` 建完整 core 表；`TableSet::Server` 是显式 allowlist（含 dream / skills /
+media_generations，排除 ACP、board、journal、plan、后台任务、旧表情与语料冷表等）。指向被排除表的
+外键不建立。`postgres_migrator_covers_every_sqlite_migration` 保证以后 SQLite 新增迁移时，
+PG 必须同步登记，不能只改一边。
+
+## server 扩展列（S0d）
+
+server 的每个 `u_<uid>` schema 在 core 表上追加自己的列，靠 `x_` 前缀与 core 区分（server 计划
+的 DTO 分层：core entity = Base，server 表 = Base + `x_` 扩展列 + 独占表）。core 不知道它们
+存在，由五条门禁保证：
+
+1. **core 不定义 `x_` 列。** 实体、`mNNN_*` 迁移与 PostgreSQL 渲染 `pg_text.rs` 里出现
+   `x_` 标识符即红——扩展列只属于 server 自己的迁移。把 `pg_text.rs` 也算在内，是因为下面
+   第 3 条刻意忽略 `x_` 列：只靠结构读回比较，加进渲染的 x_ 列两边都看不见
+   （`check-model-contracts.mjs` 规则 2）。
+2. **扩展列必须可空或带 DEFAULT。** CI 的 postgres job 第二遍以 `MERIDIAN_PG_TEST_X_COLUMNS=1`
+   给每张 core 表加 `x_note TEXT` 与 `x_tier BIGINT NOT NULL DEFAULT 0`，重跑同一批测试。
+   core 的 INSERT 只写自己知道的列；把 `DEFAULT 0` 去掉，13 个 conversation ops 测试立刻因
+   `null value in column "x_tier"` 变红。`extension_column_without_a_default_breaks_core_inserts`
+   把这条反例固定下来。
+3. **结构等价只忽略 `x_` 列。** `introspect_pg::assert_equivalent` 比较前滤掉 PostgreSQL 的
+   `x_` 列，其余任何 SQLite 没有的列仍然报错；单元反例钉住这条过滤器的边界。
+4. **PostgreSQL 只 ALTER。** `pg_text.rs` 的渲染出现 `DROP TABLE` / `RENAME TO` /
+   `INSERT INTO … SELECT` / `CREATE TABLE … AS SELECT` 都失败（规则 4）。
+5. **按名字读列。** `db/sql.rs` 不许 `SELECT *`，业务代码不许 `try_get_by_index`
+   （`STATEMENT_ALLOWED` 与迁移目录读 PRAGMA 结果，例外）——server 加列之后，`*` 多出来的列
+   和索引位次都是静默错位（规则 6）。
 
 ## 等价验收怎么证明基线对
 
@@ -60,6 +88,14 @@ PostgreSQL 服务端版本动工时按这份清单逐项给出对应实现。
 - 行为：一组每条约束各一行的反例在两个库上都必须被同一类约束拒绝，另有一组去掉唯一
   缺陷的对照行在两边都必须被接受。
 - 生成器：`render(读回放库)` 的文本必须与入库文件逐字相同。
+
+PostgreSQL 另有三层等价验收：
+- `migration/introspect_pg.rs` 读回最终 PG schema，与 SQLite 的最终 `introspect::Schema` 逐表比较
+  列、主外键、唯一约束、索引和触发器。CHECK 的正文因方言而不同，所以比较数量，不假装字符串相等。
+- 复用基线的 ACCEPTED / REFUSED / REFUSED_BY_A_KEY 行为样例：合法行两端接受，非法行两端以同类
+  约束拒绝。变异验证把金额 CHECK 弱化成 `TRUE`，PG 行为门禁立即接受非法值并变红。
+- 对同一连接再跑一次 `PgMigrator::up`，证明没有待执行迁移时会幂等返回；Server 表集另外断言
+  实际表名与 allowlist 完全一致。
 
 ## 查询构建器里的 SQLite 片段
 

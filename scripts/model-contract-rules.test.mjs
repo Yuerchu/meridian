@@ -9,6 +9,7 @@ import {
   isBooleanField,
   isMoneyLeafField,
   rustProductionText,
+  rustStringLiterals,
   rustStructDeclarations,
   rustStructFields,
   rustTauriCommandDeclarations,
@@ -196,6 +197,29 @@ test('does not reject explicit errors or non-contract optional probes', () => {
     let values = maybe.map(|value| serde_json::from_value(value).unwrap()).unwrap_or_default();
   `
   assert.deepEqual(forbiddenJsonFallbacks(source), [])
+})
+
+test('string literals are read while comments, lifetimes and char literals are skipped', () => {
+  const source = `// "SELECT * FROM comments"
+/* r#"SELECT * FROM block comments"# */
+let a = "SELECT id FROM t";
+let b = r#"ALTER TABLE "skills" ADD COLUMN x_note TEXT"#;
+let c = br##"raw with "quotes" inside"##;
+let d = "escaped \\"quote\\" stays";
+let life: &'a str = 'x';
+let newline = '\\n';`
+  assert.deepEqual(
+    rustStringLiterals(source).map((literal) => literal.text),
+    [
+      'SELECT id FROM t',
+      'ALTER TABLE "skills" ADD COLUMN x_note TEXT',
+      'raw with "quotes" inside',
+      'escaped \\"quote\\" stays',
+    ],
+  )
+  // The offsets are the literal's own, so a finding can report the line the SQL is on.
+  const b = rustStringLiterals(source)[1]
+  assert.equal(source.slice(b.index, b.index + 2), 'r#')
 })
 
 // ── SeaORM 一侧 ────────────────────────────────────────────────────────────────

@@ -211,6 +211,63 @@ export function forbiddenJsonFallbacks(source) {
 // 所以 SQL 字符串里的 `Statement` 字样和文档注释里的示例都骗不到它们。
 
 /**
+ * 源文件里的字符串字面量内容，跳过注释（`blank` 抹掉的恰是规则要读的东西：
+ * 迁移的 DDL、`db/sql.rs` 的 SQL、PG 渲染的语句都住在字符串里，而注释里的示例
+ * 不算数）。`index` 是字面量起始偏移，用来报行号。
+ */
+export function rustStringLiterals(source) {
+  const literals = []
+  const n = source.length
+  let i = 0
+  while (i < n) {
+    const char = source[i]
+    const next = source[i + 1]
+    if (char === '/' && next === '/') {
+      while (i < n && source[i] !== '\n') i += 1
+      continue
+    }
+    if (char === '/' && next === '*') {
+      let depth = 1
+      i += 2
+      while (i < n && depth > 0) {
+        if (source[i] === '/' && source[i + 1] === '*') {
+          depth += 1
+          i += 2
+        } else if (source[i] === '*' && source[i + 1] === '/') {
+          depth -= 1
+          i += 2
+        } else i += 1
+      }
+      continue
+    }
+    const raw = /^b?r(#*)"/.exec(source.slice(i, i + 40))
+    if (raw) {
+      const start = i + raw[0].length
+      const close = `"${raw[1]}`
+      const end = source.indexOf(close, start)
+      literals.push({ text: source.slice(start, end < 0 ? n : end), index: i })
+      i = end < 0 ? n : end + close.length
+      continue
+    }
+    if (char === '"') {
+      let j = i + 1
+      while (j < n && source[j] !== '"') j += source[j] === '\\' ? 2 : 1
+      literals.push({ text: source.slice(i + 1, j), index: i })
+      i = j + 1
+      continue
+    }
+    if (char === "'") {
+      // 字符字面量 `'x'`；否则是生命周期 `'a`，原样走过。
+      const literal = /^'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'/.exec(source.slice(i, i + 12))
+      i += literal ? literal[0].length : 1
+      continue
+    }
+    i += 1
+  }
+  return literals
+}
+
+/**
  * `schema.snapshot.sql` 里 `CREATE TABLE "table" ( … )` 的括号内文本。
  *
  * 表由 sea-query 渲染在一行上，但 CHECK 子句保留原文、会跨行，所以不能按行取；
