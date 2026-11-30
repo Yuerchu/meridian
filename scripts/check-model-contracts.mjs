@@ -457,23 +457,11 @@ requireRustFields('src-tauri/src/commands/tool_system.rs', 'CustomToolUpdateRequ
   parameters_schema: /^Option<serde_json::Map<String, serde_json::Value>>$/,
 })
 requireRustFields('src-tauri/src/commands/tool_system.rs', 'CustomToolCreateRequest', {
-  category_id: /^RequiredNullable<String>$/,
   parameters_schema: /^RequiredNullable<serde_json::Map<String, serde_json::Value>>$/,
   args_template: /^RequiredNullable<String>$/,
   working_directory: /^RequiredNullable<String>$/,
   timeout_ms: /^RequiredNullable<i32>$/,
   permission: /^RequiredNullable<Permission>$/,
-})
-requireRustFields(entityResponseFile, 'ToolPresetInfoResponse', {
-  tool_names: /^Vec<String>$/,
-})
-requireRustFields('src-tauri/src/commands/tool_system.rs', 'ToolPresetUpdateRequest', {
-  id: /^String$/,
-  tool_names: /^Option<Vec<String>>$/,
-})
-requireRustFields('src-tauri/src/commands/tool_system.rs', 'ToolPresetCreateRequest', {
-  description: /^RequiredNullable<String>$/,
-  tool_names: /^Vec<String>$/,
 })
 requireRustFields(entityResponseFile, 'ModelConfigInfoResponse', {
   profile: /^ModelProfileInfoResponse$/,
@@ -629,8 +617,6 @@ const rustNamedCommandRequests = [
   ['src-tauri/src/commands/skill.rs', 'update_skill', 'SkillUpdateRequest'],
   ['src-tauri/src/commands/tool_system.rs', 'create_custom_tool', 'CustomToolCreateRequest'],
   ['src-tauri/src/commands/tool_system.rs', 'update_custom_tool', 'CustomToolUpdateRequest'],
-  ['src-tauri/src/commands/tool_system.rs', 'create_tool_preset', 'ToolPresetCreateRequest'],
-  ['src-tauri/src/commands/tool_system.rs', 'update_tool_preset', 'ToolPresetUpdateRequest'],
   ['src-tauri/src/commands/journal.rs', 'get_journal_blame', 'JournalBlameRequest'],
   ['src-tauri/src/commands/journal.rs', 'list_journal_versions', 'JournalFileHistoryRequest'],
   ['src-tauri/src/commands/journal.rs', 'read_journal_version', 'JournalVersionContentRequest'],
@@ -2447,7 +2433,6 @@ requireTypescriptFields(typesFile, 'CustomToolUpdateRequest', {
   parameters_schema: /^Record<string, unknown>$/,
 })
 requireTypescriptFields(typesFile, 'CustomToolCreateRequest', {
-  category_id: /^string \| null$/,
   parameters_schema: /^Record<string, unknown> \| null$/,
   args_template: /^string \| null$/,
   working_directory: /^string \| null$/,
@@ -2455,24 +2440,12 @@ requireTypescriptFields(typesFile, 'CustomToolCreateRequest', {
   permission: /^ToolPermission \| null$/,
 })
 requireTypescriptRequiredFields(typesFile, 'CustomToolCreateRequest', [
-  'category_id',
   'parameters_schema',
   'args_template',
   'working_directory',
   'timeout_ms',
   'permission',
 ])
-requireTypescriptFields(typesFile, 'ToolPresetInfoResponse', {
-  tool_names: /^string\[\]$/,
-})
-requireTypescriptFields(typesFile, 'ToolPresetUpdateRequest', {
-  id: /^string$/,
-  tool_names: /^string\[\]$/,
-})
-requireTypescriptFields(typesFile, 'ToolPresetCreateRequest', {
-  description: /^string \| null$/,
-})
-requireTypescriptRequiredFields(typesFile, 'ToolPresetCreateRequest', ['description'])
 requireTypescriptFields(typesFile, 'ModelConfigInfoResponse', {
   profile: /^ModelProfileInfoResponse$/,
   overrides_pricing: /^boolean$/,
@@ -2660,13 +2633,13 @@ if (/body\.ok\s+as\s+T\b/.test(transportSource ?? '') || /return\s+body\.ok\b/.t
   add(transportFile, 'invoke response 禁止 generic cast / unknown passthrough')
 }
 if (
-  !/pub\(crate\) const API_REV:\s*u32\s*=\s*5;/.test(remoteHttp ?? '') ||
-  !/pub\(crate\) const MIN_CLIENT_REV:\s*u32\s*=\s*5;/.test(remoteHttp ?? '')
+  !/pub\(crate\) const API_REV:\s*u32\s*=\s*6;/.test(remoteHttp ?? '') ||
+  !/pub\(crate\) const MIN_CLIENT_REV:\s*u32\s*=\s*6;/.test(remoteHttp ?? '')
 ) {
-  add(remoteHttpFile, 'Rust API_REV 与 MIN_CLIENT_REV 必须共同锁定为 5')
+  add(remoteHttpFile, 'Rust API_REV 与 MIN_CLIENT_REV 必须共同锁定为 6')
 }
-if (!/export const CLIENT_API_REV\s*=\s*5\b/.test(transportSource ?? '')) {
-  add(transportFile, 'TypeScript CLIENT_API_REV 必须与 Rust API_REV 共同锁定为 5')
+if (!/export const CLIENT_API_REV\s*=\s*6\b/.test(transportSource ?? '')) {
+  add(transportFile, 'TypeScript CLIENT_API_REV 必须与 Rust API_REV 共同锁定为 6')
 }
 
 // IPC standardization gate (`.claude/rules/ipc.md`):

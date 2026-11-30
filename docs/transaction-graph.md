@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：255
+- 事务根（非测试）：249
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -15,14 +15,13 @@
 
 ## ops 模块的事务连通分量
 
-- 30 个：acp_context_delivery acp_session acp_session_notice assistant audit background_task board_task cached_model composer_draft conversation dream mcp_server memory message message_context_item model_config model_price model_profile plan plan_review preference project provider queue queued_prompt_context_item skill_binding todo tool_preset turn usage
+- 29 个：acp_context_delivery acp_session acp_session_notice assistant audit background_task board_task cached_model composer_draft conversation dream mcp_server memory message message_context_item model_config model_price model_profile plan plan_review preference project provider queue queued_prompt_context_item skill_binding todo turn usage
 - 1 个：custom_tool
 - 1 个：journal
 - 1 个：media_generation
 - 1 个：notification
 - 1 个：redaction_rule
 - 1 个：skill
-- 1 个：tool_category
 
 ## 事务根
 
@@ -88,7 +87,7 @@
 | `src-tauri/crates/core/src/agent/skills.rs` › `sync_index` | sea-write | skill |
 | `src-tauri/crates/core/src/agent/sub_agent_runner.rs` › `open_conversation` | sea-write | audit, conversation, memory, message, model_config, model_profile, provider, turn |
 | `src-tauri/crates/core/src/agent/todo_context.rs` › `plan_todo_injection` | sea-read | todo |
-| `src-tauri/crates/core/src/agent/turn_config.rs` › `resolve_on` | sea-read | plan, plan_review, skill_binding, tool_preset |
+| `src-tauri/crates/core/src/agent/turn_config.rs` › `resolve_on` | sea-read | plan, plan_review, skill_binding |
 | `src-tauri/crates/core/src/agent/turn_record.rs` › `begin_triggered` | sea-write | turn |
 | `src-tauri/crates/core/src/agent/turn_record.rs` › `finish` | sea-write | turn |
 | `src-tauri/crates/core/src/agent/turn_record.rs` › `note_phase` | sea-write | turn |
@@ -98,9 +97,6 @@
 | `src-tauri/crates/core/src/bootstrap.rs` › `bootstrap_with_secrets` | sea-write | assistant |
 | `src-tauri/crates/core/src/bootstrap.rs` › `bootstrap_with_secrets` | sea-write | assistant, provider |
 | `src-tauri/crates/core/src/bootstrap.rs` › `bootstrap_with_secrets` | sea-write | notification |
-| `src-tauri/crates/core/src/bootstrap.rs` › `seed_tool_catalog` | sea-write | tool_category |
-| `src-tauri/crates/core/src/bootstrap.rs` › `seed_tool_catalog` | sea-write | tool_preset |
-| `src-tauri/crates/core/src/bootstrap.rs` › `seed_tool_catalog` | sea-write | tool_preset |
 | `src-tauri/crates/core/src/bootstrap.rs` › `startup_recovery` | sea-write | background_task |
 | `src-tauri/crates/core/src/bootstrap.rs` › `startup_recovery` | sea-write | memory |
 | `src-tauri/crates/core/src/bootstrap.rs` › `startup_recovery` | sea-write | memory |
@@ -175,14 +171,14 @@
 | `src-tauri/src/commands/board.rs` › `update_board_task` | sea-write | board_task |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-nested | audit, memory, model_config, model_profile, provider |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-read | acp_session, assistant, board_task, conversation, message, project |
-| `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-read | cached_model, mcp_server, model_config, plan, plan_review, preference, provider, skill_binding, tool_preset |
+| `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-read | cached_model, mcp_server, model_config, plan, plan_review, preference, provider, skill_binding |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-read | conversation, message |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-write | audit, conversation, memory, model_config, model_profile, provider |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-write | audit, memory, message, message_context_item, model_config, model_profile, provider, queue, queued_prompt_context_item |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-write | message, turn |
 | `src-tauri/src/commands/chat.rs` › `read_plan` | sea-read | plan_review |
 | `src-tauri/src/commands/chat.rs` › `read_plan` | sea-write | plan_review |
-| `src-tauri/src/commands/chat.rs` › `rebuild` | sea-read | mcp_server, plan, plan_review, preference, skill_binding, tool_preset |
+| `src-tauri/src/commands/chat.rs` › `rebuild` | sea-read | mcp_server, plan, plan_review, preference, skill_binding |
 | `src-tauri/src/commands/chat.rs` › `submit_plan` | sea-write | plan_review |
 | `src-tauri/src/commands/chat.rs` › `submit_plan` | sea-write | plan_review |
 | `src-tauri/src/commands/chat.rs` › `submit_plan` | sea-write | plan_review |
@@ -192,7 +188,7 @@
 | `src-tauri/src/commands/composer_draft.rs` › `read_draft` | sea-read | composer_draft, conversation |
 | `src-tauri/src/commands/composer_draft.rs` › `write_draft` | sea-write | composer_draft |
 | `src-tauri/src/commands/conversation.rs` › `apply_conversation_update` | sea-write | conversation |
-| `src-tauri/src/commands/conversation.rs` › `assemble_system_prompt` | sea-read | cached_model, mcp_server, model_config, plan, plan_review, preference, provider, skill_binding, tool_preset |
+| `src-tauri/src/commands/conversation.rs` › `assemble_system_prompt` | sea-read | cached_model, mcp_server, model_config, plan, plan_review, preference, provider, skill_binding |
 | `src-tauri/src/commands/conversation.rs` › `create_conversation` | sea-write | assistant, conversation |
 | `src-tauri/src/commands/conversation.rs` › `delete_conversation_tree` | sea-read | conversation |
 | `src-tauri/src/commands/conversation.rs` › `delete_conversation_tree` | sea-write | conversation |
@@ -270,11 +266,8 @@
 | `src-tauri/src/commands/skill.rs` › `update_skill` | sea-write | skill |
 | `src-tauri/src/commands/todo.rs` › `get_todo_list` | sea-read | todo |
 | `src-tauri/src/commands/tool_system.rs` › `create_custom_tool` | sea-write | custom_tool |
-| `src-tauri/src/commands/tool_system.rs` › `create_tool_preset` | sea-write | tool_preset |
 | `src-tauri/src/commands/tool_system.rs` › `delete_custom_tool` | sea-write | custom_tool |
-| `src-tauri/src/commands/tool_system.rs` › `delete_tool_preset` | sea-write | tool_preset |
 | `src-tauri/src/commands/tool_system.rs` › `update_custom_tool` | sea-write | custom_tool |
-| `src-tauri/src/commands/tool_system.rs` › `update_tool_preset` | sea-write | tool_preset |
 | `src-tauri/src/commands/usage.rs` › `get_usage_cache_misses` | sea-read | usage |
 | `src-tauri/src/commands/usage.rs` › `get_usage_report` | sea-read | model_config, usage |
 | `src-tauri/src/commands/usage.rs` › `list_usage_gaps` | sea-read | model_config, usage |

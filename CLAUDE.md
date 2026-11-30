@@ -124,7 +124,7 @@ A new decision about one subsystem goes into that subsystem's file.
   store a JSON object or collection, but requests and responses expose its typed
   object/array form. Decode errors fail the boundary; they never become `{}`,
   `[]`, a default value, or an opaque JSON string. In particular this applies to
-  assistant tool lists, tool presets, model capability/pricing/tool settings,
+  assistant tool lists, model capability/pricing/tool settings,
   and MCP args/env/headers.
 - **No forward-compatibility fallbacks in first-party contracts.** Unknown enum
   variants, discriminator values, object fields, malformed JSON, and obsolete

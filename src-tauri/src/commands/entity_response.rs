@@ -8,30 +8,11 @@ use meridian_core::db::entity::memory::{DeletedBy, MemoryScope, MemoryType, Orig
 use meridian_core::db::entity::skill::SkillSource;
 use meridian_core::db::entity::{
     assistant, conversation, custom_tool, journal_version, mcp_server, memory, memory_subject, model_config,
-    model_profile, project, provider, queued_prompt, skill, todo_item, todo_list, tool_category, tool_preset,
+    model_profile, project, provider, queued_prompt, skill, todo_item, todo_list,
 };
 use meridian_core::db::sea::ops::todo::TodoListView;
 use meridian_core::db::types::Json;
 use std::collections::BTreeMap;
-
-macro_rules! entity_response {
-    ($row:path, $info:ident, $list:ident, { $($field:ident: $ty:ty),* $(,)? }) => {
-        #[derive(Debug, Clone, serde::Serialize)]
-        pub struct $info {
-            $(pub $field: $ty,)*
-        }
-
-        impl From<$row> for $info {
-            fn from(row: $row) -> Self {
-                Self {
-                    $($field: row.$field,)*
-                }
-            }
-        }
-
-        pub type $list = Vec<$info>;
-    };
-}
 
 /// The complete set of first-party conversation kinds exposed over IPC.
 ///
@@ -278,7 +259,6 @@ pub struct AssistantInfoResponse {
     pub enabled_tools: Option<Vec<String>>,
     pub thinking_enabled: bool,
     pub thinking_budget: Option<i32>,
-    pub tool_preset_id: Option<String>,
     pub auto_compact_enabled: bool,
     pub cache_ttl: Option<meridian_core::provider::PromptCacheTtl>,
     pub cache_expiry_policy: meridian_core::agent::cache_warmer::CacheExpiryPolicy,
@@ -310,7 +290,6 @@ impl From<assistant::Model> for AssistantInfoResponse {
             enabled_tools: row.enabled_tools.map(Json::into_inner),
             thinking_enabled: row.thinking_enabled.get(),
             thinking_budget: row.thinking_budget,
-            tool_preset_id: row.tool_preset_id,
             auto_compact_enabled: row.auto_compact_enabled.get(),
             cache_ttl: row.cache_ttl,
             cache_expiry_policy: row.cache_expiry_policy,
@@ -1074,21 +1053,11 @@ impl From<TodoListView> for TodoInfoResponse {
     }
 }
 
-entity_response!(tool_category::Model, ToolCategoryInfoResponse, ToolCategoryListResponse, {
-    id: String,
-    name: String,
-    description: Option<String>,
-    icon: Option<String>,
-    sort_order: i32,
-    created_at: i64,
-});
-
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CustomToolInfoResponse {
     pub id: String,
     pub name: String,
     pub description: String,
-    pub category_id: Option<String>,
     pub parameters_schema: serde_json::Map<String, serde_json::Value>,
     pub command: String,
     pub args_template: Option<String>,
@@ -1108,7 +1077,6 @@ impl From<custom_tool::Model> for CustomToolInfoResponse {
             id: row.id,
             name: row.name,
             description: row.description,
-            category_id: row.category_id,
             parameters_schema: row.parameters_schema.into_inner(),
             command: row.command,
             args_template: row.args_template,
@@ -1125,37 +1093,6 @@ impl From<custom_tool::Model> for CustomToolInfoResponse {
 }
 
 pub type CustomToolListResponse = Vec<CustomToolInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ToolPresetInfoResponse {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-    pub icon: Option<String>,
-    pub tool_names: Vec<String>,
-    pub is_builtin: bool,
-    pub sort_order: i32,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-impl From<tool_preset::Model> for ToolPresetInfoResponse {
-    fn from(row: tool_preset::Model) -> Self {
-        Self {
-            id: row.id,
-            name: row.name,
-            description: row.description,
-            icon: row.icon,
-            tool_names: row.tool_names.into_inner(),
-            is_builtin: row.is_builtin.get(),
-            sort_order: row.sort_order,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-        }
-    }
-}
-
-pub type ToolPresetListResponse = Vec<ToolPresetInfoResponse>;
 
 #[cfg(test)]
 mod tests {
@@ -1243,7 +1180,6 @@ mod tests {
             id: "tool".into(),
             name: "tool".into(),
             description: "description".into(),
-            category_id: None,
             parameters_schema: Json(schema.as_object().unwrap().clone()),
             command: "tool".into(),
             args_template: None,

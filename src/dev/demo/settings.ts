@@ -23,8 +23,6 @@ import type {
   ProviderInfoResponse,
   RemoteConfigInfoResponse,
   SkillInfoResponse,
-  ToolCategoryInfoResponse,
-  ToolPresetInfoResponse,
   UsageBucketInfoResponse,
   UsageCacheMissInfoResponse,
   UsageDimension,
@@ -275,7 +273,6 @@ export function buildAssistants(now: number): AssistantInfoResponse[] {
     enabled_tools: null,
     thinking_enabled: true,
     thinking_budget: null,
-    tool_preset_id: null,
     auto_compact_enabled: true,
     cache_ttl: null,
     cache_expiry_policy: 'compact' as const,
@@ -430,26 +427,12 @@ export function buildToolNames(): McpToolInfoResponse[] {
   ]
 }
 
-export function buildToolCategories(now: number): ToolCategoryInfoResponse[] {
-  return [
-    {
-      id: 'demo-cat-dev',
-      name: '开发',
-      description: '构建与测试',
-      icon: null,
-      sort_order: 0,
-      created_at: ago(9000, now),
-    },
-  ]
-}
-
 export function buildCustomTools(now: number): CustomToolInfoResponse[] {
   return [
     {
       id: 'demo-tool-typecheck',
       name: 'typecheck',
       description: '运行 TypeScript 类型检查',
-      category_id: 'demo-cat-dev',
       parameters_schema: { type: 'object', properties: {} },
       command: 'pnpm exec tsc -b',
       args_template: null,
@@ -461,33 +444,6 @@ export function buildCustomTools(now: number): CustomToolInfoResponse[] {
       sort_order: 0,
       created_at: ago(9000, now),
       updated_at: ago(3000, now),
-    },
-  ]
-}
-
-export function buildToolPresets(now: number): ToolPresetInfoResponse[] {
-  return [
-    {
-      id: 'demo-preset-readonly',
-      name: '只读',
-      description: '只能读文件和搜索',
-      icon: null,
-      tool_names: ['read_file', 'search_files'],
-      is_builtin: true,
-      sort_order: 0,
-      created_at: ago(90000, now),
-      updated_at: ago(90000, now),
-    },
-    {
-      id: 'demo-preset-coding',
-      name: '编码',
-      description: null,
-      icon: null,
-      tool_names: ['read_file', 'search_files', 'edit_file', 'write_file', 'run_command'],
-      is_builtin: false,
-      sort_order: 1,
-      created_at: ago(9000, now),
-      updated_at: ago(9000, now),
     },
   ]
 }

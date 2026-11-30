@@ -15,13 +15,7 @@ import { EmptyState } from '@/components/yuerchu-ui/components/empty-state/empty
 import { useTemporaryFlag } from '@/hooks/use-temporary-flag'
 import { api } from '@/api'
 import { useConfirm } from '@/hooks/use-confirm'
-import type {
-  CustomToolExecution,
-  CustomToolInfoResponse,
-  McpToolInfoResponse,
-  ToolPermission,
-  ToolPresetInfoResponse,
-} from '@/types'
+import type { CustomToolExecution, CustomToolInfoResponse, McpToolInfoResponse, ToolPermission } from '@/types'
 import { parseCustomToolExecution } from '@/lib/custom-tool-execution'
 import { SavedHint, SettingsHeader, SettingsPane, SettingsSelect, SettingsSkeleton } from './primitives'
 import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/settings-list/settings-list'
@@ -133,7 +127,6 @@ export function CustomToolEditor({
           name: name.trim(),
           description: description.trim(),
           command,
-          category_id: null,
           parameters_schema: parametersSchema,
           args_template: null,
           execution,
@@ -304,7 +297,6 @@ export function ToolMarketplace() {
   const { t } = useTranslation()
   const [builtinTools, setBuiltinTools] = useState<McpToolInfoResponse[]>([])
   const [customTools, setCustomTools] = useState<CustomToolInfoResponse[]>([])
-  const [presets, setPresets] = useState<ToolPresetInfoResponse[]>([])
   const [showCreate, setShowCreate] = useState(false)
   const [expandedToolId, setExpandedToolId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -314,16 +306,9 @@ export function ToolMarketplace() {
   const refresh = useCallback(async () => {
     setLoadError(null)
     try {
-      const [tools, custom, cats, pres] = await Promise.all([
-        api.mcp.listAllTools(),
-        api.tools.listCustom(),
-        api.tools.listCategories(),
-        api.tools.listPresets(),
-      ])
+      const [tools, custom] = await Promise.all([api.mcp.listAllTools(), api.tools.listCustom()])
       setBuiltinTools(tools)
       setCustomTools(custom)
-      void cats
-      setPresets(pres)
     } catch (reason) {
       setLoadError(String(reason))
     }
@@ -465,27 +450,6 @@ export function ToolMarketplace() {
               <EmptyState heading={t('settings.tools.noCustom')} headingLevel={3} size="sm" />
             )}
           </DisclosureGroup>
-        </SettingsGroup>
-      </div>
-
-      <div data-slot="tool-presets">
-        <SettingsGroup heading={t('settings.tools.presetsSection')} headingLevel={3}>
-          <div data-slot="tool-preset-list" className="m-tools__list">
-            {presets.map((preset) => {
-              const toolNames = preset.tool_names
-              return (
-                <div key={preset.id} data-slot="tool-preset-row" className="m-tools__line">
-                  <span data-slot="tool-preset-name" className="m-tools__preset-name">
-                    {preset.name}
-                  </span>
-                  <span data-slot="tool-preset-count" className="m-tools__hint">
-                    {t('settings.tools.presetCount', { count: toolNames.length })}
-                  </span>
-                  {preset.is_builtin && <Badge>{t('settings.template.builtin')}</Badge>}
-                </div>
-              )
-            })}
-          </div>
         </SettingsGroup>
       </div>
       {confirmDialog}

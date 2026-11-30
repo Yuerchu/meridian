@@ -26,7 +26,6 @@ import type {
   QueuedPromptInfoResponse,
   RemoteConfigInfoResponse,
   SkillInfoResponse,
-  ToolPresetInfoResponse,
 } from '@/types'
 import {
   CONV,
@@ -57,7 +56,6 @@ import {
   buildPreferences,
   buildProviders,
   buildSkills,
-  buildToolPresets,
 } from './settings'
 
 /**
@@ -88,7 +86,6 @@ export interface DemoState {
   /** Server id → tool names the model is not offered. */
   mcpDisabledTools: Record<string, string[]>
   customTools: CustomToolInfoResponse[]
-  toolPresets: ToolPresetInfoResponse[]
   skills: SkillInfoResponse[]
   skillBindings: Record<string, string[]>
   memories: MemoryInfoResponse[]
@@ -394,7 +391,6 @@ export function createDemoState(options: DemoOptions = {}, now = Date.now()): De
     mcpConnected: new Set(['demo-mcp-filesystem', 'demo-mcp-github']),
     mcpDisabledTools: { 'demo-mcp-github': ['create_pull_request'] },
     customTools: buildCustomTools(now),
-    toolPresets: buildToolPresets(now),
     skills: buildSkills(now),
     skillBindings: { 'global:': ['meridian-diagnostics'] },
     memories: buildMemories(now),

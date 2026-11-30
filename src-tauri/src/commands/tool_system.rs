@@ -1,15 +1,8 @@
 use crate::ServicesExt;
-use crate::commands::entity_response::{
-    CustomToolInfoResponse, CustomToolListResponse, ToolCategoryListResponse, ToolPresetInfoResponse,
-    ToolPresetListResponse,
-};
+use crate::commands::entity_response::{CustomToolInfoResponse, CustomToolListResponse};
 use crate::commands::model_config::RequiredNullable;
-use meridian_core::db::entity::custom_tool::CustomToolChangeset;
-use meridian_core::db::entity::tool_preset::ToolPresetChangeset;
-use meridian_core::db::entity::{custom_tool, tool_preset};
-use meridian_core::db::sea::ops::{
-    custom_tool as custom_tool_ops, tool_category as tool_category_ops, tool_preset as tool_preset_ops,
-};
+use meridian_core::db::entity::custom_tool::{self, CustomToolChangeset};
+use meridian_core::db::sea::ops::custom_tool as custom_tool_ops;
 use meridian_core::db::types::{Json, SqlBool};
 use meridian_core::secrets::{SecretName, SecretScope};
 use meridian_core::tools::Permission;
@@ -53,7 +46,6 @@ pub struct CustomToolCreateRequest {
     description: String,
     command: String,
     execution: RequiredNullable<CustomToolExecution>,
-    category_id: RequiredNullable<String>,
     parameters_schema: RequiredNullable<serde_json::Map<String, serde_json::Value>>,
     args_template: RequiredNullable<String>,
     working_directory: RequiredNullable<String>,
@@ -70,8 +62,6 @@ pub struct CustomToolUpdateRequest {
     command: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     execution: Option<Option<CustomToolExecution>>,
-    #[serde(default, deserialize_with = "double_option")]
-    category_id: Option<Option<String>>,
     parameters_schema: Option<serde_json::Map<String, serde_json::Value>>,
     #[serde(default, deserialize_with = "double_option")]
     args_template: Option<Option<String>>,
@@ -87,39 +77,6 @@ pub struct CustomToolUpdateRequest {
 #[serde(deny_unknown_fields)]
 pub struct CustomToolDeleteRequest {
     id: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolPresetUpdateRequest {
-    id: String,
-    name: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
-    description: Option<Option<String>>,
-    tool_names: Option<Vec<String>>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolPresetCreateRequest {
-    name: String,
-    description: RequiredNullable<String>,
-    tool_names: Vec<String>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ToolPresetDeleteRequest {
-    id: String,
-}
-
-#[tauri::command]
-pub async fn list_tool_categories(app: tauri::AppHandle) -> Result<ToolCategoryListResponse, String> {
-    let services = app.services();
-    tool_category_ops::list(&services.db)
-        .await
-        .map(|rows| rows.into_iter().map(Into::into).collect())
-        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -143,7 +100,6 @@ pub async fn create_custom_tool(
         id: uuid::Uuid::new_v4().to_string(),
         name: request.name,
         description: request.description,
-        category_id: request.category_id.0,
         parameters_schema: Json(request.parameters_schema.0.unwrap_or_else(default_parameters_schema)),
         command: request.command,
         execution: request.execution.0.map(Json),
@@ -176,7 +132,6 @@ pub async fn update_custom_tool(
         description: request.description,
         command: request.command,
         execution: request.execution.map(|value| value.map(Json)),
-        category_id: request.category_id,
         parameters_schema: request.parameters_schema.map(Json),
         args_template: request.args_template,
         working_directory: request.working_directory,
@@ -204,73 +159,6 @@ pub async fn delete_custom_tool(app: tauri::AppHandle, request: CustomToolDelete
         .await
         .map_err(|e| e.to_string())?;
     reload_custom_tools(&app).await
-}
-
-#[tauri::command]
-pub async fn list_tool_presets(app: tauri::AppHandle) -> Result<ToolPresetListResponse, String> {
-    let services = app.services();
-    tool_preset_ops::list(&services.db)
-        .await
-        .map(|rows| rows.into_iter().map(Into::into).collect())
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn create_tool_preset(
-    app: tauri::AppHandle,
-    request: ToolPresetCreateRequest,
-) -> Result<ToolPresetInfoResponse, String> {
-    let services = app.services();
-    let now = now_ms();
-    let row = tool_preset::Model {
-        id: uuid::Uuid::new_v4().to_string(),
-        name: request.name,
-        description: request.description.0,
-        icon: None,
-        tool_names: Json(request.tool_names),
-        is_builtin: SqlBool::FALSE,
-        sort_order: 0,
-        created_at: now,
-        updated_at: now,
-    };
-    services
-        .db
-        .write(async |tx| tool_preset_ops::create(tx, row).await)
-        .await
-        .map(Into::into)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn update_tool_preset(
-    app: tauri::AppHandle,
-    request: ToolPresetUpdateRequest,
-) -> Result<ToolPresetInfoResponse, String> {
-    let services = app.services();
-    let changeset = ToolPresetChangeset {
-        name: request.name,
-        description: request.description,
-        tool_names: request.tool_names.map(Json),
-        updated_at: Some(now_ms()),
-        ..Default::default()
-    };
-    services
-        .db
-        .write(async |tx| tool_preset_ops::update(tx, &request.id, changeset).await)
-        .await
-        .map(Into::into)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn delete_tool_preset(app: tauri::AppHandle, request: ToolPresetDeleteRequest) -> Result<(), String> {
-    let services = app.services();
-    services
-        .db
-        .write(async |tx| tool_preset_ops::delete(tx, &request.id).await)
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
@@ -372,7 +260,7 @@ mod tests {
     fn custom_tool_create_requires_explicit_execution_or_legacy_null() {
         let mut value = serde_json::json!({
             "name":"t", "description":"d", "command":"echo {{text}}",
-            "category_id":null, "parameters_schema":null, "args_template":null,
+            "parameters_schema":null, "args_template":null,
             "working_directory":null, "timeout_ms":null, "permission":null,
             "execution":null
         });

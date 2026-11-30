@@ -1051,7 +1051,6 @@ mod tests {
             enabled_tools: None,
             thinking_enabled: db::types::SqlBool::FALSE,
             thinking_budget: None,
-            tool_preset_id: None,
             auto_compact_enabled: db::types::SqlBool::FALSE,
             cache_ttl: None,
             cache_expiry_policy: meridian_core::agent::cache_warmer::CacheExpiryPolicy::Compact,

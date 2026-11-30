@@ -165,7 +165,6 @@ pub async fn create_assistant(
         enabled_tools: None,
         thinking_enabled: SqlBool::FALSE,
         thinking_budget: None,
-        tool_preset_id: None,
         auto_compact_enabled: SqlBool::FALSE,
         cache_ttl: None,
         cache_expiry_policy: meridian_core::agent::cache_warmer::CacheExpiryPolicy::Compact,
@@ -200,8 +199,6 @@ pub struct AssistantUpdateRequest {
     thinking_enabled: Option<bool>,
     #[serde(default, deserialize_with = "double_option")]
     thinking_budget: Option<Option<i32>>,
-    #[serde(default, deserialize_with = "double_option")]
-    tool_preset_id: Option<Option<String>>,
     auto_compact_enabled: Option<bool>,
     #[serde(default, deserialize_with = "double_option")]
     cache_ttl: Option<Option<meridian_core::provider::PromptCacheTtl>>,
@@ -240,7 +237,6 @@ pub async fn update_assistant(
         enabled_tools: request.enabled_tools.map(|tools| tools.map(Json)),
         thinking_enabled: request.thinking_enabled.map(SqlBool::from),
         thinking_budget: request.thinking_budget,
-        tool_preset_id: request.tool_preset_id,
         auto_compact_enabled: request.auto_compact_enabled.map(SqlBool::from),
         cache_ttl: request.cache_ttl,
         cache_expiry_policy: request.cache_expiry_policy,
@@ -328,7 +324,6 @@ mod tests {
             enabled_tools: None,
             thinking_enabled: SqlBool::FALSE,
             thinking_budget: None,
-            tool_preset_id: None,
             auto_compact_enabled: SqlBool::FALSE,
             cache_ttl: None,
             cache_expiry_policy: meridian_core::agent::cache_warmer::CacheExpiryPolicy::Compact,
