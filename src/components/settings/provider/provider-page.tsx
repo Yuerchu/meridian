@@ -86,8 +86,8 @@ const CUSTOM_VENDOR = '__custom__'
 function protocolIdFor(providerType: string, apiFormat: string): string {
   if (providerType === 'anthropic') return 'anthropic_messages'
   if (providerType === 'google') {
-    if (apiFormat === 'gemini_generate_content') return 'google_generate_content'
-    if (apiFormat === 'gemini_interactions') return 'google_interactions'
+    if (apiFormat === 'gemini_generate_content') return 'gemini_generate_content'
+    if (apiFormat === 'gemini_interactions') return 'gemini_interactions'
     return 'openai_chat'
   }
   if (providerType === 'litert_lm') return 'litert_lm'
@@ -100,9 +100,11 @@ function isConfigFieldVisible(
   field: ProviderCatalogConfigFieldInfoResponse,
   protocol: string,
   authId: string | undefined,
+  codexRequestShape: boolean,
 ): boolean {
   if (field.secret) return false
   if (field.key === 'codex_request_shape' || field.key === 'local_backend') return false
+  if (field.key === 'responses.store' && codexRequestShape) return false
   const protocolOk = !field.visible_when_protocol || field.visible_when_protocol.includes(protocol)
   const authOk = !field.visible_when_auth || (authId !== undefined && field.visible_when_auth.includes(authId))
   return protocolOk && authOk
@@ -370,17 +372,14 @@ function ProviderEditor({
   })()
 
   const currentProtocol = protocolIdFor(providerType, apiFormat)
+  const offersCodexRequestShape = offersCodexRequestShapeFor(apiFormat, provider)
   const visibleExtraFields = useMemo(
     () =>
-      (rowEntry?.config_fields ?? []).filter((field) => isConfigFieldVisible(field, currentProtocol, activeAuth?.id)),
-    [rowEntry, currentProtocol, activeAuth?.id],
+      (rowEntry?.config_fields ?? []).filter((field) =>
+        isConfigFieldVisible(field, currentProtocol, activeAuth?.id, offersCodexRequestShape && codexRequestShape),
+      ),
+    [rowEntry, currentProtocol, activeAuth?.id, offersCodexRequestShape, codexRequestShape],
   )
-
-  // Only the Responses adapter reads the column, so only a Responses row is
-  // offered the switch. A `chatgpt_codex` row is the shape already — it goes to
-  // `CodexProvider`, which does not consult the setting — and showing a
-  // control there that changes nothing is worse than not showing one.
-  const offersCodexRequestShape = offersCodexRequestShapeFor(apiFormat, provider)
 
   const handleSave = useCallback(async () => {
     if (saving) return
@@ -418,9 +417,7 @@ function ProviderEditor({
         // `responses` hides the control, and leaving the column as it was would
         // keep a setting the user can no longer see or turn off.
         codex_request_shape: offersCodexRequestShape ? codexRequestShape : false,
-        ...(visibleExtraFields.length > 0 && extraConfigDirty
-          ? { config_json: Object.keys(extraConfig).length > 0 ? extraConfig : null }
-          : {}),
+        ...(extraConfigDirty ? { config_json: Object.keys(extraConfig).length > 0 ? extraConfig : null } : {}),
       })
       // The row is written, so it is no longer unsaved even if the preference
       // below fails — that failure is reported, and only that field stays dirty.
@@ -482,7 +479,6 @@ function ProviderEditor({
     codexClientVersion,
     offersCodexRequestShape,
     activeAuth,
-    visibleExtraFields.length,
     extraConfigDirty,
     extraConfig,
     onUpdate,
@@ -1104,7 +1100,19 @@ function ProviderEditor({
               label={t('settings.provider.codexRequestShape')}
               description={t('settings.provider.codexRequestShapeHint')}
             >
-              <Switch isSelected={codexRequestShape} onChange={setCodexRequestShape} />
+              <Switch
+                isSelected={codexRequestShape}
+                onChange={(next) => {
+                  setCodexRequestShape(next)
+                  if (next && extraConfig['responses.store']) {
+                    setExtraConfig((current) => {
+                      const updated = { ...current }
+                      delete updated['responses.store']
+                      return updated
+                    })
+                  }
+                }}
+              />
             </SettingsRow>
           )}
           {/* Only once the shape is on: an override for a version nothing is

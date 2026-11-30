@@ -831,6 +831,10 @@ pub async fn update_provider(
                 Some(next) => next.as_deref(),
                 None => current.catalog_id.as_deref(),
             };
+            let effective_codex_shape = request
+                .codex_request_shape
+                .unwrap_or_else(|| current.codex_request_shape.get());
+            let effective_transport = transport_profile.unwrap_or(current.transport_profile);
             let next_config_json = match &request.config_json {
                 Some(RequiredNullable(Some(values))) => {
                     if let Some(manifest) =
@@ -844,6 +848,13 @@ pub async fn update_provider(
                             return Ok(Err(refused));
                         }
                     }
+                    if values.get("responses.store") == Some(&serde_json::Value::Bool(true))
+                        && (effective_codex_shape || effective_transport != TransportProfile::Standard)
+                    {
+                        return Ok(Err(
+                            "responses.store cannot be enabled with Codex Request Shape or ChatGPT Codex (Codex requires store=false)".into(),
+                        ));
+                    }
                     let encoded = match serde_json::to_string(values) {
                         Ok(encoded) => encoded,
                         Err(error) => return Ok(Err(format!("cannot encode provider.config_json: {error}"))),
@@ -851,7 +862,19 @@ pub async fn update_provider(
                     Some(Some(encoded))
                 }
                 Some(RequiredNullable(None)) => Some(None),
-                None => None,
+                None => {
+                    if (effective_codex_shape || effective_transport != TransportProfile::Standard)
+                        && let Some(raw) = current.config_json.as_deref()
+                        && let Ok(existing) =
+                            serde_json::from_str::<BTreeMap<String, serde_json::Value>>(raw)
+                        && existing.get("responses.store") == Some(&serde_json::Value::Bool(true))
+                    {
+                        return Ok(Err(
+                            "responses.store cannot be enabled with Codex Request Shape or ChatGPT Codex (Codex requires store=false)".into(),
+                        ));
+                    }
+                    None
+                }
             };
             let changeset = ProviderChangeset {
                 name: request.name.clone(),
