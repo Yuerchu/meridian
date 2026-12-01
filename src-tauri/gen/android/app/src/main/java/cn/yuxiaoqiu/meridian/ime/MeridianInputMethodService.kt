@@ -178,6 +178,10 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     useEnglishAssist(fieldProfile.englishAssist)
     val desiredMode = if (fieldProfile.forceEnglish) InputMode.ENGLISH else userMode
     val desiredLetters = if (desiredMode == InputMode.ENGLISH) Layer.QWERTY else keyboard.chineseLayout
+    // Sync mode immediately so onStartInputView's maybeAutoCap() and any
+    // early ToggleMode tap never observe the previous field's stale mode
+    // before engine.setMode() answers back.
+    keyboard.mode = desiredMode
     keyboard.lettersLayer = desiredLetters
     keyboard.layer = fieldProfile.preferredLayer ?: desiredLetters
     // A physical keyboard types pinyin whatever the touch layer: it cannot
@@ -346,6 +350,8 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     }
     eaten.add(keyCode)
     useScheme(schemeForKey(physical = true, keyboard.lettersLayer))
+    // Physical keyboards intentionally keep raw English pass-through (no
+    // touch autocorrect/auto-space), matching desktop SessionConfig defaults.
     useEnglishAssist(false)
     if (keyboard.mode == InputMode.CHINESE && key.ch in 'a'.code..'z'.code) composingPredicted = true
     send(key, event.isCapsLockOn)
@@ -462,8 +468,18 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     val count = deleteWordCount(before)
     if (count > 0) {
       ic.deleteSurroundingText(count, 0)
-      if (predicting) dismissPrediction()
-      maybeAutoCap()
+      predicting = false
+      predictionAt = NOWHERE
+      // Sync the Rust session so pending_space, prediction chain, and left
+      // context do not keep the deleted word.
+      engine.reset(generation.guard { frame ->
+        if (frame != null) {
+          applier.apply(frame)
+          render(frame)
+        }
+        reportSurrounding()
+        maybeAutoCap()
+      })
     }
   }
 

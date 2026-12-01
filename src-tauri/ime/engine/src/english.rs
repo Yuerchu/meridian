@@ -311,6 +311,8 @@ mod tests {
         ("world", "world", 8000),
         ("github", "GitHub", 4000),
         ("dont", "don't", 7000),
+        ("im", "I'm", 7500),
+        ("in", "in", 20000),
     ];
 
     #[test]
@@ -331,6 +333,19 @@ mod tests {
 
         let q = query(&eng, "github", &learner);
         assert_eq!(q.candidates[0].text, "GitHub");
+
+        // Single-letter capital "I" title-cases completions ("In", not "IN")
+        // and preserves contractions like "I'm".
+        let q = query(&eng, "I", &learner);
+        let texts: Vec<&str> = q.candidates.iter().map(|c| c.text.as_str()).collect();
+        assert!(
+            texts.contains(&"In"),
+            "single capital I should title-case, not ALL-CAPS: {texts:?}"
+        );
+        assert!(!texts.contains(&"IN"), "single capital I must not all-caps: {texts:?}");
+
+        let q = query(&eng, "Im", &learner);
+        assert_eq!(q.candidates[0].text, "I'm");
     }
 
     #[test]

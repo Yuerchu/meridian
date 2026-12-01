@@ -1011,3 +1011,75 @@ fn dismiss_and_reset_close_the_list() {
     assert!(r.session.reset().is_empty());
     assert!(!r.session.is_predicting());
 }
+
+#[test]
+fn english_pending_space_is_cleared_by_insert_and_cursor_jump_but_kept_on_echo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = DictWriter::new();
+    w.add("hello", "hello", 9000);
+    w.add("world", "world", 8000);
+    let meta = Metadata {
+        name: "en".into(),
+        license: "UNKNOWN".into(),
+        generator: "test".into(),
+        importer_version: 2,
+        kind: w.infer_kind(),
+        ..Metadata::default()
+    };
+    let path = dir.path().join("en.mdict");
+    w.write(&path, &meta, &SyllableTable::new()).unwrap();
+    let mut set = DictSet::new();
+    set.add_file(DictFile::open(&path).unwrap());
+    let engine = Arc::new(Engine::new(Arc::new(set)));
+    let mut session = Session::new(SessionConfig {
+        english_assist: true,
+        ..SessionConfig::default()
+    });
+    let mut learner = MemoryLearner::new();
+    session.set_mode(meridian_ime_proto::Mode::English);
+
+    let pick_hello = |session: &mut Session, learner: &mut MemoryLearner| {
+        let mut last = None;
+        for c in "hel".chars() {
+            last = Some(session.handle_key(&engine, learner, meridian_ime_session::keys::printable(c)));
+        }
+        let idx = last
+            .unwrap()
+            .frame
+            .candidates
+            .iter()
+            .position(|c| c.text == "hello")
+            .expect("hello candidate");
+        assert_eq!(session.choose(&engine, learner, idx).commit.as_deref(), Some("hello"));
+    };
+
+    // 1) Pick "hello" -> sets pending_space; direct insert("@") must clear it.
+    pick_hello(&mut session, &mut learner);
+    assert_eq!(session.insert(&engine, &mut learner, "@").commit.as_deref(), Some("@"));
+    let next = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('w'));
+    assert_eq!(
+        next.commit, None,
+        "direct insert must clear pending_space so no stray space precedes next letter"
+    );
+    session.reset();
+
+    // 2) Pick "hello" -> echo surrounding ("hello", "") preserves pending_space.
+    pick_hello(&mut session, &mut learner);
+    session.set_surrounding("hello", "");
+    let next = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('w'));
+    assert_eq!(
+        next.commit.as_deref(),
+        Some(" "),
+        "echo of the commit just made keeps pending_space"
+    );
+    session.reset();
+
+    // 3) Pick "hello" -> cursor jump to another position clears pending_space.
+    pick_hello(&mut session, &mut learner);
+    session.set_surrounding("other", "text");
+    let next = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('w'));
+    assert_eq!(
+        next.commit, None,
+        "cursor jump reported via set_surrounding must clear pending_space"
+    );
+}

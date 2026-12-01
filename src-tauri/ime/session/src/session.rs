@@ -342,6 +342,7 @@ impl Session {
         };
         out.commit = Some(out.commit.unwrap_or_default() + text);
         out.consumed = true;
+        self.pending_space = false;
         self.chain.r#break();
         self.punct.note_commit();
         if let Some(last) = text.chars().last() {
@@ -353,12 +354,28 @@ impl Session {
 
     /// What surrounds the cursor, from the application: replaces what the
     /// session had inferred. Called on a cursor move or before a key.
+    /// When the cursor jumped or external edits changed the text around it
+    /// (i.e. not merely echoing our last commit), any pending English
+    /// auto-space and prediction chain from the old position are cleared.
     pub fn set_surrounding(&mut self, left: &str, right: &str) {
         if self.private {
             return;
         }
-        self.left = tail_chars(left, LEFT_CONTEXT_CHARS);
-        self.right = right.chars().take(RIGHT_CONTEXT_CHARS).collect();
+        let new_left = tail_chars(left, LEFT_CONTEXT_CHARS);
+        let new_right: String = right.chars().take(RIGHT_CONTEXT_CHARS).collect();
+        let echo_matches = !self.left.is_empty()
+            && !new_left.is_empty()
+            && (new_left.ends_with(&self.left) || self.left.ends_with(&new_left))
+            && new_right == self.right;
+        if !echo_matches {
+            self.pending_space = false;
+            if !self.is_composing() {
+                self.dismiss_predictions();
+                self.chain.r#break();
+            }
+        }
+        self.left = new_left;
+        self.right = new_right;
     }
 
     /// Memory hints for this session, or none. The caller decides whether the
