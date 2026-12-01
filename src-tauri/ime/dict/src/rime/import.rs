@@ -34,7 +34,7 @@ struct Loaded {
 }
 
 enum Node {
-    Loaded(Loaded),
+    Loaded(Box<Loaded>),
     Skipped(FileReport),
 }
 
@@ -63,7 +63,13 @@ pub fn import(
 
     let loaded: Vec<&Loaded> = nodes
         .iter()
-        .filter_map(|n| if let Node::Loaded(l) = n { Some(l) } else { None })
+        .filter_map(|n| {
+            if let Node::Loaded(l) = n {
+                Some(l.as_ref())
+            } else {
+                None
+            }
+        })
         .collect();
     let hashed: Vec<(String, [u8; 32])> = loaded.iter().map(|l| (l.rel.clone(), l.sha)).collect();
     let key = cache_key(&hashed, table);
@@ -249,13 +255,13 @@ fn walk(
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let (header, _) = header::split(&text);
     let imports = header.as_ref().map(|h| h.import_tables.clone()).unwrap_or_default();
-    nodes.push(Node::Loaded(Loaded {
+    nodes.push(Node::Loaded(Box::new(Loaded {
         path: path.to_path_buf(),
         rel,
         text,
         sha,
         header,
-    }));
+    })));
     for name in imports {
         let rel = format!("{name}.dict.yaml");
         // `join` keeps `..` and lets an absolute name replace the base, so a
