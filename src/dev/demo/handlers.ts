@@ -95,7 +95,6 @@ import {
   SKILL_BODY,
   buildCatalog,
   buildMcpTools,
-  buildToolCategories,
   buildToolNames,
   usageBuckets,
   usageCacheMisses,
@@ -1263,7 +1262,6 @@ const assistants: Record<string, DemoHandler> = {
     state.assistants = state.assistants.filter((a) => a.id !== id)
     return null
   },
-  list_tool_categories: (_args, { state }) => buildToolCategories(state.now),
   list_custom_tools: (_args, { state }) => state.customTools,
   create_custom_tool: (args, { state }) => {
     const r = request<CustomToolCreateRequest>(args)
@@ -1279,7 +1277,6 @@ const assistants: Record<string, DemoHandler> = {
       command: r.command,
       args_template: r.args_template,
       execution,
-      category_id: r.category_id,
       parameters_schema: r.parameters_schema ?? { type: 'object', properties: {} },
       working_directory: r.working_directory,
       timeout_ms: r.timeout_ms,
@@ -1314,12 +1311,6 @@ const assistants: Record<string, DemoHandler> = {
   delete_custom_tool: (args, { state }) => {
     const id = request<{ id: string }>(args).id
     state.customTools = state.customTools.filter((t) => t.id !== id)
-    return null
-  },
-  list_tool_presets: (_args, { state }) => state.toolPresets,
-  delete_tool_preset: (args, { state }) => {
-    const id = request<{ id: string }>(args).id
-    state.toolPresets = state.toolPresets.filter((t) => t.id !== id)
     return null
   },
   list_tools: () => buildToolNames(),

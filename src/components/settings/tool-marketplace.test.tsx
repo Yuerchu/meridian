@@ -11,7 +11,6 @@ const legacy: CustomToolInfoResponse = {
   id: 'legacy',
   name: 'legacy',
   description: 'Legacy tool',
-  category_id: null,
   parameters_schema: { type: 'object', properties: { input: { type: 'string' } } },
   command: "  printf '%s'\n# preserved  ",
   args_template: '"{{input}}"\n ',

@@ -787,7 +787,6 @@ macro_rules! with_all_commands {
                 request: $crate::commands::logs::LogExportRequest,
             ),
 
-            async commands::tool_system => list_tool_categories(),
             async commands::tool_system => list_custom_tools(),
             // `local`: `command` plus `permission: always` is a shell tool that
             // never asks, and custom tools skip the OS sandbox. Same ACE
@@ -800,16 +799,6 @@ macro_rules! with_all_commands {
             ),
             async commands::tool_system => delete_custom_tool(
                 request: $crate::commands::tool_system::CustomToolDeleteRequest,
-            ),
-            async commands::tool_system => list_tool_presets(),
-            async commands::tool_system => create_tool_preset(
-                request: $crate::commands::tool_system::ToolPresetCreateRequest,
-            ),
-            async commands::tool_system => update_tool_preset(
-                request: $crate::commands::tool_system::ToolPresetUpdateRequest,
-            ),
-            async commands::tool_system => delete_tool_preset(
-                request: $crate::commands::tool_system::ToolPresetDeleteRequest,
             ),
             async commands::tool_system => set_service_key(
                 request: $crate::commands::tool_system::ServiceKeyUpdateRequest,
@@ -954,18 +943,12 @@ mod tests {
             "dir_name": "review", "future_field": true
         }));
         rejects_unknown::<crate::commands::tool_system::CustomToolCreateRequest>(serde_json::json!({
-            "name": "Echo", "description": "Echo", "command": "echo", "category_id": null,
+            "name": "Echo", "description": "Echo", "command": "echo",
             "parameters_schema": null, "args_template": null, "execution": null, "working_directory": null,
             "timeout_ms": null, "permission": null, "future_field": true
         }));
         rejects_unknown::<crate::commands::tool_system::CustomToolUpdateRequest>(serde_json::json!({
             "id": "tool-1", "future_field": true
-        }));
-        rejects_unknown::<crate::commands::tool_system::ToolPresetCreateRequest>(serde_json::json!({
-            "name": "Default", "description": null, "tool_names": [], "future_field": true
-        }));
-        rejects_unknown::<crate::commands::tool_system::ToolPresetUpdateRequest>(serde_json::json!({
-            "id": "preset-1", "future_field": true
         }));
     }
 
@@ -1009,12 +992,11 @@ mod tests {
         );
         requires_nullable_keys::<crate::commands::tool_system::CustomToolCreateRequest>(
             serde_json::json!({
-                "name": "Echo", "description": "Echo", "command": "echo", "category_id": null,
+                "name": "Echo", "description": "Echo", "command": "echo",
                 "parameters_schema": null, "args_template": null, "execution": null, "working_directory": null,
                 "timeout_ms": null, "permission": null
             }),
             &[
-                "category_id",
                 "parameters_schema",
                 "args_template",
                 "execution",
@@ -1022,10 +1004,6 @@ mod tests {
                 "timeout_ms",
                 "permission",
             ],
-        );
-        requires_nullable_keys::<crate::commands::tool_system::ToolPresetCreateRequest>(
-            serde_json::json!({ "name": "Default", "description": null, "tool_names": [] }),
-            &["description"],
         );
     }
 
@@ -1046,12 +1024,6 @@ mod tests {
         assert!(
             serde_json::from_value::<crate::commands::tool_system::CustomToolUpdateRequest>(serde_json::json!({
                 "name": "Echo"
-            }))
-            .is_err()
-        );
-        assert!(
-            serde_json::from_value::<crate::commands::tool_system::ToolPresetUpdateRequest>(serde_json::json!({
-                "name": "Default"
             }))
             .is_err()
         );

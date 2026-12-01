@@ -8,8 +8,8 @@ function validate(command: string, value: unknown, args?: Record<string, unknown
 
 describe('invoke response schema', () => {
   it('covers every invoke declared by api.ts', () => {
-    expect(INVOKE_RESPONSE_SCHEMA_COMMAND_COUNT).toBe(242)
-    expect(Object.keys(invokeResponseSchemaDocument.commands)).toHaveLength(242)
+    expect(INVOKE_RESPONSE_SCHEMA_COMMAND_COUNT).toBe(237)
+    expect(Object.keys(invokeResponseSchemaDocument.commands)).toHaveLength(237)
     expect(() => validate('toString', 'prototype value')).toThrow('No response schema is registered')
   })
 
@@ -210,7 +210,6 @@ describe('invoke response schema', () => {
       id: 'tool-1',
       name: 'lookup',
       description: 'Lookup',
-      category_id: null,
       parameters_schema: { type: 'object', required: ['query'] },
       command: 'lookup',
       args_template: null,
