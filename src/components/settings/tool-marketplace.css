@@ -57,20 +57,15 @@
   }
 
   .m-tools__mono,
-  .m-tools__desc,
-  .m-tools__preset-name {
+  .m-tools__desc {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .m-tools__mono,
-  .m-tools__preset-name {
-    flex: 1;
-  }
-
   .m-tools__mono {
+    flex: 1;
     font-family: var(--font-mono);
     font-variant-ligatures: none;
   }

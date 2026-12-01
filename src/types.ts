@@ -18,9 +18,7 @@ export type BackgroundTaskCountListResponse = BackgroundTaskCountInfoResponse[]
 export type SkillListResponse = SkillInfoResponse[]
 export type SkillBindingNamesResponse = string[]
 export type TodoItemListResponse = TodoItemInfoResponse[]
-export type ToolCategoryListResponse = ToolCategoryInfoResponse[]
 export type CustomToolListResponse = CustomToolInfoResponse[]
-export type ToolPresetListResponse = ToolPresetInfoResponse[]
 export type MessageListResponse = MessageInfoResponse[]
 export type PendingApprovalListResponse = PendingApprovalInfoResponse[]
 export type LogFileListResponse = LogFileInfoResponse[]
@@ -106,7 +104,6 @@ export interface AssistantUpdateRequest {
   enabled_tools?: string[] | null
   thinking_enabled?: boolean
   thinking_budget?: number | null
-  tool_preset_id?: string | null
   auto_compact_enabled?: boolean
   cache_ttl?: PromptCacheTtl | null
   cache_expiry_policy?: CacheExpiryPolicy
@@ -441,10 +438,6 @@ export interface CustomToolDeleteRequest {
   id: string
 }
 
-export interface ToolPresetDeleteRequest {
-  id: string
-}
-
 export interface ServiceKeyTestRequest {
   service: ServiceKey
 }
@@ -500,7 +493,6 @@ export interface CustomToolCreateRequest {
   name: string
   description: string
   command: string
-  category_id: string | null
   parameters_schema: Record<string, unknown> | null
   args_template: string | null
   execution: CustomToolExecution | null
@@ -514,7 +506,6 @@ export interface CustomToolUpdateRequest {
   name?: string
   description?: string
   command?: string
-  category_id?: string | null
   parameters_schema?: Record<string, unknown>
   args_template?: string | null
   execution?: CustomToolExecution | null
@@ -525,19 +516,6 @@ export interface CustomToolUpdateRequest {
 }
 
 export type ToolPermission = 'always' | 'ask' | 'never'
-
-export interface ToolPresetCreateRequest {
-  name: string
-  description: string | null
-  tool_names: string[]
-}
-
-export interface ToolPresetUpdateRequest {
-  id: string
-  name?: string
-  description?: string | null
-  tool_names?: string[]
-}
 
 export interface ProjectInfoResponse {
   id: string
@@ -2204,7 +2182,6 @@ export interface AssistantInfoResponse {
   enabled_tools: string[] | null
   thinking_enabled: boolean
   thinking_budget: number | null
-  tool_preset_id: string | null
   auto_compact_enabled: boolean
   cache_ttl: PromptCacheTtl | null
   cache_expiry_policy: CacheExpiryPolicy
@@ -2634,20 +2611,10 @@ export interface RemoteStatusResponse {
   connections: number
 }
 
-export interface ToolCategoryInfoResponse {
-  id: string
-  name: string
-  description: string | null
-  icon: string | null
-  sort_order: number
-  created_at: number
-}
-
 export interface CustomToolInfoResponse {
   id: string
   name: string
   description: string
-  category_id: string | null
   parameters_schema: Record<string, unknown>
   command: string
   args_template: string | null
@@ -2656,18 +2623,6 @@ export interface CustomToolInfoResponse {
   timeout_ms: number | null
   permission: ToolPermission
   is_enabled: boolean
-  sort_order: number
-  created_at: number
-  updated_at: number
-}
-
-export interface ToolPresetInfoResponse {
-  id: string
-  name: string
-  description: string | null
-  icon: string | null
-  tool_names: string[]
-  is_builtin: boolean
   sort_order: number
   created_at: number
   updated_at: number

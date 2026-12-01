@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 
 import { api } from '@/api'
 import i18n from '@/i18n'
-import type { AssistantInfoResponse, McpToolInfoResponse, ToolPresetInfoResponse } from '@/types'
+import type { AssistantInfoResponse, McpToolInfoResponse } from '@/types'
 import { AssistantSettings } from './assistant-settings'
 
 vi.mock('@/api', () => ({
@@ -21,9 +21,6 @@ vi.mock('@/api', () => ({
     },
     mcp: {
       listAllTools: vi.fn(),
-    },
-    tools: {
-      listPresets: vi.fn(),
     },
     skills: {
       list: vi.fn(),
@@ -60,7 +57,6 @@ const ASSISTANT: AssistantInfoResponse = {
   enabled_tools: null,
   thinking_enabled: false,
   thinking_budget: null,
-  tool_preset_id: null,
   auto_compact_enabled: true,
   cache_ttl: null,
   cache_expiry_policy: 'compact',
@@ -80,18 +76,6 @@ const TOOL: McpToolInfoResponse = {
   scope: null,
 }
 
-const PRESET: ToolPresetInfoResponse = {
-  id: 'preset-1',
-  name: 'Coding',
-  description: null,
-  icon: null,
-  tool_names: ['read_file'],
-  is_builtin: true,
-  sort_order: 0,
-  created_at: 0,
-  updated_at: 0,
-}
-
 describe('AssistantSettings tool mode segment', () => {
   beforeAll(async () => {
     await i18n.changeLanguage('en')
@@ -102,7 +86,6 @@ describe('AssistantSettings tool mode segment', () => {
     mockApi.assistants.list.mockResolvedValue([ASSISTANT])
     mockApi.providers.list.mockResolvedValue([])
     mockApi.mcp.listAllTools.mockResolvedValue([TOOL])
-    mockApi.tools.listPresets.mockResolvedValue([PRESET])
     mockApi.skills.list.mockResolvedValue([])
     mockApi.skills.listBindings.mockResolvedValue([])
     mockApi.preferences.get.mockImplementation(async (request) => ({ key: request.key, value: null }) as never)
@@ -112,7 +95,7 @@ describe('AssistantSettings tool mode segment', () => {
     mockApi.assistants.update.mockResolvedValue(ASSISTANT)
   })
 
-  it('switches all, preset, and custom modes and keeps custom tools in the save payload', async () => {
+  it('switches all and custom modes and keeps custom tools in the save payload', async () => {
     const user = userEvent.setup()
     const { container } = render(<AssistantSettings />)
 
@@ -124,14 +107,9 @@ describe('AssistantSettings tool mode segment', () => {
       return element as HTMLElement
     })
     const all = within(segment).getByRole('radio', { name: i18n.t('settings.assistant.toolsAll') })
-    const preset = within(segment).getByRole('radio', { name: i18n.t('settings.tools.preset') })
     const custom = within(segment).getByRole('radio', { name: i18n.t('settings.assistant.toolsCustom') })
 
     expect(all).toHaveAttribute('aria-checked', 'true')
-
-    await user.click(preset)
-    expect(preset).toHaveAttribute('aria-checked', 'true')
-    expect(container.querySelector('[data-slot="settings-select"]')).toBeInTheDocument()
 
     await user.click(custom)
     expect(custom).toHaveAttribute('aria-checked', 'true')
@@ -144,7 +122,6 @@ describe('AssistantSettings tool mode segment', () => {
         expect.objectContaining({
           id: ASSISTANT.id,
           enabled_tools: [TOOL.name],
-          tool_preset_id: null,
         }),
       ),
     )
@@ -168,7 +145,6 @@ describe('AssistantSettings model lock', () => {
     mockApi.assistants.list.mockResolvedValue([bound])
     mockApi.providers.list.mockResolvedValue([{ id: 'p1', name: 'Gemma' } as never])
     mockApi.mcp.listAllTools.mockResolvedValue([TOOL])
-    mockApi.tools.listPresets.mockResolvedValue([])
     mockApi.skills.list.mockResolvedValue([])
     mockApi.skills.listBindings.mockResolvedValue([])
     mockApi.preferences.get.mockImplementation(async (request) => ({ key: request.key, value: null }) as never)

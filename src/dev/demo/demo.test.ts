@@ -333,7 +333,6 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
   },
   update_assistant: { args: { request: { id: 'demo-assistant-default', context_limit: 100_000 } } },
   delete_assistant: { args: { request: { id: 'demo-assistant-writer' } } },
-  list_tool_categories: {},
   list_custom_tools: {},
   create_custom_tool: {
     args: {
@@ -341,7 +340,6 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
         name: 'test',
         description: 'test',
         command: '',
-        category_id: null,
         parameters_schema: null,
         args_template: null,
         working_directory: null,
@@ -353,8 +351,6 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
   },
   update_custom_tool: { args: { request: { id: 'demo-tool-typecheck', description: 'updated' } } },
   delete_custom_tool: { args: { request: { id: 'demo-tool-typecheck' } } },
-  list_tool_presets: {},
-  delete_tool_preset: { args: { request: { id: 'demo-preset-coding' } } },
   list_tools: {},
   list_skills: {},
   invoke_skill_rescan: {},

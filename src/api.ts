@@ -254,12 +254,6 @@ import type {
   SystemNoticeListResponse,
   TodoInfoResponse,
   TodoListReadRequest,
-  ToolCategoryListResponse,
-  ToolPresetCreateRequest,
-  ToolPresetDeleteRequest,
-  ToolPresetInfoResponse,
-  ToolPresetListResponse,
-  ToolPresetUpdateRequest,
   UploadFileResponse,
   UsageBucketListResponse,
   UsageCacheMissInfoResponse,
@@ -703,19 +697,12 @@ export const api = {
   },
 
   tools: {
-    listCategories: () => invoke<ToolCategoryListResponse>('list_tool_categories'),
     listCustom: () => invoke<CustomToolListResponse>('list_custom_tools'),
     createCustom: (request: CustomToolCreateRequest) =>
       invoke<CustomToolInfoResponse>('create_custom_tool', { request }),
     updateCustom: (request: CustomToolUpdateRequest) =>
       invoke<CustomToolInfoResponse>('update_custom_tool', { request }),
     deleteCustom: (request: CustomToolDeleteRequest) => invoke<void>('delete_custom_tool', { request }),
-    listPresets: () => invoke<ToolPresetListResponse>('list_tool_presets'),
-    createPreset: (request: ToolPresetCreateRequest) =>
-      invoke<ToolPresetInfoResponse>('create_tool_preset', { request }),
-    updatePreset: (request: ToolPresetUpdateRequest) =>
-      invoke<ToolPresetInfoResponse>('update_tool_preset', { request }),
-    deletePreset: (request: ToolPresetDeleteRequest) => invoke<void>('delete_tool_preset', { request }),
     setServiceKey: (request: ServiceKeyUpdateRequest) => invoke<void>('set_service_key', { request }),
     testServiceKey: (request: ServiceKeyTestRequest) => invoke<boolean>('test_service_key', { request }),
   },

@@ -30,7 +30,6 @@ import type {
   PromptCacheTtl,
   ProviderModelInfoResponse,
   SkillInfoResponse,
-  ToolPresetInfoResponse,
 } from '@/types'
 import { SettingsDrilldown } from './settings-drilldown'
 import { useSettingsDirtyRegistration } from './dirty-guard'
@@ -81,15 +80,11 @@ function AssistantEditor({
   const [allSkills, setAllSkills] = useState<SkillInfoResponse[]>([])
   const [boundSkillDirs, setBoundSkillDirs] = useState<Set<string>>(new Set())
   const [skillError, setSkillError] = useState<string | null>(null)
-  const [toolPresets, setToolPresets] = useState<ToolPresetInfoResponse[]>([])
-  const [selectedPresetId, setSelectedPresetId] = useState(assistant.tool_preset_id ?? '')
-  const [toolMode, setToolMode] = useState<'all' | 'preset' | 'custom'>(
-    assistant.tool_preset_id ? 'preset' : assistant.enabled_tools ? 'custom' : 'all',
-  )
+  const [toolMode, setToolMode] = useState<'all' | 'custom'>(assistant.enabled_tools ? 'custom' : 'all')
   const [selectedTools, setSelectedTools] = useState<Set<string>>(() => {
     return new Set(assistant.enabled_tools ?? [])
   })
-  const initialToolMode = assistant.tool_preset_id ? 'preset' : assistant.enabled_tools ? 'custom' : 'all'
+  const initialToolMode = assistant.enabled_tools ? 'custom' : 'all'
   const [savedDraft, setSavedDraft] = useState(() =>
     JSON.stringify({
       name: assistant.name,
@@ -105,7 +100,6 @@ function AssistantEditor({
       cacheCompactMinTokens: assistant.cache_compact_min_tokens.toString(),
       thinkingEnabled: assistant.thinking_enabled,
       thinkingBudget: assistant.thinking_budget?.toString() ?? '',
-      selectedPresetId: assistant.tool_preset_id ?? '',
       toolMode: initialToolMode,
       selectedTools: [...(assistant.enabled_tools ?? [])].sort(),
     }),
@@ -124,7 +118,6 @@ function AssistantEditor({
     cacheCompactMinTokens,
     thinkingEnabled,
     thinkingBudget,
-    selectedPresetId,
     toolMode,
     selectedTools: [...selectedTools].sort(),
   })
@@ -204,7 +197,6 @@ function AssistantEditor({
 
   useEffect(() => {
     api.mcp.listAllTools().then(setAllTools)
-    api.tools.listPresets().then(setToolPresets)
     api.skills.list().then(setAllSkills)
     api.skills
       .listBindings({ layer: 'assistant', anchor_id: assistant.id })
@@ -213,7 +205,6 @@ function AssistantEditor({
 
   async function handleSave() {
     const enabledTools = toolMode === 'custom' ? [...selectedTools] : null
-    const toolPresetId = toolMode === 'preset' && selectedPresetId ? selectedPresetId : null
     setSaveError(null)
     if (modelConflicts.includes('context') && boundWindow !== null) {
       setSaveError(t('settings.assistant.contextLimitExceedsModel', { window: boundWindow }))
@@ -241,7 +232,6 @@ function AssistantEditor({
         enabled_tools: enabledTools,
         thinking_enabled: thinkingEnabled,
         thinking_budget: thinkingBudget ? parseInt(thinkingBudget) : null,
-        tool_preset_id: toolPresetId,
         auto_compact_enabled: autoCompactEnabled,
         cache_ttl: cacheTtl === '_follow' ? null : (cacheTtl as PromptCacheTtl),
         cache_expiry_policy: cacheExpiryPolicy,
@@ -257,11 +247,6 @@ function AssistantEditor({
     setSavedDraft(draft)
     markSaved()
   }
-
-  const presetOptions = [
-    { value: '_none', label: t('settings.assistant.selectModel') },
-    ...toolPresets.map((p) => ({ value: p.id, label: `${p.name}${p.description ? ` — ${p.description}` : ''}` })),
-  ]
 
   return (
     <div data-slot="assistant-editor" className="m-assistant__editor">
@@ -457,13 +442,7 @@ function AssistantEditor({
 
       <SettingsDrilldown
         title={t('settings.assistant.tools')}
-        summary={
-          toolMode === 'all'
-            ? t('settings.assistant.toolsAll')
-            : toolMode === 'preset'
-              ? t('settings.tools.preset')
-              : t('settings.assistant.toolsCustom')
-        }
+        summary={toolMode === 'all' ? t('settings.assistant.toolsAll') : t('settings.assistant.toolsCustom')}
       >
         <SegmentedControl
           data-slot="segment"
@@ -471,21 +450,12 @@ function AssistantEditor({
           className="m-assistant__segment"
           selectedKey={toolMode}
           onSelectionChange={(key) => {
-            if (key === 'all' || key === 'preset' || key === 'custom') setToolMode(key)
+            if (key === 'all' || key === 'custom') setToolMode(key)
           }}
         >
           <Segment id="all">{t('settings.assistant.toolsAll')}</Segment>
-          {toolPresets.length > 0 && <Segment id="preset">{t('settings.tools.preset')}</Segment>}
           <Segment id="custom">{t('settings.assistant.toolsCustom')}</Segment>
         </SegmentedControl>
-        {toolMode === 'preset' && (
-          <SettingsSelect
-            ariaLabel={t('settings.tools.preset')}
-            value={selectedPresetId || '_none'}
-            options={presetOptions}
-            onChange={(v) => setSelectedPresetId(v === '_none' ? '' : v)}
-          />
-        )}
         {toolMode === 'custom' && (
           <div data-slot="tool-list" className="m-assistant__scroll">
             {/* `role="group"` with a name, rather than `CheckboxGroup`: the
