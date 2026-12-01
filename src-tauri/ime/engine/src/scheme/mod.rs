@@ -32,6 +32,8 @@ pub struct SyllableEdge {
     /// prefix (for pinyin) or the pinyin the typed zhuyin prefix stands for.
     pub text: String,
     pub complete: bool,
+    /// Optional tone (`1..=5`) closed onto this syllable by zhuyin or grid.
+    pub tone: Option<u8>,
 }
 
 /// `dag[i]` holds the edges starting at key index `i`; length is the key

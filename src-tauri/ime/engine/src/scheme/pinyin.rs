@@ -61,6 +61,7 @@ impl SchemeParser for PinyinScheme<'_> {
                         end,
                         text: s.to_string(),
                         complete: true,
+                        tone: None,
                     });
                 }
                 if self.table.is_initial(s) {
@@ -68,6 +69,7 @@ impl SchemeParser for PinyinScheme<'_> {
                         end,
                         text: s.to_string(),
                         complete: false,
+                        tone: None,
                     });
                 }
             }
@@ -85,6 +87,7 @@ impl SchemeParser for PinyinScheme<'_> {
                     end: n,
                     text: run,
                     complete: false,
+                    tone: None,
                 });
             }
         }

@@ -17,18 +17,9 @@ fn router() -> (tempfile::TempDir, Router) {
     let meta = Metadata {
         name: "t".into(),
         license: "UNKNOWN".into(),
-        attribution: String::new(),
-        source: String::new(),
-        cache_key: String::new(),
-        version: String::new(),
-        entries: 0,
-        codes: 0,
-        total_frequency: 0,
-        created_unix: 0,
         generator: "test".into(),
-        format_version: 0,
-        importer_version: 1,
-        syllable_table_sha256: String::new(),
+        importer_version: 2,
+        ..Metadata::default()
     };
     let path = dir.path().join("t.mdict");
     w.write(&path, &meta, &SyllableTable::new()).unwrap();

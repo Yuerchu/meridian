@@ -3472,6 +3472,14 @@ export interface ImeConfigInfoResponse {
   context_apps: string[]
   /** Offer what may follow a commit. */
   prediction: boolean
+  /** Touch keyboard haptic feedback on key tap (Android). */
+  haptic_feedback: boolean
+  /** Touch keyboard key-press popup preview bubble (Android). */
+  key_preview: boolean
+  /** Touch keyboard height scale in percent (85..=120, Android). */
+  keyboard_height_percent: number
+  /** Touch keyboard long-press delay in milliseconds (150..=600, Android). */
+  long_press_ms: number
 }
 
 export interface ImeConfigUpdateRequest {
@@ -3484,6 +3492,14 @@ export interface ImeConfigUpdateRequest {
   context_apps: string[]
   /** Offer what may follow a commit. */
   prediction: boolean
+  /** Touch keyboard haptic feedback on key tap (Android). */
+  haptic_feedback: boolean
+  /** Touch keyboard key-press popup preview bubble (Android). */
+  key_preview: boolean
+  /** Touch keyboard height scale in percent (85..=120, Android). */
+  keyboard_height_percent: number
+  /** Touch keyboard long-press delay in milliseconds (150..=600, Android). */
+  long_press_ms: number
 }
 
 export interface ImeDictionaryInfoResponse {

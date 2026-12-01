@@ -512,6 +512,17 @@ fn is_tone(t: Option<&GridToken>) -> bool {
     t.is_some_and(|t| t.role == GridRole::Tone)
 }
 
+fn tone_number(t: Option<&GridToken>) -> Option<u8> {
+    match t.map(|tok| tok.name) {
+        Some("t1") => Some(1),
+        Some("t2") => Some(2),
+        Some("t3") => Some(3),
+        Some("t4") => Some(4),
+        Some("t5") => Some(5),
+        _ => None,
+    }
+}
+
 impl SchemeParser for GridScheme {
     /// Layout keys plus the apostrophe (分词). Digits pick a candidate.
     /// Space is the first tone or a commit, decided by the session.
@@ -537,7 +548,8 @@ impl SchemeParser for GridScheme {
                 }
                 seq.push(t.key);
                 let end = i + 1;
-                let tone_next = end < n && is_tone(toks[end]);
+                let tone = if end < n { tone_number(toks[end]) } else { None };
+                let tone_next = tone.is_some() || (end < n && is_tone(toks[end]));
                 // A tone right after the syllable belongs to it; a 分词 after
                 // that (or instead) is absorbed the way pinyin's apostrophe is.
                 let end = skip_apostrophes(&chars, if tone_next { end + 1 } else { end });
@@ -547,6 +559,7 @@ impl SchemeParser for GridScheme {
                         end,
                         text: syllable.to_string(),
                         complete: true,
+                        tone,
                     });
                 }
                 // Unfinished: at the tail of the input, or a lone initial
@@ -559,6 +572,7 @@ impl SchemeParser for GridScheme {
                             end,
                             text: text.clone(),
                             complete: false,
+                            tone: None,
                         };
                         if !edges.contains(&edge) {
                             edges.push(edge);

@@ -94,8 +94,9 @@ pub fn list(dirs: &ImeDirs, progress: &UpgradeProgress) -> Result<Vec<Dictionary
         .collect())
 }
 
-/// Imports `source` and adds it to the catalog, enabled. Blocking (seconds
-/// for a large dictionary); call from `spawn_blocking`.
+/// Imports `source` (either a Rime `.dict.yaml` or a prebuilt `.mdict`) and
+/// adds it to the catalog, enabled. Blocking (seconds for a large YAML
+/// dictionary); call from `spawn_blocking`.
 pub fn import(
     dirs: &ImeDirs,
     source: &Path,
@@ -105,12 +106,18 @@ pub fn import(
     dirs.ensure().map_err(|e| e.to_string())?;
     let dicts = dirs.dicts();
     let table = SyllableTable::new();
-    let opts = ImportOptions {
-        license,
-        attribution: None,
-        name,
+    let is_prebuilt = super::archive::is_mdict(source).unwrap_or(false)
+        || source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mdict"));
+    let report = if is_prebuilt {
+        install_prebuilt_mdict(source, &dicts, &table)?
+    } else {
+        let opts = ImportOptions {
+            license,
+            attribution: None,
+            name,
+        };
+        meridian_ime_dict::rime::import(source, &dicts, &opts, &table).map_err(|e| e.to_string())?
     };
-    let report = meridian_ime_dict::rime::import(source, &dicts, &opts, &table).map_err(|e| e.to_string())?;
     let file = DictFile::open(&report.output).map_err(|e| e.to_string())?;
     let mut catalog = Catalog::load(&dicts).map_err(|e| e.to_string())?;
     let priority = catalog.next_priority();
@@ -125,6 +132,65 @@ pub fn import(
     catalog.save(&dicts).map_err(|e| e.to_string())?;
     super::nudge_host();
     Ok(report)
+}
+
+/// Validates and copies a prebuilt `.mdict` file directly into `dicts_dir`,
+/// skipping YAML parsing and FST building.
+fn install_prebuilt_mdict(source: &Path, dicts_dir: &Path, table: &SyllableTable) -> Result<ImportReport, String> {
+    let opened = DictFile::open(source).map_err(|e| e.to_string())?;
+    let meta = opened.meta().clone();
+    if !meta.syllable_table_sha256.is_empty() && meta.syllable_table_sha256 != table.sha256() {
+        return Err(format!(
+            "dictionary syllable table {} does not match this build's {}",
+            meta.syllable_table_sha256,
+            table.sha256()
+        ));
+    }
+    let file_name = source
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty() && n.ends_with(".mdict"))
+        .unwrap_or_else(|| {
+            let raw = if !meta.id.is_empty() {
+                meta.id.as_str()
+            } else if !meta.name.is_empty() {
+                meta.name.as_str()
+            } else {
+                "imported"
+            };
+            let slug: String = raw
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let slug = slug.trim_matches('_');
+            format!("{}.mdict", if slug.is_empty() { "imported" } else { slug })
+        });
+    std::fs::create_dir_all(dicts_dir).map_err(|e| e.to_string())?;
+    let dest = dicts_dir.join(&file_name);
+    if dest != source {
+        let tmp = dicts_dir.join(format!(".{file_name}.tmp-{}", std::process::id()));
+        std::fs::copy(source, &tmp).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::rename(&tmp, &dest) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
+    }
+    Ok(ImportReport {
+        files: Vec::new(),
+        accepted: meta.entries,
+        duplicates: 0,
+        skipped: meridian_ime_dict::SkipCounts::default(),
+        output: dest,
+        cache_hit: false,
+        cache_key: meta.cache_key,
+        name: meta.name,
+    })
 }
 
 pub fn set_enabled(dirs: &ImeDirs, file: &str, enabled: bool) -> Result<(), String> {

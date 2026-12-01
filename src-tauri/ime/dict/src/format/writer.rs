@@ -1,11 +1,11 @@
-//! Building an `.mdict` from triples.
+//! Building an `.mdict` from `(code, text, tones, frequency)` rows.
 //!
 //! The whole dictionary sits in memory while it is built — a `BTreeMap` of
-//! codes to their texts — which is fine for the sizes involved (rime-ice is
-//! ~700k entries and builds in a few seconds) and gives the FST the sorted
-//! keys it needs for free. The file is written to a sibling temporary path and
-//! renamed into place, so a crash mid-write leaves no half dictionary that
-//! `DictFile::open` would then have to distrust.
+//! codes to their `(text, tones)` entries — which is fine for the sizes
+//! involved (rime-ice is ~890k entries and builds in a few seconds) and gives
+//! the FST the sorted keys it needs for free. The file is written to a sibling
+//! temporary path and renamed into place, so a crash mid-write leaves no half
+//! dictionary that `DictFile::open` would then have to distrust.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
@@ -13,7 +13,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use super::layout::*;
-use super::{DictError, Metadata};
+use super::{DictError, DictKind, Metadata};
 use crate::syllable::SyllableTable;
 
 /// What `write` produced, for the import report.
@@ -25,18 +25,19 @@ pub struct WriterStats {
     pub bytes: u64,
 }
 
-/// Accumulates `(code, text, frequency)` and writes them out.
+/// Accumulates `(code, text, tones, frequency)` and writes them out.
 ///
-/// The same `(code, text)` added twice keeps the first frequency — the Rime
-/// convention that the topmost row wins — and counts the repeat in
-/// [`DictWriter::duplicates`]. Codes are not validated here; the importer does
-/// that against the syllable table before adding, and a test dictionary may
-/// want a code no syllable table would accept.
+/// The same `(code, text, tones)` added twice keeps the first frequency — the
+/// Rime convention that the topmost row wins — and counts the repeat in
+/// [`DictWriter::duplicates`]. Different tone readings of the same `(code, text)`
+/// (e.g. polyphones `行 xing2` / `hang2`, `好 hao3` / `hao4`) are kept as
+/// distinct entries.
 #[derive(Debug, Default)]
 pub struct DictWriter {
-    codes: BTreeMap<String, BTreeMap<String, u32>>,
+    codes: BTreeMap<String, BTreeMap<(String, u64), u32>>,
     entries: u64,
     duplicates: u64,
+    has_tones: bool,
 }
 
 impl DictWriter {
@@ -44,14 +45,24 @@ impl DictWriter {
         Self::default()
     }
 
-    /// Adds one triple. Returns `false` when `(code, text)` was already present.
+    /// Adds one toneless triple. Returns `false` when `(code, text)` was already present.
     pub fn add(&mut self, code: &str, text: &str, freq: u32) -> bool {
+        self.add_toned(code, text, 0, freq)
+    }
+
+    /// Adds one entry with optional packed word-level tones (`0` = toneless).
+    /// Returns `false` when `(code, text, tones)` was already present.
+    pub fn add_toned(&mut self, code: &str, text: &str, tones: u64, freq: u32) -> bool {
         let texts = self.codes.entry(code.to_string()).or_default();
-        if texts.contains_key(text) {
+        let key = (text.to_string(), tones);
+        if texts.contains_key(&key) {
             self.duplicates += 1;
             return false;
         }
-        texts.insert(text.to_string(), freq);
+        texts.insert(key, freq);
+        if tones != 0 {
+            self.has_tones = true;
+        }
         self.entries += 1;
         true
     }
@@ -68,14 +79,42 @@ impl DictWriter {
         self.codes.len() as u64
     }
 
+    pub fn has_tones(&self) -> bool {
+        self.has_tones
+    }
+
     pub fn total_frequency(&self) -> u64 {
         self.codes.values().flat_map(|t| t.values()).map(|&f| f as u64).sum()
     }
 
+    /// Infers the entry class from what has been added.
+    pub fn infer_kind(&self) -> DictKind {
+        if self.entries == 0 {
+            return DictKind::Chinese;
+        }
+        let mut saw_latin = false;
+        let mut saw_non_latin = false;
+        for (code, texts) in &self.codes {
+            let unspaced = !code.as_bytes().contains(&b' ');
+            for (text, _) in texts.keys() {
+                if unspaced && text.is_ascii() {
+                    saw_latin = true;
+                } else {
+                    saw_non_latin = true;
+                }
+                if saw_latin && saw_non_latin {
+                    return DictKind::Mixed;
+                }
+            }
+        }
+        if saw_latin { DictKind::Latin } else { DictKind::Chinese }
+    }
+
     /// Writes the dictionary to `path`. `meta` is stored as given except for
-    /// `entries`, `codes`, `total_frequency` and `format_version`, which are
-    /// filled in from what was added. `table` supplies the abbreviation keys;
-    /// codes it does not recognise get no abbreviation and are otherwise kept.
+    /// `entries`, `codes`, `total_frequency`, `format_version`, and `toned`,
+    /// which are filled in from what was added. `table` supplies the
+    /// abbreviation keys; codes it does not recognise get no abbreviation and
+    /// are otherwise kept.
     pub fn write(&self, path: &Path, meta: &Metadata, table: &SyllableTable) -> Result<WriterStats, DictError> {
         const MAX_ENTRIES: u64 = u32::MAX as u64;
         if self.entries > MAX_ENTRIES {
@@ -88,6 +127,11 @@ impl DictWriter {
         let mut strings = StringPool::default();
         let mut post = Vec::with_capacity(self.codes.len() * CodeRec::SIZE);
         let mut entr = Vec::with_capacity(self.entries as usize * EntryRec::SIZE);
+        let mut tone_bytes = if self.has_tones {
+            Vec::with_capacity(self.entries as usize * 8)
+        } else {
+            Vec::new()
+        };
         let mut fst_builder = fst::MapBuilder::memory();
         // abbreviation key → (freq, entry id), gathered then capped.
         let mut abbr: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
@@ -106,9 +150,13 @@ impl DictWriter {
                 });
             }
             let code_off = strings.intern(code);
-            let mut sorted: Vec<(&String, &u32)> = texts.iter().collect();
-            // Frequency descending, then text for a stable order between builds.
-            sorted.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+            let mut sorted: Vec<(&(String, u64), &u32)> = texts.iter().collect();
+            // Frequency descending, then text, then tones for a stable order between builds.
+            sorted.sort_by(|a, b| {
+                b.1.cmp(a.1)
+                    .then_with(|| a.0.0.cmp(&b.0.0))
+                    .then_with(|| a.0.1.cmp(&b.0.1))
+            });
             let syllables = code.split(' ').count().min(u8::MAX as usize) as u8;
             post.extend_from_slice(
                 &CodeRec {
@@ -122,7 +170,7 @@ impl DictWriter {
             );
             fst_builder.insert(code.as_bytes(), code_id as u64)?;
             let abbr_key = table.abbr_key(code);
-            for (text, &freq) in sorted {
+            for ((text, tones), &freq) in sorted {
                 if text.len() > u16::MAX as usize {
                     return Err(DictError::TextTooLong {
                         max: u16::MAX as usize,
@@ -140,6 +188,9 @@ impl DictWriter {
                     }
                     .to_bytes(),
                 );
+                if self.has_tones {
+                    tone_bytes.extend_from_slice(&tones.to_le_bytes());
+                }
                 if let Some(key) = &abbr_key {
                     abbr.entry(key.clone()).or_default().push((freq, entry_id));
                 }
@@ -173,19 +224,23 @@ impl DictWriter {
         let abbr_bytes = abbr_builder.into_inner()?;
         let conts = continuations(&by_text)?;
 
-        let meta = Metadata {
+        let mut meta = Metadata {
             entries: self.entries,
             codes: self.codes.len() as u64,
             total_frequency: self.total_frequency(),
             format_version: FORMAT_VERSION,
+            toned: self.has_tones,
             ..meta.clone()
         };
+        if meta.id.is_empty() {
+            meta.id = meta.name.clone();
+        }
         let meta_bytes = meta
             .to_toml()
             .map_err(|e| DictError::Metadata(e.to_string()))?
             .into_bytes();
 
-        let sections: [(&[u8; 4], &[u8]); 11] = [
+        let mut sections: Vec<(&[u8; 4], &[u8])> = vec![
             (TAG_META, &meta_bytes),
             (TAG_FST, &fst_bytes),
             (TAG_POST, &post),
@@ -198,6 +253,9 @@ impl DictWriter {
             (TAG_PRPO, &conts.slices),
             (TAG_PRID, &conts.ids),
         ];
+        if self.has_tones {
+            sections.push((TAG_TONE, &tone_bytes));
+        }
 
         let tmp = temp_path(path);
         let bytes = match write_sections(&tmp, &sections) {

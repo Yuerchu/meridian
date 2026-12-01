@@ -32,7 +32,7 @@ class LayoutTest {
   fun rowsFillTheirColumns() {
     fun widths(layer: Layer) = rows(layer).map { row -> row.sumOf { it.width.toDouble() } }
     assertEquals(List(5) { 9.0 }, widths(Layer.GRID))
-    assertEquals(List(4) { 3.0 } + listOf(9.0), widths(Layer.NUMBER))
+    assertEquals(List(4) { 3.0 }, widths(Layer.NUMBER))
     assertEquals(List(4) { 10.0 }, widths(Layer.QWERTY))
   }
 
@@ -43,7 +43,7 @@ class LayoutTest {
       val toggle = bottomRow(layer).single { it.action == KeyAction.ToggleMode }
       assertEquals(CHINESE_LAYOUTS, toggle.menu)
     }
-    assertTrue(bottomRow(Layer.NUMBER).none { it.action == KeyAction.ToggleMode })
+    assertTrue(bottomRow(Layer.NUMBER).isEmpty())
   }
 
   @Test
@@ -51,16 +51,21 @@ class LayoutTest {
     val digits = NUMBER_DIAL_ROWS.flatten().mapNotNull { (it.action as? KeyAction.Text)?.text }.filter { it.single().isDigit() }
     assertEquals((0..9).map { "$it" }.sorted(), digits.sorted())
     assertEquals(listOf("1", "2", "3"), NUMBER_DIAL_ROWS[0].map { it.label })
+    assertEquals(KeyAction.ToPanel(Panel.SYMBOLS), NUMBER_DIAL_ROWS[3][0].action)
+    assertEquals("符号", NUMBER_DIAL_ROWS[3][0].label)
     assertEquals("0", NUMBER_DIAL_ROWS[3][1].label)
+    assertEquals(KeyAction.Text("."), NUMBER_DIAL_ROWS[3][2].action)
   }
 
   @Test
-  fun theNumberSymbolsLeadWithPriceTimeAndDecimal() {
-    assertEquals(listOf("￥", "$", ".", ":"), NUMBER_SYMBOLS.take(4).map { it.label })
-    assertTrue(NUMBER_SYMBOLS.size > 4)
+  fun theNumberPadIsFourCompactRows() {
+    assertEquals(listOf("￥", "$", "-"), NUMBER_SYMBOLS.take(3).map { it.label })
+    assertTrue(NUMBER_SYMBOLS.size > 3)
+    assertEquals(KeyAction.BackToLetters, NUMBER_ABC.action)
+    assertEquals("ABC", NUMBER_ABC.label)
     assertEquals(KeyAction.Backspace, NUMBER_BACKSPACE.action)
+    assertEquals(KeyAction.Space, NUMBER_SPACE.action)
     assertEquals(KeyAction.Enter, NUMBER_ENTER.action)
-    assertTrue(bottomRow(Layer.NUMBER).none { it.action == KeyAction.Enter })
   }
 
   @Test
@@ -80,17 +85,20 @@ class LayoutTest {
       assertEquals("position ${i + 1}", pairs[COMMA_REST[i]], STOP_REST[i])
     }
     assertEquals(KeyAction.Text(","), commaMenu(chinese = true).first())
+    assertEquals(KeyAction.Separator, commaMenu(chinese = true, composingPinyin = true).first())
     assertEquals(KeyAction.Text("，"), commaMenu(chinese = false).first())
     assertEquals(KeyAction.Text("."), stopMenu(chinese = true).first())
     assertEquals(KeyAction.Text("。"), stopMenu(chinese = false).first())
   }
 
   @Test
-  fun theMedialsSayWhichVowelTheyAre() {
-    val hints = GRID_LETTER_ROWS.flatten()
+  fun theMedialsShowPinyinVowelsWithTokenHints() {
+    val medials = GRID_LETTER_ROWS.flatten()
       .filter { (it.action as? KeyAction.Token)?.name in setOf("y", "w", "v") }
-      .associate { (it.action as KeyAction.Token).name to it.hint }
-    assertEquals(mapOf("y" to "i", "w" to "u", "v" to "ü"), hints)
+    assertEquals(
+      mapOf("y" to ("i" to "y"), "w" to ("u" to "w"), "v" to ("ü" to "v")),
+      medials.associate { (it.action as KeyAction.Token).name to (it.label to it.hint) },
+    )
   }
 
   @Test
@@ -109,11 +117,9 @@ class LayoutTest {
   fun spaceTookTheSwitcherColumn() {
     assertEquals(6, bottomRow(Layer.GRID).size)
     assertEquals(6, bottomRow(Layer.QWERTY).size)
-    assertEquals(4, bottomRow(Layer.NUMBER).size)
     val gridSpace = bottomRow(Layer.GRID).single { it.action == KeyAction.Space }
     assertEquals(3f, gridSpace.width)
     assertEquals("ˉ", gridSpace.hint)
     assertEquals(4f, bottomRow(Layer.QWERTY).single { it.action == KeyAction.Space }.width)
-    assertEquals(6f, bottomRow(Layer.NUMBER).single { it.action == KeyAction.Space }.width)
   }
 }

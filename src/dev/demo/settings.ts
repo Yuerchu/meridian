@@ -807,6 +807,10 @@ export const IME_CONFIG: ImeConfigInfoResponse = {
   debug_log: false,
   context_apps: [],
   prediction: true,
+  haptic_feedback: true,
+  key_preview: true,
+  keyboard_height_percent: 100,
+  long_press_ms: 300,
 }
 
 export const IME_LM_STATUS: ImeLmStatusInfoResponse = {

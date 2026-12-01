@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -217,30 +219,31 @@ private fun RecordingToggle(on: Boolean, onToggle: () -> Unit) {
  */
 @Composable
 internal fun EditPanel(state: KeyboardState, actions: KeyboardActions) {
+  val haptic = state.hapticFeedback
   Column(Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 2.dp)) {
     PanelRow {
-      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_line_end, label = "行首", mirrored = true) { actions.onEdit(EditAction.HOME) }
-      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_arrow_up, label = "上", repeat = true) { actions.onEdit(EditAction.UP) }
-      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_line_end, label = "行尾") { actions.onEdit(EditAction.END) }
-      PanelKey(Modifier.weight(1f), label = "全选") { actions.onEdit(EditAction.SELECT_ALL) }
+      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_line_end, label = "行首", mirrored = true, haptic = haptic) { actions.onEdit(EditAction.HOME) }
+      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_arrow_up, label = "上", repeat = true, haptic = haptic) { actions.onEdit(EditAction.UP) }
+      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_line_end, label = "行尾", haptic = haptic) { actions.onEdit(EditAction.END) }
+      PanelKey(Modifier.weight(1f), label = "全选", haptic = haptic) { actions.onEdit(EditAction.SELECT_ALL) }
     }
     PanelRow {
-      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_arrow_left, label = "左", repeat = true) { actions.onEdit(EditAction.LEFT) }
-      PanelKey(Modifier.weight(1f), label = "选择", active = state.selecting) { actions.onEdit(EditAction.SELECT) }
-      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_arrow_right, label = "右", repeat = true) { actions.onEdit(EditAction.RIGHT) }
-      PanelKey(Modifier.weight(1f), label = "复制") { actions.onEdit(EditAction.COPY) }
+      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_arrow_left, label = "左", repeat = true, haptic = haptic) { actions.onEdit(EditAction.LEFT) }
+      PanelKey(Modifier.weight(1f), label = "选择", active = state.selecting, haptic = haptic) { actions.onEdit(EditAction.SELECT) }
+      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_arrow_right, label = "右", repeat = true, haptic = haptic) { actions.onEdit(EditAction.RIGHT) }
+      PanelKey(Modifier.weight(1f), label = "复制", haptic = haptic) { actions.onEdit(EditAction.COPY) }
     }
     PanelRow {
-      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_undo, label = "撤销") { actions.onEdit(EditAction.UNDO) }
-      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_arrow_down, label = "下", repeat = true) { actions.onEdit(EditAction.DOWN) }
-      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_redo, label = "重做") { actions.onEdit(EditAction.REDO) }
-      PanelKey(Modifier.weight(1f), label = "剪切") { actions.onEdit(EditAction.CUT) }
+      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_undo, label = "撤销", haptic = haptic) { actions.onEdit(EditAction.UNDO) }
+      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_arrow_down, label = "下", repeat = true, haptic = haptic) { actions.onEdit(EditAction.DOWN) }
+      PanelKey(Modifier.weight(1f), icon = R.drawable.ime_redo, label = "重做", haptic = haptic) { actions.onEdit(EditAction.REDO) }
+      PanelKey(Modifier.weight(1f), label = "剪切", haptic = haptic) { actions.onEdit(EditAction.CUT) }
     }
     PanelRow {
-      PanelKey(Modifier.weight(3f), icon = R.drawable.ime_backspace, label = "删除", repeat = true) {
+      PanelKey(Modifier.weight(3f), icon = R.drawable.ime_backspace, label = "删除", repeat = true, haptic = haptic) {
         actions.onEdit(EditAction.BACKSPACE)
       }
-      PanelKey(Modifier.weight(1f), label = "粘贴", action = true) { actions.onEdit(EditAction.PASTE) }
+      PanelKey(Modifier.weight(1f), label = "粘贴", action = true, haptic = haptic) { actions.onEdit(EditAction.PASTE) }
     }
   }
 }
@@ -264,12 +267,14 @@ private fun PanelKey(
   repeat: Boolean = false,
   active: Boolean = false,
   action: Boolean = false,
+  haptic: Boolean = true,
   onPress: () -> Unit,
 ) {
   val view = LocalView.current
   val colors = MaterialTheme.colorScheme
   var pressed by remember { mutableStateOf(false) }
   val latest by rememberUpdatedState(onPress)
+  val latestHaptic by rememberUpdatedState(haptic)
   val (restFill, restInk) = when {
     action -> colors.primary to colors.onPrimary
     active -> colors.primaryContainer to colors.onPrimaryContainer
@@ -286,7 +291,7 @@ private fun PanelKey(
           val down = awaitFirstDown(requireUnconsumed = false)
           down.consume()
           pressed = true
-          tap(view)
+          tap(view, latestHaptic)
           try {
             if (repeat) repeatWhileHeld(down.id) { latest() } else if (awaitRelease(down.id) == Release.UP) latest()
           } finally {
@@ -409,9 +414,14 @@ private const val GRID_COLUMNS = 6
 internal fun CandidateGrid(state: KeyboardState, actions: KeyboardActions) {
   val frame = state.frame ?: return
   val colors = MaterialTheme.colorScheme
+  val gridState = rememberLazyGridState()
+  LaunchedEffect(frame.preeditText, frame.candidates.firstOrNull()?.text, frame.page) {
+    gridState.scrollToItem(0)
+  }
   LazyVerticalGrid(
     GridCells.Fixed(GRID_COLUMNS),
     Modifier.fillMaxSize().padding(horizontal = 3.dp),
+    state = gridState,
   ) {
     itemsIndexed(
       frame.candidates,

@@ -87,3 +87,12 @@ data class GridToken(
   val role: GridRole,
   val variants: List<String>,
 )
+
+/** Touch-keyboard tactile and layout preferences from `host.json`. */
+@Serializable
+data class UiPrefs(
+  @SerialName("haptic_feedback") val hapticFeedback: Boolean = true,
+  @SerialName("key_preview") val keyPreview: Boolean = true,
+  @SerialName("keyboard_height_percent") val keyboardHeightPercent: Int = 100,
+  @SerialName("long_press_ms") val longPressMs: Int = 300,
+)

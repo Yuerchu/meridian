@@ -402,3 +402,56 @@ fn import_tables_cannot_leave_the_dictionary_directory() {
     assert_eq!(outside_skips, 2, "{:#?}", r.files);
     assert_eq!(r.accepted, 2, "你 and 好, never 秘");
 }
+
+#[test]
+fn toned_rime_yaml_writes_v3_tones_and_rich_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let yaml = "\
+---
+id: cn.yuxiaoqiu.toned_test
+name: toned_test
+version: \"1.0\"
+description: Toned Chinese test lexicon
+authors:
+  - Alice
+  - Bob
+license: GPL-3.0-only
+homepage: https://example.com/toned
+languages:
+  - zh-Hans
+kind: chinese
+schemes:
+  - pinyin
+  - grid
+...
+蹲\tdun1\t500
+顿\tdun4\t900
+银行\tyin2 hang2\t1000
+行走\txing2 zou3\t800
+知道\tzhi1 dao5\t700
+";
+    let path = write(dir.path(), "toned.dict.yaml", yaml);
+    let r = run(&path, &dir.path().join("out")).unwrap();
+    assert_eq!(r.accepted, 5);
+    let d = DictFile::open(&r.output).unwrap();
+    assert!(d.has_tones());
+    assert!(d.meta().toned);
+    assert_eq!(d.meta().id, "cn.yuxiaoqiu.toned_test");
+    assert_eq!(d.meta().description, "Toned Chinese test lexicon");
+    assert_eq!(d.meta().authors, vec!["Alice", "Bob"]);
+    assert_eq!(d.meta().license, "GPL-3.0-only");
+    assert_eq!(d.meta().languages, vec!["zh-Hans"]);
+    assert_eq!(d.meta().kind, crate::format::DictKind::Chinese);
+    assert_eq!(d.meta().schemes, vec!["pinyin", "grid"]);
+
+    let dun_all = d.lookup("dun");
+    assert_eq!(dun_all.len(), 2);
+    let q1 = crate::format::ToneQuery::from_tones(&[Some(1)]);
+    let dun1 = d.lookup_filtered("dun", q1, 10);
+    assert_eq!(dun1.len(), 1);
+    assert_eq!(dun1[0].text, "蹲");
+    let q4 = crate::format::ToneQuery::from_tones(&[Some(4)]);
+    let dun4 = d.lookup_filtered("dun", q4, 10);
+    assert_eq!(dun4.len(), 1);
+    assert_eq!(dun4[0].text, "顿");
+}

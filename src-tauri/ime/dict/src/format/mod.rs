@@ -12,7 +12,8 @@ mod reader;
 pub mod upgrade;
 mod writer;
 
-pub use metadata::Metadata;
+pub use layout::{ToneMatch, ToneQuery, pack_tones, tone_at};
+pub use metadata::{DictKind, Metadata};
 pub use reader::{DictFile, Entry};
 pub use upgrade::{Upgrade, upgrade_in_place};
 pub use writer::{DictWriter, WriterStats};

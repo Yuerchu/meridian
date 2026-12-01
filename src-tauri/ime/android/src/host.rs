@@ -10,8 +10,17 @@ use meridian_ime_host::data::{
     Change, SharedScorer, Watch, apply_forgets, apply_merges, build_engine, input_scheme, load_config, load_hints,
     load_scorer, open_learner,
 };
-use meridian_ime_proto::{Frame, KeyEvent};
+use meridian_ime_proto::{Frame, KeyEvent, Mode};
 use meridian_ime_session::{DictionaryNotice, FLUSH_INTERVAL, KeyOutcome, Session, SessionConfig};
+
+/// Touch-keyboard tactile and layout preferences read from `host.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct UiPrefs {
+    pub haptic_feedback: bool,
+    pub key_preview: bool,
+    pub keyboard_height_percent: u8,
+    pub long_press_ms: u16,
+}
 
 /// Whether a field in `package` may be shown the person's memory hints:
 /// Meridian's own (the package is the app identifier), or one they opted in
@@ -48,6 +57,10 @@ pub struct ImeHost {
     /// The layer on screen decides the scheme (the grid layer types grid,
     /// QWERTY and a hardware keyboard type pinyin); `None` is `host.json`'s.
     scheme_override: Option<InputScheme>,
+    /// Whether English-mode completion, typo correction and next-word
+    /// prediction are active for the current field (off for password/URI/email
+    /// fields and physical keyboards).
+    english_assist: bool,
     watch: Watch,
     user_words_generation: u64,
     last_flush: Instant,
@@ -81,6 +94,7 @@ impl ImeHost {
             hints,
             field: Field::default(),
             scheme_override: None,
+            english_assist: true,
             watch,
             user_words_generation,
             last_flush: Instant::now(),
@@ -101,6 +115,27 @@ impl ImeHost {
             full_width_punctuation: matches!(self.config.punctuation, Punctuation::FullWidth),
             learning: self.config.learning,
             prediction: self.config.prediction,
+            english_assist: self.english_assist,
+        }
+    }
+
+    pub fn ui_prefs(&self) -> UiPrefs {
+        UiPrefs {
+            haptic_feedback: self.config.haptic_feedback,
+            key_preview: self.config.key_preview,
+            keyboard_height_percent: self.config.keyboard_height_percent,
+            long_press_ms: self.config.long_press_ms,
+        }
+    }
+
+    pub fn set_mode(&mut self, mode: Mode) -> Frame {
+        self.session.set_mode(mode)
+    }
+
+    pub fn set_english_assist(&mut self, enabled: bool) {
+        if self.english_assist != enabled {
+            self.english_assist = enabled;
+            self.session.set_config(self.session_config());
         }
     }
 
@@ -289,18 +324,10 @@ mod tests {
         let meta = Metadata {
             name: "test".into(),
             license: "UNKNOWN".into(),
-            attribution: String::new(),
-            source: String::new(),
-            cache_key: String::new(),
-            version: String::new(),
-            entries: 0,
-            codes: 0,
-            total_frequency: 0,
-            created_unix: 0,
             generator: "test".into(),
-            format_version: 0,
-            importer_version: 1,
-            syllable_table_sha256: String::new(),
+            importer_version: 2,
+            kind: w.infer_kind(),
+            ..Metadata::default()
         };
         std::fs::create_dir_all(dirs.dicts()).unwrap();
         w.write(&dirs.dicts().join("test.mdict"), &meta, &SyllableTable::new())

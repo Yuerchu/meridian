@@ -74,6 +74,17 @@ fn is_tone(sym: Option<(ZhuyinSymbol, ZhuyinRole)>) -> bool {
     matches!(sym, Some((_, ZhuyinRole::Tone)))
 }
 
+fn tone_number(sym: Option<(ZhuyinSymbol, ZhuyinRole)>) -> Option<u8> {
+    match sym {
+        Some((' ', ZhuyinRole::Tone)) => Some(1),
+        Some(('ˊ', ZhuyinRole::Tone)) => Some(2),
+        Some(('ˇ', ZhuyinRole::Tone)) => Some(3),
+        Some(('ˋ', ZhuyinRole::Tone)) => Some(4),
+        Some(('˙', ZhuyinRole::Tone)) => Some(5),
+        _ => None,
+    }
+}
+
 impl SchemeParser for ZhuyinScheme<'_> {
     /// Every layout key, space included: whether space is the first tone or
     /// a commit is the session's decision, made before this is asked.
@@ -98,7 +109,8 @@ impl SchemeParser for ZhuyinScheme<'_> {
                 }
                 spelling.push(sym);
                 let end = i + 1;
-                let tone_next = end < n && is_tone(syms[end]);
+                let tone = if end < n { tone_number(syms[end]) } else { None };
+                let tone_next = tone.is_some() || (end < n && is_tone(syms[end]));
                 if let Some(pinyin) = self.table.pinyin_of_zhuyin(&spelling) {
                     // A tone right after the syllable belongs to it; ending on
                     // the tone instead would be an edge nothing continues from.
@@ -107,6 +119,7 @@ impl SchemeParser for ZhuyinScheme<'_> {
                         end,
                         text: pinyin.to_string(),
                         complete: true,
+                        tone,
                     });
                 }
                 if end == n
@@ -117,6 +130,7 @@ impl SchemeParser for ZhuyinScheme<'_> {
                         end,
                         text,
                         complete: false,
+                        tone: None,
                     });
                 }
             }

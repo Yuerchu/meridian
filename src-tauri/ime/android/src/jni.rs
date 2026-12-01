@@ -313,3 +313,49 @@ pub extern "system" fn Java_cn_yuxiaoqiu_meridian_ime_EngineBridge_nativeGridTok
             .map_err(|e| fail(ILLEGAL_STATE, e.to_string()))
     })
 }
+
+/// Explicitly sets Chinese (`false`) or English (`true`) mode. Returns the frame.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_ime_EngineBridge_nativeSetMode(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    english: jboolean,
+) -> jstring {
+    guard(&mut env, null_mut(), |env| {
+        let mode = if english != JNI_FALSE {
+            meridian_ime_proto::Mode::English
+        } else {
+            meridian_ime_proto::Mode::Chinese
+        };
+        let frame = host(handle)?.set_mode(mode);
+        json_out(env, &frame)
+    })
+}
+
+/// Enables or disables English-mode word completion/autocorrect/prediction.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_ime_EngineBridge_nativeSetEnglishAssist(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    enabled: jboolean,
+) {
+    guard(&mut env, (), |_| {
+        host(handle)?.set_english_assist(enabled != JNI_FALSE);
+        Ok(())
+    })
+}
+
+/// Touch-keyboard tactile and layout preferences from `host.json`, as JSON.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_ime_EngineBridge_nativeUiPrefs(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    guard(&mut env, null_mut(), |env| {
+        let prefs = host(handle)?.ui_prefs();
+        json_out(env, &prefs)
+    })
+}

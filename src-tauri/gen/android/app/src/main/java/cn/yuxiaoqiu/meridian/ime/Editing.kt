@@ -115,3 +115,68 @@ fun isPrivateField(inputType: Int, imeOptions: Int): Boolean {
     else -> false
   }
 }
+
+/**
+ * Input-type driven keyboard behavior for a focused field.
+ *
+ * - `preferredLayer`: temporary layer to open on (`Layer.NUMBER` for numeric/phone/datetime,
+ *   `Layer.QWERTY` for password/email/URI), or `null` to keep the user's normal letter layer.
+ * - `forceEnglish`: force English mode while focused on this field, restoring the user's mode
+ *   when leaving.
+ * - `englishAssist`: allow English completion/autocorrect/prediction (off in password/email/URI
+ *   and `TYPE_TEXT_FLAG_NO_SUGGESTIONS` fields).
+ * - `autoCap`: auto-capitalize the first English letter at sentence boundaries.
+ */
+data class FieldProfile(
+  val preferredLayer: Layer?,
+  val forceEnglish: Boolean,
+  val englishAssist: Boolean,
+  val autoCap: Boolean,
+)
+
+fun fieldProfileFor(inputType: Int, imeOptions: Int): FieldProfile {
+  if (inputType == InputType.TYPE_NULL) {
+    return FieldProfile(preferredLayer = null, forceEnglish = false, englishAssist = true, autoCap = false)
+  }
+  val cls = inputType and InputType.TYPE_MASK_CLASS
+  val variation = inputType and InputType.TYPE_MASK_VARIATION
+  val flags = inputType and InputType.TYPE_MASK_FLAGS
+  return when (cls) {
+    InputType.TYPE_CLASS_NUMBER,
+    InputType.TYPE_CLASS_PHONE,
+    InputType.TYPE_CLASS_DATETIME -> FieldProfile(
+      preferredLayer = Layer.NUMBER,
+      forceEnglish = false,
+      englishAssist = false,
+      autoCap = false,
+    )
+    InputType.TYPE_CLASS_TEXT -> {
+      val isPassword = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+        variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+        variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+      val isEmailOrUri = variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+        variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
+        variation == InputType.TYPE_TEXT_VARIATION_URI
+      if (isPassword || isEmailOrUri) {
+        FieldProfile(
+          preferredLayer = Layer.QWERTY,
+          forceEnglish = true,
+          englishAssist = false,
+          autoCap = false,
+        )
+      } else {
+        val noSuggestions = (flags and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+        val noAutoCap = noSuggestions ||
+          variation == InputType.TYPE_TEXT_VARIATION_FILTER ||
+          (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0 && variation == InputType.TYPE_TEXT_VARIATION_URI
+        FieldProfile(
+          preferredLayer = null,
+          forceEnglish = false,
+          englishAssist = !noSuggestions,
+          autoCap = !noAutoCap,
+        )
+      }
+    }
+    else -> FieldProfile(preferredLayer = null, forceEnglish = false, englishAssist = true, autoCap = false)
+  }
+}

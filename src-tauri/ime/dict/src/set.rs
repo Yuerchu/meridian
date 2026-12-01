@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 
-use crate::format::{DictFile, Entry};
+use crate::format::{DictFile, Entry, ToneMatch, ToneQuery};
 use crate::syllable::SyllableTable;
 
 /// Which source a hit came from; index into the set's sources.
@@ -30,6 +30,10 @@ pub type SourceId = u16;
 
 /// Frequency one learned count of a user word stands for.
 pub const USER_WEIGHT_SCALE: f64 = 2000.0;
+
+/// Mild penalty applied to toneless hits when a tone-constrained query also
+/// has exact tone-matched hits in the same span.
+const TONE_UNSPECIFIED_PENALTY: f64 = 1.5;
 
 /// One text with its merged score.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +48,8 @@ pub struct Hit {
     pub source: SourceId,
     /// `true` when the hit came from the user's own words rather than a file.
     pub user: bool,
+    /// Bit-packed word-level tones (`0` = toneless).
+    pub tones: u64,
 }
 
 /// One syllable slot of a span: the letters typed for it, and whether they are
@@ -214,30 +220,81 @@ impl DictSet {
         acc.finish(usize::MAX)
     }
 
-    /// Hits for a span of syllable slots. Every slot complete → exact lookup.
-    /// Only the last slot incomplete → prefix range scan. Any other slot
-    /// incomplete (an abbreviation in the middle) → abbreviation table, then
-    /// each hit's code checked slot by slot against the pattern.
+    /// Hits for a span of syllable slots without tone filtering.
     pub fn lookup_pattern(&self, pattern: &[SyllablePattern<'_>], limits: &LookupLimits) -> Vec<Hit> {
+        self.lookup_pattern_toned(pattern, ToneQuery::NONE, limits)
+    }
+
+    /// Hits for a span of syllable slots, filtering toned dictionaries in place
+    /// against `tone_query` before `limits.max_hits` truncation. When strict
+    /// tone filtering yields nothing, falls back to toneless lookup so a rare
+    /// or mis-toned word still surfaces rather than producing empty candidates.
+    pub fn lookup_pattern_toned(
+        &self,
+        pattern: &[SyllablePattern<'_>],
+        tone_query: ToneQuery,
+        limits: &LookupLimits,
+    ) -> Vec<Hit> {
         if pattern.is_empty() {
             return Vec::new();
         }
+        let hits = self.lookup_pattern_inner(pattern, tone_query, limits);
+        if hits.is_empty() && tone_query.is_constrained() {
+            return self.lookup_pattern_inner(pattern, ToneQuery::NONE, limits);
+        }
+        hits
+    }
+
+    fn lookup_pattern_inner(
+        &self,
+        pattern: &[SyllablePattern<'_>],
+        tone_query: ToneQuery,
+        limits: &LookupLimits,
+    ) -> Vec<Hit> {
         let all_complete = pattern.iter().all(|p| p.complete);
+        let norm = self.denominator;
+        let mut acc = Merger::default();
         if all_complete {
             let code = join(pattern);
-            let mut hits = self.lookup(&code);
-            hits.truncate(limits.max_hits);
-            return hits;
+            for (i, s) in self.sources.iter().enumerate() {
+                match s {
+                    Source::File(f) => {
+                        if f.is_latin() {
+                            continue;
+                        }
+                        let entries = if tone_query.is_constrained() {
+                            f.lookup_filtered(&code, tone_query, limits.max_hits)
+                        } else {
+                            f.lookup(&code)
+                        };
+                        for e in entries {
+                            acc.push(hit_of(&e, i as SourceId, norm));
+                        }
+                    }
+                    Source::User(u) => {
+                        if let Some(v) = u.by_code.get(&code) {
+                            for (text, w) in v {
+                                acc.push(user_hit(&code, text, *w, norm, i as SourceId));
+                            }
+                        }
+                    }
+                }
+            }
+            return finish_toned(acc, tone_query, limits.max_hits);
         }
         let only_last_incomplete = pattern[..pattern.len() - 1].iter().all(|p| p.complete);
-        let mut acc = Merger::default();
-        let norm = self.denominator;
         if only_last_incomplete {
             let prefix = join(pattern);
             for (i, s) in self.sources.iter().enumerate() {
                 match s {
                     Source::File(f) => {
+                        if f.is_latin() {
+                            continue;
+                        }
                         for e in f.lookup_prefix(&prefix, pattern.len(), limits.max_prefix_keys) {
+                            if tone_query.is_constrained() && tone_query.matches(e.tones) == ToneMatch::Mismatch {
+                                continue;
+                            }
                             acc.push(hit_of(&e, i as SourceId, norm));
                         }
                     }
@@ -259,7 +316,15 @@ impl DictSet {
             for (i, s) in self.sources.iter().enumerate() {
                 match s {
                     Source::File(f) => {
-                        for e in f.lookup_abbr(&abbr_key) {
+                        if f.is_latin() {
+                            continue;
+                        }
+                        let entries = if tone_query.is_constrained() {
+                            f.lookup_abbr_filtered(&abbr_key, tone_query)
+                        } else {
+                            f.lookup_abbr(&abbr_key)
+                        };
+                        for e in entries {
                             if matches_pattern(e.code, pattern) {
                                 acc.push(hit_of(&e, i as SourceId, norm));
                             }
@@ -277,7 +342,7 @@ impl DictSet {
                 }
             }
         }
-        acc.finish(limits.max_hits)
+        finish_toned(acc, tone_query, limits.max_hits)
     }
 
     /// Hits whose text is ASCII under this unspaced prefix.
@@ -422,6 +487,7 @@ fn hit_of(e: &Entry<'_>, source: SourceId, denominator: f64) -> Hit {
         log_prob: ((e.freq as f64 + 1.0) / denominator).ln(),
         source,
         user: false,
+        tones: e.tones,
     }
 }
 
@@ -433,7 +499,24 @@ fn user_hit(code: &str, text: &str, weight: u32, denominator: f64, source: Sourc
         log_prob: ((weight as f64 * USER_WEIGHT_SCALE + 1.0) / denominator).ln(),
         source,
         user: true,
+        tones: 0,
     }
+}
+
+/// Applies mild demotion to toneless hits when a tone-constrained query also
+/// produced exact tone-matched hits in the same span.
+fn finish_toned(mut acc: Merger, tone_query: ToneQuery, max: usize) -> Vec<Hit> {
+    if tone_query.is_constrained() {
+        let has_exact = acc.hits.iter().any(|h| tone_query.matches(h.tones) == ToneMatch::Exact);
+        if has_exact {
+            for h in &mut acc.hits {
+                if tone_query.matches(h.tones) != ToneMatch::Exact {
+                    h.log_prob -= TONE_UNSPECIFIED_PENALTY;
+                }
+            }
+        }
+    }
+    acc.finish(max)
 }
 
 /// Merges hits by text keeping the best score, then orders best first.
@@ -478,18 +561,9 @@ mod tests {
         Metadata {
             name: name.into(),
             license: "UNKNOWN".into(),
-            attribution: String::new(),
-            source: String::new(),
-            cache_key: String::new(),
-            version: String::new(),
-            entries: 0,
-            codes: 0,
-            total_frequency: 0,
-            created_unix: 0,
             generator: "test".into(),
-            format_version: 0,
-            importer_version: 1,
-            syllable_table_sha256: String::new(),
+            importer_version: 2,
+            ..Metadata::default()
         }
     }
 
@@ -499,7 +573,11 @@ mod tests {
             w.add(c, t, *f);
         }
         let path = dir.join(format!("{name}.mdict"));
-        w.write(&path, &meta(name), &SyllableTable::new()).unwrap();
+        let m = Metadata {
+            kind: w.infer_kind(),
+            ..meta(name)
+        };
+        w.write(&path, &m, &SyllableTable::new()).unwrap();
         DictFile::open(&path).unwrap()
     }
 

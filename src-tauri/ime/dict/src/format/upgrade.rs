@@ -56,6 +56,7 @@ pub fn upgrade_in_place(path: &Path, table: &SyllableTable) -> Result<Upgrade, D
     };
     let (meta, rows) = match version {
         legacy::v1::VERSION => legacy::v1::entries(path)?,
+        legacy::v2::VERSION => legacy::v2::entries(path)?,
         v => {
             return Err(DictError::UpgradeCheck(format!(
                 "no reader for format version {v}; import the dictionary again"

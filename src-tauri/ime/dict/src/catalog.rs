@@ -214,18 +214,10 @@ mod tests {
         let meta = Metadata {
             name: file.into(),
             license: "UNKNOWN".into(),
-            attribution: String::new(),
-            source: String::new(),
-            cache_key: String::new(),
-            version: String::new(),
-            entries: 0,
-            codes: 0,
-            total_frequency: 0,
-            created_unix: 0,
             generator: "test".into(),
-            format_version: 0,
-            importer_version: 1,
-            syllable_table_sha256: String::new(),
+            importer_version: 2,
+            kind: w.infer_kind(),
+            ..Metadata::default()
         };
         w.write(&dir.join(file), &meta, &SyllableTable::new()).unwrap();
     }

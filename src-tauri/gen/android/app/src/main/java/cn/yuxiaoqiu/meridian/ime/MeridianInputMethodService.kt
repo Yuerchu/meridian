@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.widget.inline.InlinePresentationSpec
@@ -47,6 +48,11 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
 
   private var enterAction: Int? = null
   private var privateField = false
+  private var fieldProfile = FieldProfile(null, forceEnglish = false, englishAssist = true, autoCap = false)
+  /** The mode the user explicitly chose, restored after leaving a forced-English field. */
+  private var userMode = InputMode.CHINESE
+  /** When the previous English space was tapped, for double-space-to-period. */
+  private var lastEnglishSpaceAt = 0L
   /**
    * The session's word on privacy for this field, `private_apps` included,
    * which only the engine reads. True until it answers, so nothing is kept in
@@ -57,6 +63,8 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
   private val generation = InputGeneration()
   /** The scheme last given to the engine, so it is set only when it changes. */
   private var activeScheme: String? = null
+  /** Last englishAssist flag sent to the engine. */
+  private var activeEnglishAssist: Boolean? = null
   private var fieldPackage: String? = null
   private lateinit var clipboard: ClipboardHistory
   private val clipboardManager by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
@@ -103,6 +111,18 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
         keyboard.layer = Layer.QWERTY
       }
     }
+    loadUiPrefs()
+  }
+
+  private fun loadUiPrefs() {
+    engine.uiPrefs { p ->
+      if (p != null) {
+        keyboard.hapticFeedback = p.hapticFeedback
+        keyboard.keyPreview = p.keyPreview
+        keyboard.keyboardHeightPercent = p.keyboardHeightPercent.coerceIn(85, 120)
+        keyboard.longPressMs = p.longPressMs.coerceIn(150, 600).toLong()
+      }
+    }
   }
 
   override fun onDestroy() {
@@ -119,9 +139,14 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
   override fun onEvaluateFullscreenMode(): Boolean = false
 
   override fun onCreateInputView(): View {
-    val decor = window.window?.decorView
+    val imeWindow = window?.window
+    val decor = imeWindow?.decorView
     val view = ComposeView(this).apply {
-      setContent { ImeTheme { KeyboardScreen(keyboard, this@MeridianInputMethodService) } }
+      setContent {
+        ImeTheme(imeWindow = imeWindow, syncKey = keyboard.windowShownTick) {
+          KeyboardScreen(keyboard, this@MeridianInputMethodService)
+        }
+      }
     }
     lifecycle.attach(*listOfNotNull(decor, view).toTypedArray())
     return view
@@ -141,17 +166,28 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     generation.advance()
     sessionPrivate = true
     privateField = isPrivateField(attribute.inputType, attribute.imeOptions)
+    fieldProfile = fieldProfileFor(attribute.inputType, attribute.imeOptions)
     fieldPackage = attribute.packageName
     enterAction = enterActionFor(attribute.imeOptions)
     keyboard.enterAction = enterAction
     applier.forget()
     composingPredicted = false
+    lastEnglishSpaceAt = 0L
     eaten.clear()
-    engine.refresh()
+    engine.refresh { loadUiPrefs() }
+    useEnglishAssist(fieldProfile.englishAssist)
+    val desiredMode = if (fieldProfile.forceEnglish) InputMode.ENGLISH else userMode
+    val desiredLetters = if (desiredMode == InputMode.ENGLISH) Layer.QWERTY else keyboard.chineseLayout
+    // Sync mode immediately so onStartInputView's maybeAutoCap() and any
+    // early ToggleMode tap never observe the previous field's stale mode
+    // before engine.setMode() answers back.
+    keyboard.mode = desiredMode
+    keyboard.lettersLayer = desiredLetters
+    keyboard.layer = fieldProfile.preferredLayer ?: desiredLetters
     // A physical keyboard types pinyin whatever the touch layer: it cannot
     // produce the grid's keys.
     useScheme(schemeForKey(hasHardwareKeyboard, keyboard.lettersLayer))
-    startSession(attribute.packageName)
+    startSession(attribute.packageName, desiredMode)
   }
 
   private val hasHardwareKeyboard get() = resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY
@@ -167,12 +203,22 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
   /** Nothing typed here is learned, read around or remembered. */
   private val learningOff get() = askedPrivate || sessionPrivate
 
-  private fun startSession(packageName: String?) {
+  private fun startSession(packageName: String?, desiredMode: InputMode? = null) {
     val started = generation.guard<Pair<Frame?, Boolean?>> { (frame, private) ->
       sessionPrivate = private ?: askedPrivate
       frame?.let(::render)
+      maybeAutoCap()
     }
     engine.startInput(packageName, askedPrivate) { frame, private -> started(frame to private) }
+    if (desiredMode != null) {
+      engine.setMode(
+        english = desiredMode == InputMode.ENGLISH,
+        done = generation.guard { frame ->
+          frame?.let(::render)
+          maybeAutoCap()
+        },
+      )
+    }
   }
 
   /**
@@ -187,6 +233,12 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     engine.setScheme(scheme)
   }
 
+  private fun useEnglishAssist(enabled: Boolean) {
+    if (enabled == activeEnglishAssist) return
+    activeEnglishAssist = enabled
+    engine.setEnglishAssist(enabled)
+  }
+
   override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
     super.onStartInputView(info, restarting)
     lifecycle.shown()
@@ -197,6 +249,7 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     keyboard.panel = null
     keyboard.selecting = false
     useScheme(schemeForKey(hasHardwareKeyboard, keyboard.lettersLayer))
+    maybeAutoCap()
     // Copied while this process was not running — a vendor that kills
     // keyboards in the background (MIUI) makes that the ordinary case.
     captureClip(live = false)
@@ -231,7 +284,8 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
    */
   override fun onWindowShown() {
     super.onWindowShown()
-    engine.refresh()
+    keyboard.windowShownTick += 1
+    engine.refresh { loadUiPrefs() }
   }
 
   override fun onWindowHidden() {
@@ -296,6 +350,9 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     }
     eaten.add(keyCode)
     useScheme(schemeForKey(physical = true, keyboard.lettersLayer))
+    // Physical keyboards intentionally keep raw English pass-through (no
+    // touch autocorrect/auto-space), matching desktop SessionConfig defaults.
+    useEnglishAssist(false)
     if (keyboard.mode == InputMode.CHINESE && key.ch in 'a'.code..'z'.code) composingPredicted = true
     send(key, event.isCapsLockOn)
     return true
@@ -316,8 +373,10 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
 
   override fun onKey(action: KeyAction) {
     if (currentInputConnection == null) return
+    if (action != KeyAction.Space) lastEnglishSpaceAt = 0L
     // With a hardware keyboard at hand too, a tap says the touch layer is typing.
     useScheme(schemeForKey(physical = false, keyboard.lettersLayer))
+    useEnglishAssist(fieldProfile.englishAssist)
     when (action) {
       is KeyAction.Token -> keyboard.tokens[action.name]?.let { send(EngineKey(0, it.key.codePointAt(0), 0)) }
       is KeyAction.Letter -> {
@@ -330,8 +389,33 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
       }
       is KeyAction.Text -> engine.insert(action.text, generation.guard { show(null, it) })
       is KeyAction.Punct -> send(EngineKey.char(action.ch.code))
+      KeyAction.Separator -> send(EngineKey.char('\''.code))
       KeyAction.Backspace -> send(EngineKey.function(Vk.BACK))
-      KeyAction.Space -> send(EngineKey.char(' '.code))
+      KeyAction.Space -> {
+        val now = SystemClock.uptimeMillis()
+        val ic = currentInputConnection
+        if (
+          keyboard.mode == InputMode.ENGLISH &&
+          !applier.composing &&
+          fieldProfile.englishAssist &&
+          ic != null &&
+          canDoubleSpacePeriod(ic.getTextBeforeCursor(16, 0)?.toString(), now - lastEnglishSpaceAt)
+        ) {
+          ic.beginBatchEdit()
+          try {
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText(". ", 1)
+          } finally {
+            ic.endBatchEdit()
+          }
+          lastEnglishSpaceAt = 0L
+          engine.reset(generation.guard { frame -> frame?.let(::render) })
+          maybeAutoCap()
+        } else {
+          lastEnglishSpaceAt = if (keyboard.mode == InputMode.ENGLISH && !applier.composing) now else 0L
+          send(EngineKey.char(' '.code))
+        }
+      }
       KeyAction.Enter -> send(EngineKey.function(Vk.RETURN))
       KeyAction.Shift -> {
         val now = SystemClock.uptimeMillis()
@@ -346,13 +430,56 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
       // document. Sent first, so the toggle handles any composition before the
       // scheme change drops it; render() then finds the layer already right.
       KeyAction.ToggleMode -> {
+        val nextMode = if (keyboard.mode == InputMode.CHINESE) InputMode.ENGLISH else InputMode.CHINESE
+        if (!fieldProfile.forceEnglish) userMode = nextMode
         send(EngineKey.function(Vk.SHIFT))
         switchLetters(lettersAfterToggle(keyboard.mode, keyboard.chineseLayout))
       }
       is KeyAction.ChineseLayout -> chooseChineseLayout(action.layer)
       is KeyAction.ToLayer -> keyboard.layer = action.layer
+      is KeyAction.ToPanel -> onPanel(action.panel)
       KeyAction.BackToLetters -> keyboard.layer = keyboard.lettersLayer
       KeyAction.Spacer -> Unit
+    }
+  }
+
+  override fun onSwitchIme() {
+    (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.showInputMethodPicker()
+  }
+
+  override fun onMoveCursor(delta: Int) {
+    if (delta == 0) return
+    val action = if (delta < 0) EditAction.LEFT else EditAction.RIGHT
+    repeat(kotlin.math.abs(delta)) { onEdit(action) }
+  }
+
+  override fun onClearOrDeleteWord() {
+    if (applier.composing) {
+      engine.reset(generation.guard { frame ->
+        if (frame != null) {
+          applier.apply(frame)
+          render(frame)
+        }
+      })
+      return
+    }
+    val ic = currentInputConnection ?: return
+    val before = ic.getTextBeforeCursor(32, 0)?.toString()
+    val count = deleteWordCount(before)
+    if (count > 0) {
+      ic.deleteSurroundingText(count, 0)
+      predicting = false
+      predictionAt = NOWHERE
+      // Sync the Rust session so pending_space, prediction chain, and left
+      // context do not keep the deleted word.
+      engine.reset(generation.guard { frame ->
+        if (frame != null) {
+          applier.apply(frame)
+          render(frame)
+        }
+        reportSurrounding()
+        maybeAutoCap()
+      })
     }
   }
 
@@ -586,8 +713,18 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
    */
   private fun chooseChineseLayout(layer: Layer) {
     keyboard.chineseLayout = layer
+    userMode = InputMode.CHINESE
     prefs().edit().putString(PREF_LETTERS, layer.name).apply()
     if (keyboard.mode == InputMode.ENGLISH) send(EngineKey.function(Vk.SHIFT)) else switchLetters(layer)
+  }
+
+  /** Shifts the next English letter automatically at sentence boundaries when allowed by the field. */
+  private fun maybeAutoCap() {
+    if (keyboard.mode != InputMode.ENGLISH) return
+    if (!fieldProfile.autoCap || keyboard.capsLock || applier.composing || keyboard.layer != Layer.QWERTY) return
+    val ic = currentInputConnection ?: return
+    val before = ic.getTextBeforeCursor(8, 0)?.toString()
+    keyboard.shifted = shouldAutoCap(before)
   }
 
   /**
@@ -618,6 +755,9 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     applier.apply(key, outcome ?: KeyOutcome(consumed = false, commit = null, frame = EMPTY_FRAME), enterAction)
     render(outcome?.frame)
     if (outcome?.commit != null && outcome.frame.predicting) predictionAt = PENDING
+    if (keyboard.mode == InputMode.ENGLISH && !applier.composing) {
+      maybeAutoCap()
+    }
   }
 
   private fun dismissPrediction() {
@@ -630,6 +770,7 @@ class MeridianInputMethodService : InputMethodService(), KeyboardActions {
     if (frame != null && frame.mode != keyboard.mode) {
       keyboard.mode = frame.mode
       followMode()
+      maybeAutoCap()
     }
     predicting = frame?.predicting == true
     if (!predicting) predictionAt = NOWHERE

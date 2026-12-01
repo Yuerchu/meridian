@@ -30,6 +30,10 @@ sealed interface KeyAction {
   /** Chinese is typed on this layer from now on (GRID or QWERTY). */
   data class ChineseLayout(val layer: Layer) : KeyAction
   data class ToLayer(val layer: Layer) : KeyAction
+  /** Opens a toolbar panel directly from a key (e.g. `符号` on the number pad). */
+  data class ToPanel(val panel: Panel) : KeyAction
+  /** Pinyin syllable separator `'` (e.g. `xi'an`), sent directly to the engine. */
+  data object Separator : KeyAction
   /** Back to whichever letter layer the number layer was opened from. */
   data object BackToLetters : KeyAction
   /** Empty space, for the half-key inset of a staggered row. */
@@ -53,8 +57,9 @@ typealias Row = List<KeySpec>
 
 private fun t(name: String, vararg menu: KeyAction) = KeySpec(KeyAction.Token(name), menu = menu.toList())
 
-/** The medials, hinted with the vowel each stands for in pinyin: y is i, w is u, v is ü. */
-private fun medial(name: String, vowel: String) = KeySpec(KeyAction.Token(name), hint = vowel)
+/** The medials show the pinyin vowel as primary label (i/u/ü) with the underlying y/w/v hint. */
+private fun medial(name: String, vowel: String) =
+  KeySpec(KeyAction.Token(name), label = vowel, hint = name)
 private fun text(s: String) = KeySpec(KeyAction.Text(s), label = s)
 private val backspace = KeySpec(KeyAction.Backspace)
 
@@ -89,26 +94,26 @@ val QWERTY_LETTER_ROWS: List<Row> = listOf(
 )
 
 /**
- * Number layer: a scrolling column of numeric companions on the left, a
- * three-column dial pad in the middle (0 under 8), Backspace and Enter stacked
- * on the right. Digits and companions are inserted as given — a digit typed
- * while composing must not select a candidate.
- *
- * The first four companions show without scrolling (currency, decimal, time).
- * The rest are the marks that travel with a number (date, arithmetic, @#).
+ * 4-row × 5-column number pad (same total height as 5-row 注拼 and 4-row QWERTY):
+ * - Left column: 3-row scrolling numeric symbols (`￥`, `$`, `-`, ...) + Row 4 `ABC`.
+ * - Middle 3 columns: `1 2 3 / 4 5 6 / 7 8 9 / 符号 0 .`.
+ * - Right column: `⌫` (1 row), `空格` (1 row), `⏎` (2 rows).
+ * Digits and punctuation use `KeyAction.Text` so Chinese mode never turns `.` into `。`.
  */
 val NUMBER_SYMBOLS: List<KeySpec> = listOf(
-  "￥", "$", ".", ":", "-", "/", "+", "*", "=", "%", "@", "#",
+  "￥", "$", "-", ",", ":", "/", "+", "*", "=", "%", "@", "#",
 ).map(::text)
 
 val NUMBER_DIAL_ROWS: List<Row> = listOf(
   listOf("1", "2", "3").map(::text),
   listOf("4", "5", "6").map(::text),
   listOf("7", "8", "9").map(::text),
-  listOf(KeySpec(KeyAction.Spacer), text("0"), KeySpec(KeyAction.Spacer)),
+  listOf(KeySpec(KeyAction.ToPanel(Panel.SYMBOLS), label = "符号"), text("0"), text(".")),
 )
 
+val NUMBER_ABC = KeySpec(KeyAction.BackToLetters, label = "ABC")
 val NUMBER_BACKSPACE = backspace
+val NUMBER_SPACE = KeySpec(KeyAction.Space)
 val NUMBER_ENTER = KeySpec(KeyAction.Enter)
 
 /**
@@ -116,10 +121,13 @@ val NUMBER_ENTER = KeySpec(KeyAction.Enter)
  * sentence and what opens; the full stop what ends one and what closes, in
  * mirrored order so an opening mark and its closing one sit at the same
  * place in the two menus. The first item is always the key's own mark in
- * the other width, the commonest reason to long-press it.
+ * the other width, the commonest reason to long-press it (preceded by `'`
+ * when composing Pinyin so `xi'an` is reachable).
  */
-fun commaMenu(chinese: Boolean): List<KeyAction> =
-  (listOf(if (chinese) "," else "，") + COMMA_REST).map { KeyAction.Text(it) }
+fun commaMenu(chinese: Boolean, composingPinyin: Boolean = false): List<KeyAction> {
+  val base = (listOf(if (chinese) "," else "，") + COMMA_REST).map { KeyAction.Text(it) }
+  return if (composingPinyin) listOf(KeyAction.Separator) + base else base
+}
 
 fun stopMenu(chinese: Boolean): List<KeyAction> =
   (listOf(if (chinese) "." else "。") + STOP_REST).map { KeyAction.Text(it) }
@@ -135,12 +143,9 @@ val CHINESE_LAYOUTS: List<KeyAction> = listOf(KeyAction.ChineseLayout(Layer.GRID
 
 private val toggleMode = KeySpec(KeyAction.ToggleMode, menu = CHINESE_LAYOUTS)
 
-/** The bottom row, which every layer shares apart from its layer key and the letters' 中/英. */
+/** The bottom row for letter layers (GRID and QWERTY). Number pad is self-contained in 4 rows. */
 fun bottomRow(layer: Layer): Row {
-  val layerKey = when (layer) {
-    Layer.NUMBER -> KeySpec(KeyAction.BackToLetters, label = "ABC")
-    else -> KeySpec(KeyAction.ToLayer(Layer.NUMBER), label = "123")
-  }
+  val layerKey = KeySpec(KeyAction.ToLayer(Layer.NUMBER), label = "123")
   val comma = KeySpec(KeyAction.Punct(','))
   val stop = KeySpec(KeyAction.Punct('.'))
   return when (layer) {
@@ -160,22 +165,16 @@ fun bottomRow(layer: Layer): Row {
       stop,
       KeySpec(KeyAction.Enter, width = 2f),
     )
-    Layer.NUMBER -> listOf(
-      layerKey,
-      comma,
-      KeySpec(KeyAction.Space, width = 6f),
-      stop,
-    )
+    Layer.NUMBER -> emptyList()
   }
 }
 
 fun rows(layer: Layer): List<Row> = when (layer) {
-  Layer.GRID -> GRID_LETTER_ROWS
-  Layer.QWERTY -> QWERTY_LETTER_ROWS
-  // Five rows so the keyboard stays as tall as 注拼; the screen draws the
-  // number pad as three columns, not these rows.
+  Layer.GRID -> GRID_LETTER_ROWS + listOf(bottomRow(Layer.GRID))
+  Layer.QWERTY -> QWERTY_LETTER_ROWS + listOf(bottomRow(Layer.QWERTY))
+  // Four rows of the same total height as 5-row 注拼 and 4-row QWERTY.
   Layer.NUMBER -> NUMBER_DIAL_ROWS
-} + listOf(bottomRow(layer))
+}
 
 /** A grid key's long-press menu: the precise keys behind it first, then its own extras. */
 fun gridMenu(spec: KeySpec, tokens: Map<String, GridToken>): List<KeyAction> {

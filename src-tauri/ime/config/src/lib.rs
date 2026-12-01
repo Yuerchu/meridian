@@ -85,10 +85,31 @@ pub struct HostConfig {
     /// file written before the field existed, which means on.
     #[serde(default = "on")]
     pub prediction: bool,
+    /// Touch keyboard haptic feedback on key tap (Android).
+    #[serde(default = "on")]
+    pub haptic_feedback: bool,
+    /// Touch keyboard key-press popup preview bubble (Android).
+    #[serde(default = "on")]
+    pub key_preview: bool,
+    /// Touch keyboard height scale in percent: 90 (compact), 100 (standard),
+    /// 112 (tall). Clamped to 85..=120.
+    #[serde(default = "default_height_percent")]
+    pub keyboard_height_percent: u8,
+    /// Touch keyboard long-press menu delay in milliseconds (default 300).
+    #[serde(default = "default_long_press_ms")]
+    pub long_press_ms: u16,
 }
 
 fn on() -> bool {
     true
+}
+
+fn default_height_percent() -> u8 {
+    100
+}
+
+fn default_long_press_ms() -> u16 {
+    300
 }
 
 impl Default for HostConfig {
@@ -103,6 +124,10 @@ impl Default for HostConfig {
             debug_log: false,
             context_apps: Vec::new(),
             prediction: true,
+            haptic_feedback: true,
+            key_preview: true,
+            keyboard_height_percent: default_height_percent(),
+            long_press_ms: default_long_press_ms(),
         }
     }
 }
@@ -112,6 +137,8 @@ impl HostConfig {
     /// cannot ask for a zero-row page.
     pub fn normalized(mut self) -> Self {
         self.page_size = self.page_size.clamp(MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+        self.keyboard_height_percent = self.keyboard_height_percent.clamp(85, 120);
+        self.long_press_ms = self.long_press_ms.clamp(150, 600);
         for app in &mut self.private_apps {
             *app = app.trim().to_ascii_lowercase();
         }

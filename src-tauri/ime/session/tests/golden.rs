@@ -67,18 +67,9 @@ fn dictionary(dir: &std::path::Path) -> DictSet {
     let meta = Metadata {
         name: "golden".into(),
         license: "UNKNOWN".into(),
-        attribution: String::new(),
-        source: String::new(),
-        cache_key: String::new(),
-        version: String::new(),
-        entries: 0,
-        codes: 0,
-        total_frequency: 0,
-        created_unix: 0,
         generator: "test".into(),
-        format_version: 0,
-        importer_version: 1,
-        syllable_table_sha256: String::new(),
+        importer_version: 2,
+        ..Metadata::default()
     };
     let path = dir.join("golden.mdict");
     w.write(&path, &meta, &SyllableTable::new()).unwrap();
@@ -556,12 +547,64 @@ fn grid_abbreviation_by_initials() {
 }
 
 #[test]
-fn grid_raw_commit_shows_labels() {
+fn grid_shift_commits_full_candidate_or_discards_without_spitting_labels() {
     let mut r = Rig::new(InputScheme::Grid);
-    // Shift toggles English and sends what was composing as it stands.
-    let (committed, _) = r.run("ny<ng><shift>");
+    // Complete candidate: Shift commits the highlighted word and switches to English (Gboard style).
+    let (committed, out) = r.run("nyh<ao><shift>");
+    assert_eq!(committed, "你好");
+    assert_eq!(out.frame.mode, meridian_ime_proto::Mode::English);
+    assert!(!r.session.is_composing());
+
+    // Switch back to Chinese; an unresolvable fragment discards cleanly instead of emitting raw grid labels.
+    r.run("<shift>");
+    let (committed, out) = r.run("ny<ng><shift>");
     assert!(!has_private_use(&committed), "{committed:?}");
-    assert!(committed.contains("ng"));
+    assert_eq!(committed, "");
+    assert_eq!(out.frame.mode, meridian_ime_proto::Mode::English);
+    assert!(!r.session.is_composing());
+}
+
+#[test]
+fn english_assist_completes_corrects_and_spaces_automatically() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = DictWriter::new();
+    w.add("the", "the", 50000);
+    w.add("hello", "hello", 9000);
+    w.add("world", "world", 8000);
+    let meta = Metadata {
+        name: "en".into(),
+        license: "UNKNOWN".into(),
+        generator: "test".into(),
+        importer_version: 2,
+        kind: w.infer_kind(),
+        ..Metadata::default()
+    };
+    let path = dir.path().join("en.mdict");
+    w.write(&path, &meta, &SyllableTable::new()).unwrap();
+    let mut set = DictSet::new();
+    set.add_file(DictFile::open(&path).unwrap());
+    let engine = Arc::new(Engine::new(Arc::new(set)));
+    let mut session = Session::new(SessionConfig {
+        english_assist: true,
+        ..SessionConfig::default()
+    });
+    let mut learner = MemoryLearner::new();
+    session.set_mode(meridian_ime_proto::Mode::English);
+
+    // Prefix completion + tap commits word and sets pending space.
+    for c in "hel".chars() {
+        session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable(c));
+    }
+    let out = session.choose(&engine, &mut learner, 1); // "hello"
+    assert_eq!(out.commit.as_deref(), Some("hello"));
+
+    // Next word auto-prepends a space; typo `teh` autocorrects on Space.
+    let first = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('t'));
+    assert_eq!(first.commit.as_deref(), Some(" "));
+    session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('e'));
+    session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('h'));
+    let space = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable(' '));
+    assert_eq!(space.commit.as_deref(), Some("the "));
 }
 
 #[test]
@@ -967,4 +1010,76 @@ fn dismiss_and_reset_close_the_list() {
     r.run("nihao<space>");
     assert!(r.session.reset().is_empty());
     assert!(!r.session.is_predicting());
+}
+
+#[test]
+fn english_pending_space_is_cleared_by_insert_and_cursor_jump_but_kept_on_echo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = DictWriter::new();
+    w.add("hello", "hello", 9000);
+    w.add("world", "world", 8000);
+    let meta = Metadata {
+        name: "en".into(),
+        license: "UNKNOWN".into(),
+        generator: "test".into(),
+        importer_version: 2,
+        kind: w.infer_kind(),
+        ..Metadata::default()
+    };
+    let path = dir.path().join("en.mdict");
+    w.write(&path, &meta, &SyllableTable::new()).unwrap();
+    let mut set = DictSet::new();
+    set.add_file(DictFile::open(&path).unwrap());
+    let engine = Arc::new(Engine::new(Arc::new(set)));
+    let mut session = Session::new(SessionConfig {
+        english_assist: true,
+        ..SessionConfig::default()
+    });
+    let mut learner = MemoryLearner::new();
+    session.set_mode(meridian_ime_proto::Mode::English);
+
+    let pick_hello = |session: &mut Session, learner: &mut MemoryLearner| {
+        let mut last = None;
+        for c in "hel".chars() {
+            last = Some(session.handle_key(&engine, learner, meridian_ime_session::keys::printable(c)));
+        }
+        let idx = last
+            .unwrap()
+            .frame
+            .candidates
+            .iter()
+            .position(|c| c.text == "hello")
+            .expect("hello candidate");
+        assert_eq!(session.choose(&engine, learner, idx).commit.as_deref(), Some("hello"));
+    };
+
+    // 1) Pick "hello" -> sets pending_space; direct insert("@") must clear it.
+    pick_hello(&mut session, &mut learner);
+    assert_eq!(session.insert(&engine, &mut learner, "@").commit.as_deref(), Some("@"));
+    let next = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('w'));
+    assert_eq!(
+        next.commit, None,
+        "direct insert must clear pending_space so no stray space precedes next letter"
+    );
+    session.reset();
+
+    // 2) Pick "hello" -> echo surrounding ("hello", "") preserves pending_space.
+    pick_hello(&mut session, &mut learner);
+    session.set_surrounding("hello", "");
+    let next = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('w'));
+    assert_eq!(
+        next.commit.as_deref(),
+        Some(" "),
+        "echo of the commit just made keeps pending_space"
+    );
+    session.reset();
+
+    // 3) Pick "hello" -> cursor jump to another position clears pending_space.
+    pick_hello(&mut session, &mut learner);
+    session.set_surrounding("other", "text");
+    let next = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('w'));
+    assert_eq!(
+        next.commit, None,
+        "cursor jump reported via set_surrounding must clear pending_space"
+    );
 }

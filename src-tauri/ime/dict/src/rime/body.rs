@@ -1,6 +1,7 @@
 //! The TSV body: one row at a time, judged against the syllable table.
 
-use crate::syllable::{SyllableTable, normalize_code};
+use crate::format::pack_tones;
+use crate::syllable::{SyllableTable, normalize_syllable};
 
 /// Where text, code and weight sit in a row, from the header's `columns`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,8 +43,10 @@ pub enum Skip {
 pub enum Row<'a> {
     Entry {
         text: &'a str,
-        /// Normalised, space-separated, every token a syllable.
+        /// Normalised, space-separated, every token a toneless syllable (or latin code).
         code: String,
+        /// Packed per-syllable tones (`0` when the row carried no tone digits).
+        tones: u64,
         weight: u32,
         /// The weight column was present and unparsable; `weight` is 0.
         bad_weight: bool,
@@ -56,6 +59,33 @@ pub enum Row<'a> {
 pub fn is_comment(line: &str) -> bool {
     let t = line.trim();
     t.is_empty() || t.starts_with('#')
+}
+
+/// Parses a Chinese code whose syllables may each end with an optional tone
+/// digit `1..=5` (e.g. `ni3 hao3`, `dun1`, `zhi1 dao5`). Returns the
+/// normalised toneless code and the bit-packed tones (`0` when toneless).
+fn parse_chinese_code(raw: &str) -> (String, u64) {
+    let mut syllables = Vec::new();
+    let mut tones = Vec::new();
+    let mut any_tone = false;
+    for tok in raw.split_whitespace() {
+        let (base, tone) = match tok.as_bytes().last() {
+            Some(b @ b'1'..=b'5') if tok.len() > 1 => (&tok[..tok.len() - 1], b - b'0'),
+            _ => (tok, 0),
+        };
+        let norm = normalize_syllable(base);
+        if norm.is_empty() {
+            continue;
+        }
+        if tone != 0 {
+            any_tone = true;
+        }
+        syllables.push(norm);
+        tones.push(tone);
+    }
+    let code = syllables.join(" ");
+    let packed = if any_tone { pack_tones(&tones) } else { 0 };
+    (code, packed)
 }
 
 /// Reads one data row. Callers skip [`is_comment`] lines first.
@@ -79,11 +109,12 @@ pub fn parse_row<'a>(line: &'a str, cols: &Columns, table: &SyllableTable) -> Ro
         return Row::Entry {
             text,
             code,
+            tones: 0,
             weight,
             bad_weight,
         };
     }
-    let code = normalize_code(code);
+    let (code, tones) = parse_chinese_code(code);
     if code.is_empty() {
         return Row::Skip(Skip::Malformed);
     }
@@ -99,6 +130,7 @@ pub fn parse_row<'a>(line: &'a str, cols: &Columns, table: &SyllableTable) -> Ro
     Row::Entry {
         text,
         code,
+        tones,
         weight,
         bad_weight,
     }

@@ -19,6 +19,7 @@
 //! that is `meridian-ime-session`. Nothing here touches a file except the
 //! learning layer's own store and the dictionaries it is handed.
 
+pub mod english;
 pub mod lattice;
 pub mod learn;
 pub mod predict;

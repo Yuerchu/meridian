@@ -19,7 +19,7 @@ use super::body::{self, Columns, Row, Skip};
 use super::header::{self, Header};
 use super::{FileReport, FileSkip, IMPORTER_VERSION, ImportError, ImportOptions, ImportReport, SkipCounts};
 use crate::format::layout::FORMAT_VERSION;
-use crate::format::{DictFile, DictWriter, Metadata};
+use crate::format::{DictFile, DictKind, DictWriter, Metadata};
 use crate::syllable::SyllableTable;
 
 /// Hex digits of the cache key that go into the output file's name.
@@ -34,7 +34,7 @@ struct Loaded {
 }
 
 enum Node {
-    Loaded(Loaded),
+    Loaded(Box<Loaded>),
     Skipped(FileReport),
 }
 
@@ -63,7 +63,13 @@ pub fn import(
 
     let loaded: Vec<&Loaded> = nodes
         .iter()
-        .filter_map(|n| if let Node::Loaded(l) = n { Some(l) } else { None })
+        .filter_map(|n| {
+            if let Node::Loaded(l) = n {
+                Some(l.as_ref())
+            } else {
+                None
+            }
+        })
         .collect();
     let hashed: Vec<(String, [u8; 32])> = loaded.iter().map(|l| (l.rel.clone(), l.sha)).collect();
     let key = cache_key(&hashed, table);
@@ -120,11 +126,43 @@ pub fn import(
     }
 
     std::fs::create_dir_all(dicts_dir)?;
+    let kind = root_header
+        .and_then(|h| h.kind.as_deref())
+        .and_then(parse_dict_kind)
+        .unwrap_or_else(|| writer.infer_kind());
+    let (default_langs, default_schemes) = default_tags_for_kind(kind);
+    let languages = root_header
+        .map(|h| h.languages.clone())
+        .filter(|v| !v.is_empty())
+        .unwrap_or(default_langs);
+    let schemes = root_header
+        .map(|h| h.schemes.clone())
+        .filter(|v| !v.is_empty())
+        .unwrap_or(default_schemes);
     let meta = Metadata {
+        id: root_header
+            .and_then(|h| h.id.clone())
+            .unwrap_or_else(|| report.name.clone()),
         name: report.name.clone(),
-        license: opts.license.clone().unwrap_or_else(|| "UNKNOWN".to_string()),
-        attribution: opts.attribution.clone().unwrap_or_default(),
+        description: root_header.and_then(|h| h.description.clone()).unwrap_or_default(),
+        authors: root_header.map(|h| h.authors.clone()).unwrap_or_default(),
+        license: opts
+            .license
+            .clone()
+            .or_else(|| root_header.and_then(|h| h.license.clone()))
+            .unwrap_or_else(|| "UNKNOWN".to_string()),
+        homepage: root_header.and_then(|h| h.homepage.clone()).unwrap_or_default(),
+        attribution: opts
+            .attribution
+            .clone()
+            .or_else(|| root_header.and_then(|h| h.attribution.clone()))
+            .unwrap_or_default(),
+        upstream: root_header.and_then(|h| h.upstream.clone()).unwrap_or_default(),
         source: source.display().to_string(),
+        languages,
+        kind,
+        schemes,
+        toned: writer.has_tones(),
         cache_key: report.cache_key.clone(),
         version: root_header.and_then(|h| h.version.clone()).unwrap_or_default(),
         entries: 0,
@@ -217,13 +255,13 @@ fn walk(
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let (header, _) = header::split(&text);
     let imports = header.as_ref().map(|h| h.import_tables.clone()).unwrap_or_default();
-    nodes.push(Node::Loaded(Loaded {
+    nodes.push(Node::Loaded(Box::new(Loaded {
         path: path.to_path_buf(),
         rel,
         text,
         sha,
         header,
-    }));
+    })));
     for name in imports {
         let rel = format!("{name}.dict.yaml");
         // `join` keeps `..` and lets an absolute name replace the base, so a
@@ -280,13 +318,14 @@ fn parse_file(file: &Loaded, table: &SyllableTable, writer: &mut DictWriter) -> 
             Row::Entry {
                 text,
                 code,
+                tones,
                 weight,
                 bad_weight,
             } => {
                 if bad_weight {
                     report.skipped.bad_weight += 1;
                 }
-                if writer.add(&code, text, weight) {
+                if writer.add_toned(&code, text, tones, weight) {
                     report.accepted += 1;
                 }
             }
@@ -323,6 +362,31 @@ fn sanitize_name(name: &str) -> String {
         })
         .collect();
     if out.is_empty() { "dict".to_string() } else { out }
+}
+
+fn parse_dict_kind(s: &str) -> Option<DictKind> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "chinese" => Some(DictKind::Chinese),
+        "latin" => Some(DictKind::Latin),
+        "mixed" => Some(DictKind::Mixed),
+        "symbol" => Some(DictKind::Symbol),
+        _ => None,
+    }
+}
+
+fn default_tags_for_kind(kind: DictKind) -> (Vec<String>, Vec<String>) {
+    match kind {
+        DictKind::Chinese => (
+            vec!["zh-Hans".into()],
+            vec!["pinyin".into(), "zhuyin".into(), "grid".into()],
+        ),
+        DictKind::Latin => (vec!["en".into()], vec!["pinyin".into(), "english".into()]),
+        DictKind::Mixed => (
+            vec!["zh-Hans".into(), "en".into()],
+            vec!["pinyin".into(), "zhuyin".into(), "grid".into(), "english".into()],
+        ),
+        DictKind::Symbol => (Vec::new(), Vec::new()),
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {

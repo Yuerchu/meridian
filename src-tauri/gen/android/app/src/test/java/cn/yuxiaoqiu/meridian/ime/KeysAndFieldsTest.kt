@@ -83,4 +83,41 @@ class KeysAndFieldsTest {
       isPrivateField(text or InputType.TYPE_TEXT_VARIATION_URI, 0),
     )
   }
+
+  @Test
+  fun fieldProfilesAutoSwitchLayersAndAssist() {
+    val number = fieldProfileFor(InputType.TYPE_CLASS_NUMBER, 0)
+    assertEquals(Layer.NUMBER, number.preferredLayer)
+    assertFalse(number.forceEnglish)
+    assertFalse(number.englishAssist)
+
+    val phone = fieldProfileFor(InputType.TYPE_CLASS_PHONE, 0)
+    assertEquals(Layer.NUMBER, phone.preferredLayer)
+
+    val email = fieldProfileFor(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, 0)
+    assertEquals(Layer.QWERTY, email.preferredLayer)
+    assertTrue(email.forceEnglish)
+    assertFalse(email.englishAssist)
+    assertFalse(email.autoCap)
+
+    val uri = fieldProfileFor(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, 0)
+    assertEquals(Layer.QWERTY, uri.preferredLayer)
+    assertTrue(uri.forceEnglish)
+    assertFalse(uri.englishAssist)
+
+    val password = fieldProfileFor(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, 0)
+    assertEquals(Layer.QWERTY, password.preferredLayer)
+    assertTrue(password.forceEnglish)
+    assertFalse(password.englishAssist)
+
+    val normal = fieldProfileFor(InputType.TYPE_CLASS_TEXT, 0)
+    assertNull(normal.preferredLayer)
+    assertFalse(normal.forceEnglish)
+    assertTrue(normal.englishAssist)
+    assertTrue(normal.autoCap)
+
+    val noSuggestions = fieldProfileFor(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, 0)
+    assertFalse(noSuggestions.englishAssist)
+    assertFalse(noSuggestions.autoCap)
+  }
 }

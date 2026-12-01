@@ -57,6 +57,10 @@ beforeEach(async () => {
     debug_log: false,
     context_apps: [],
     prediction: true,
+    haptic_feedback: true,
+    key_preview: true,
+    keyboard_height_percent: 100,
+    long_press_ms: 300,
   })
   mockApi.ime.listDictionaries.mockResolvedValue([])
   mockApi.ime.getLmStatus.mockResolvedValue({ bundles: [], active: null, runtime_found: true } as never)
