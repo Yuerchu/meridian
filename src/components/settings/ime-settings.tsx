@@ -47,7 +47,14 @@ const DEFAULTS: ImeConfigInfoResponse = {
   debug_log: false,
   context_apps: [],
   prediction: true,
+  haptic_feedback: true,
+  key_preview: true,
+  keyboard_height_percent: 100,
+  long_press_ms: 300,
 }
+
+const KEYBOARD_HEIGHT_OPTIONS = ['90', '100', '112'] as const
+const LONG_PRESS_OPTIONS = ['200', '300', '400'] as const
 
 /** One executable name per line, blanks dropped. */
 function splitLines(text: string): string[] {
@@ -223,7 +230,7 @@ export function ImeSettings() {
     const file = await open({
       multiple: false,
       directory: false,
-      ...(android ? {} : { filters: [{ name: 'Rime', extensions: ['yaml', 'zip'] }] }),
+      ...(android ? {} : { filters: [{ name: 'Rime / Meridian', extensions: ['yaml', 'mdict', 'zip'] }] }),
     })
     if (!file) return
     setImporting(true)
@@ -557,6 +564,68 @@ export function ImeSettings() {
               </Select>
             </div>
           </SettingsRow>
+          {android && (
+            <>
+              <SettingsRow label={t('settings.ime.hapticFeedback')} description={t('settings.ime.hapticFeedbackHint')}>
+                <Switch
+                  isSelected={config.haptic_feedback}
+                  onChange={(selected) => setConfig({ ...config, haptic_feedback: selected })}
+                />
+              </SettingsRow>
+              <SettingsRow label={t('settings.ime.keyPreview')} description={t('settings.ime.keyPreviewHint')}>
+                <Switch
+                  isSelected={config.key_preview}
+                  onChange={(selected) => setConfig({ ...config, key_preview: selected })}
+                />
+              </SettingsRow>
+              <SettingsRow label={t('settings.ime.keyboardHeight')}>
+                <div className="m-ime__select">
+                  <Select
+                    selectedKey={String(
+                      KEYBOARD_HEIGHT_OPTIONS.includes(
+                        String(config.keyboard_height_percent) as (typeof KEYBOARD_HEIGHT_OPTIONS)[number],
+                      )
+                        ? config.keyboard_height_percent
+                        : 100,
+                    )}
+                    onSelectionChange={(key) =>
+                      typeof key === 'string' && setConfig({ ...config, keyboard_height_percent: Number(key) })
+                    }
+                  >
+                    <ListBoxItem id="90" textValue={t('settings.ime.keyboardHeight.compact')}>
+                      {t('settings.ime.keyboardHeight.compact')}
+                    </ListBoxItem>
+                    <ListBoxItem id="100" textValue={t('settings.ime.keyboardHeight.standard')}>
+                      {t('settings.ime.keyboardHeight.standard')}
+                    </ListBoxItem>
+                    <ListBoxItem id="112" textValue={t('settings.ime.keyboardHeight.tall')}>
+                      {t('settings.ime.keyboardHeight.tall')}
+                    </ListBoxItem>
+                  </Select>
+                </div>
+              </SettingsRow>
+              <SettingsRow label={t('settings.ime.longPressDelay')}>
+                <div className="m-ime__select">
+                  <Select
+                    selectedKey={String(
+                      LONG_PRESS_OPTIONS.includes(String(config.long_press_ms) as (typeof LONG_PRESS_OPTIONS)[number])
+                        ? config.long_press_ms
+                        : 300,
+                    )}
+                    onSelectionChange={(key) =>
+                      typeof key === 'string' && setConfig({ ...config, long_press_ms: Number(key) })
+                    }
+                  >
+                    {LONG_PRESS_OPTIONS.map((v) => (
+                      <ListBoxItem key={v} id={v} textValue={`${v} ms`}>
+                        {`${v} ms`}
+                      </ListBoxItem>
+                    ))}
+                  </Select>
+                </div>
+              </SettingsRow>
+            </>
+          )}
         </SettingsGroup>
       </div>
 

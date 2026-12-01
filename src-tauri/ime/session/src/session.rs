@@ -91,6 +91,10 @@ pub struct SessionConfig {
     pub learning: bool,
     /// Offer what may follow a commit.
     pub prediction: bool,
+    /// Enable English-mode word completion, typo correction and next-word
+    /// prediction (used on mobile touch keyboards; desktop English stays
+    /// passthrough).
+    pub english_assist: bool,
 }
 
 impl Default for SessionConfig {
@@ -101,6 +105,7 @@ impl Default for SessionConfig {
             full_width_punctuation: true,
             learning: true,
             prediction: true,
+            english_assist: false,
         }
     }
 }
@@ -153,6 +158,9 @@ pub struct Session {
     predictions: Vec<Prediction>,
     /// Index into the list as drawn: the predictions, then the marks.
     prediction_highlight: usize,
+    /// An English candidate was tapped without a trailing space: the next
+    /// letter prepends a space, while punctuation or backspace swallows it.
+    pending_space: bool,
 }
 
 /// Offered after the words of a prediction list, in Chinese punctuation
@@ -179,6 +187,7 @@ impl Session {
             hints: Arc::from(Vec::new()),
             predictions: Vec::new(),
             prediction_highlight: 0,
+            pending_space: false,
         }
     }
 
@@ -189,17 +198,31 @@ impl Session {
     /// Applies new settings. The scheme changing drops the composition.
     pub fn set_config(&mut self, config: SessionConfig) {
         self.dismiss_predictions();
-        if config.scheme != self.config.scheme {
+        if config.scheme != self.config.scheme || config.english_assist != self.config.english_assist {
             self.clear_composition();
             self.cache.clear();
         }
         self.config = config;
         self.page = 0;
         self.highlight = 0;
+        self.pending_space = false;
     }
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// Explicitly sets Chinese or English mode (used when a field's input type
+    /// requires English, e.g. password/email/URI), dropping any composition.
+    pub fn set_mode(&mut self, mode: Mode) -> Frame {
+        if self.mode != mode {
+            self.clear_composition();
+            self.dismiss_predictions();
+            self.chain.r#break();
+            self.pending_space = false;
+            self.mode = mode;
+        }
+        self.frame(DictionaryNotice::None)
     }
 
     pub fn is_private(&self) -> bool {
@@ -231,6 +254,7 @@ impl Session {
     /// nowhere near. Returns the frame left.
     pub fn dismiss(&mut self) -> Frame {
         self.dismiss_predictions();
+        self.pending_space = false;
         self.chain.r#break();
         self.frame(DictionaryNotice::None)
     }
@@ -256,6 +280,7 @@ impl Session {
         self.left.clear();
         self.right.clear();
         self.chain.r#break();
+        self.pending_space = false;
         self.frame(DictionaryNotice::None)
     }
 
@@ -268,7 +293,14 @@ impl Session {
         let muted = self.private || !self.config.learning;
         let mut learner = Muted::new(learner, muted);
         if self.is_predicting() && !self.is_composing() {
-            let out = self.accept_prediction(engine, &mut learner, index_on_page);
+            let prepend_space = self.mode == Mode::English && self.config.english_assist && self.pending_space;
+            let mut out = self.accept_prediction(engine, &mut learner, index_on_page);
+            if prepend_space && let Some(text) = out.commit.as_mut() {
+                text.insert(0, ' ');
+            }
+            if self.mode == Mode::English && self.config.english_assist && out.commit.is_some() {
+                self.pending_space = true;
+            }
             self.note_commit(&out);
             return out;
         }
@@ -281,6 +313,9 @@ impl Session {
         }
         let idx = self.page * self.config.page_size.max(1) + index_on_page;
         let mut out = self.select(engine, &mut learner, idx);
+        if self.mode == Mode::English && self.config.english_assist && out.commit.is_some() {
+            self.pending_space = true;
+        }
         self.after_commit(engine, &learner, &mut out);
         self.note_commit(&out);
         out
@@ -437,11 +472,35 @@ impl Session {
             return self.passthrough(engine, None);
         }
 
-        // A bare Shift tap toggles Chinese/English; anything half-typed goes
-        // out as it stands.
+        // A bare Shift tap toggles Chinese/English. Under Pinyin raw keys go
+        // out (desktop Shift-to-English muscle memory); under 注拼 / Zhuyin
+        // raw key labels like `dwng` are unreadable, so follow Gboard: commit
+        // the highlighted candidate if one exists, otherwise discard cleanly.
         if ev.vk == VK_SHIFT && ev.ch.is_none() {
             let commit = if self.is_composing() {
-                Some(self.take_raw())
+                if self.mode == Mode::English {
+                    self.commit_highlighted_or_raw(engine, learner).commit
+                } else {
+                    match self.config.scheme {
+                        InputScheme::Pinyin => Some(self.take_raw()),
+                        InputScheme::Zhuyin | InputScheme::Grid => {
+                            let full_idx = self.highlighted_index().filter(|&idx| {
+                                self.query
+                                    .as_ref()
+                                    .and_then(|q| q.candidates.get(idx))
+                                    .is_some_and(|c| c.consumed >= self.keys.chars().count())
+                            });
+                            match full_idx {
+                                Some(idx) => self.select(engine, learner, idx).commit,
+                                None => {
+                                    let fixed: String = self.fixed.iter().map(|p| p.text.as_str()).collect();
+                                    self.clear_composition();
+                                    (!fixed.is_empty()).then_some(fixed)
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 None
             };
@@ -449,6 +508,7 @@ impl Session {
                 Mode::Chinese => Mode::English,
                 Mode::English => Mode::Chinese,
             };
+            self.pending_space = false;
             self.chain.r#break();
             return KeyOutcome {
                 consumed: true,
@@ -457,7 +517,13 @@ impl Session {
             };
         }
 
-        if self.mode == Mode::English || ev.caps_lock {
+        if self.mode == Mode::English {
+            if self.config.english_assist {
+                return self.handle_english_key(engine, learner, ev);
+            }
+            return self.passthrough(engine, ev.ch);
+        }
+        if ev.caps_lock {
             return self.passthrough(engine, ev.ch);
         }
 
@@ -633,7 +699,7 @@ impl Session {
         if out.commit.is_none() || self.is_composing() || self.is_predicting() {
             return;
         }
-        if !self.config.prediction || self.mode != Mode::Chinese {
+        if !self.config.prediction || (self.mode != Mode::Chinese && !self.config.english_assist) {
             return;
         }
         let max = self.config.page_size.max(1);
@@ -648,7 +714,7 @@ impl Session {
     }
 
     fn marks(&self) -> &'static [&'static str] {
-        if self.config.full_width_punctuation {
+        if self.mode == Mode::Chinese && self.config.full_width_punctuation {
             &PREDICTION_MARKS
         } else {
             &[]
@@ -736,6 +802,100 @@ impl Session {
         };
         self.after_commit(engine, learner, &mut out);
         out
+    }
+
+    // ── English-mode assist (mobile) ───────────────────────────────────
+
+    fn handle_english_key(&mut self, engine: &Engine, learner: &mut dyn Learner, ev: KeyEvent) -> KeyOutcome {
+        let composing = self.is_composing();
+        if let Some(ch) = ev.ch
+            && (ch.is_ascii_alphabetic() || (composing && ch == '\''))
+        {
+            let leading_space = if !composing && self.pending_space {
+                self.pending_space = false;
+                Some(" ".to_string())
+            } else {
+                None
+            };
+            self.keys.push(ch);
+            self.requery_english(engine, learner);
+            return KeyOutcome {
+                consumed: true,
+                commit: leading_space,
+                frame: self.frame(DictionaryNotice::None),
+            };
+        }
+
+        if !composing {
+            self.pending_space = false;
+            return match ev.vk {
+                VK_BACK => {
+                    self.recent.note_erase();
+                    self.chain.r#break();
+                    KeyOutcome {
+                        consumed: false,
+                        commit: None,
+                        frame: self.frame(DictionaryNotice::None),
+                    }
+                }
+                _ => self.passthrough(engine, ev.ch),
+            };
+        }
+
+        self.pending_space = false;
+        match ev.vk {
+            VK_BACK => {
+                self.keys.pop();
+                if self.is_composing() {
+                    self.requery_english(engine, learner);
+                } else {
+                    self.query = None;
+                }
+                KeyOutcome {
+                    consumed: true,
+                    commit: None,
+                    frame: self.frame(DictionaryNotice::None),
+                }
+            }
+            VK_ESCAPE => {
+                self.clear_composition();
+                KeyOutcome {
+                    consumed: true,
+                    commit: None,
+                    frame: self.frame(DictionaryNotice::None),
+                }
+            }
+            VK_SPACE => {
+                let mut out = self.commit_highlighted_or_raw(engine, learner);
+                out.commit = Some(out.commit.unwrap_or_default() + " ");
+                out
+            }
+            VK_RETURN => self.commit_highlighted_or_raw(engine, learner),
+            VK_PRIOR => self.page_by(engine, -1),
+            VK_NEXT => self.page_by(engine, 1),
+            VK_UP => self.highlight_by(engine, -1),
+            VK_DOWN => self.highlight_by(engine, 1),
+            _ => match ev.ch {
+                Some(ch) => {
+                    let mut out = self.commit_highlighted_or_raw(engine, learner);
+                    out.commit = Some(out.commit.unwrap_or_default() + &ch.to_string());
+                    self.chain.r#break();
+                    self.punct.note_passthrough(ch);
+                    out
+                }
+                None => KeyOutcome {
+                    consumed: true,
+                    commit: None,
+                    frame: self.frame(DictionaryNotice::None),
+                },
+            },
+        }
+    }
+
+    fn requery_english(&mut self, engine: &Engine, learner: &dyn Learner) {
+        self.query = Some(engine.query_english(&self.keys, learner));
+        self.page = 0;
+        self.highlight = 0;
     }
 
     // ── helpers ────────────────────────────────────────────────────────
@@ -1022,6 +1182,12 @@ fn in_dictionary(engine: &Engine, code: &str, text: &str) -> bool {
 /// are all there is then.
 fn reading(q: &Query, candidate: &Candidate) -> Option<Vec<PreeditSegment>> {
     if candidate.consumed < q.keys.chars().count() || candidate.words.is_empty() {
+        return None;
+    }
+    // If any segmented syllable is incomplete (e.g. a mistyped medial leaving
+    // a bare initial like `d` + `v ng` → `diao yong`), show the actual key
+    // labels instead of masking the typo behind the guessed reading.
+    if q.segmentation.edges.iter().any(|e| !e.complete) {
         return None;
     }
     let mut out = Vec::new();

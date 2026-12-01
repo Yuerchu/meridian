@@ -111,9 +111,16 @@ pub fn query(
     let mut full = full_words(&lattice, learner, context.hints);
     rerank(engine, scheme, keys, context, &mut readings, &mut full);
     let chinese_holds = chinese_holds_slot(&full, &lattice);
-    let (candidates, has_exact) = latin_prefix(keys)
-        .map(|prefix| latin_group(prefix, lattice.len, engine.dicts(), engine.limits(), !chinese_holds))
-        .unwrap_or((Vec::new(), false));
+    // Only full-keyboard Pinyin supports mixed Latin lookup: Zhuyin and 注拼
+    // lack a complete Latin alphabet (注拼 has no i/u keys) and single-letter
+    // tokens there are Chinese initials/finals, never English words.
+    let (candidates, has_exact) = if scheme == InputScheme::Pinyin {
+        latin_prefix(keys)
+            .map(|prefix| latin_group(prefix, lattice.len, engine.dicts(), engine.limits(), !chinese_holds))
+            .unwrap_or((Vec::new(), false))
+    } else {
+        (Vec::new(), false)
+    };
     let latin = LatinOffer {
         candidates,
         chinese_holds,
@@ -959,5 +966,77 @@ mod tests {
             "ㄋㄧˇ ㄏㄠˇ"
         );
         assert_eq!(zhuyin.candidates[0].consumed, 6);
+    }
+
+    #[test]
+    fn grid_and_zhuyin_do_not_pull_latin_completions() {
+        let (_dir, engine) = engine_files(&[("cn", NIHAO_ROWS), ("en", LATIN_ROWS)]);
+        let learner = MemoryLearner::new();
+        // `can` in Grid is `c` + `a` + `n` (which are valid grid keys), never English `can` / `Canada`.
+        let grid = engine.query("can", InputScheme::Grid, &learner, &mut SpanCache::new());
+        assert!(
+            !texts(&grid).contains(&"Canada") && !texts(&grid).contains(&"can"),
+            "grid scheme must not mix in Latin completions: {:?}",
+            texts(&grid)
+        );
+    }
+
+    #[test]
+    fn grid_tone_filters_toned_mdict_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = meridian_ime_dict::SyllableTable::new();
+        let mut w = meridian_ime_dict::DictWriter::new();
+        // `dun` with higher frequency for tone 4 (顿) than tone 1 (蹲).
+        w.add_toned("dun", "顿", meridian_ime_dict::format::pack_tones(&[4]), 9000);
+        w.add_toned("dun", "蹲", meridian_ime_dict::format::pack_tones(&[1]), 500);
+        let path = dir.path().join("toned.mdict");
+        let meta = meridian_ime_dict::format::Metadata {
+            name: "toned".into(),
+            kind: meridian_ime_dict::format::DictKind::Chinese,
+            toned: true,
+            ..Default::default()
+        };
+        w.write(&path, &meta, &table).unwrap();
+        let mut set = meridian_ime_dict::DictSet::new();
+        set.add_file(meridian_ime_dict::DictFile::open(&path).unwrap());
+        let engine = Engine::new(std::sync::Arc::new(set));
+        let learner = MemoryLearner::new();
+
+        // In Grid: `d` + `w` (u) + `e` + `-n` (\u{E00C}) or `d` + `w` + `ng` (\u{E005}) = dun,
+        // and `\u{02C9}` (ˉ) = tone 1.
+        let untoned = engine.query("dw\u{E005}", InputScheme::Grid, &learner, &mut SpanCache::new());
+        assert_eq!(texts(&untoned)[0], "顿", "without tone, higher-freq 顿 leads");
+
+        fn full_texts(q: &Query) -> Vec<&str> {
+            let n = q.keys.chars().count();
+            q.candidates
+                .iter()
+                .filter(|c| c.consumed == n)
+                .map(|c| c.text.as_str())
+                .collect()
+        }
+
+        let tone1_pinyin_habit = engine.query("dw\u{E005}\u{02C9}", InputScheme::Grid, &learner, &mut SpanCache::new());
+        assert_eq!(texts(&tone1_pinyin_habit)[0], "蹲");
+        assert_eq!(
+            full_texts(&tone1_pinyin_habit),
+            vec!["蹲"],
+            "explicit tone 1 filters out tone 4 顿 from full-length candidates: {:?}",
+            tone1_pinyin_habit.candidates
+        );
+
+        let tone1_zhuyin_habit = engine.query(
+            "dwe\u{E00C}\u{02C9}",
+            InputScheme::Grid,
+            &learner,
+            &mut SpanCache::new(),
+        );
+        assert_eq!(texts(&tone1_zhuyin_habit)[0], "蹲");
+        assert_eq!(
+            full_texts(&tone1_zhuyin_habit),
+            vec!["蹲"],
+            "zhuyin-habit d w e -n ˉ filters out tone 4 顿 from full-length candidates: {:?}",
+            tone1_zhuyin_habit.candidates
+        );
     }
 }

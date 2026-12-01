@@ -165,4 +165,9 @@ impl Engine {
     ) -> Query {
         crate::sentence::compose::query(self, keys, scheme, learner, cache, context)
     }
+
+    /// English-mode completion and edit-distance-1 typo correction.
+    pub fn query_english(&self, keys: &str, learner: &dyn Learner) -> Query {
+        crate::english::query(self, keys, learner)
+    }
 }

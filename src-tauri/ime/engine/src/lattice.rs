@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use meridian_ime_dict::{DictSet, Hit, LookupLimits, SyllablePattern};
+use meridian_ime_dict::{DictSet, Hit, LookupLimits, SyllablePattern, ToneQuery};
 
 use crate::scheme::{SyllableDag, SyllableEdge};
 
@@ -132,7 +132,9 @@ impl SpanCache {
                 complete: e.complete,
             })
             .collect();
-        let hits = Arc::new(dicts.lookup_pattern(&slots, limits));
+        let tones: Vec<Option<u8>> = pattern.iter().map(|e| e.tone).collect();
+        let tone_query = ToneQuery::from_tones(&tones);
+        let hits = Arc::new(dicts.lookup_pattern_toned(&slots, tone_query, limits));
         if self.entries.len() >= CACHE_CAPACITY {
             self.entries.clear();
         }
@@ -141,8 +143,9 @@ impl SpanCache {
     }
 }
 
-/// The cache key of a pattern: texts joined by spaces, an incomplete slot
-/// marked with a trailing `~` so `n~` (a prefix) and `n` never collide.
+/// The cache key of a pattern: texts joined by spaces, an optional tone digit
+/// (`1..=5`), and an incomplete slot marked with a trailing `~` so `n~` (a
+/// prefix) and `n` never collide.
 pub(crate) fn pattern_key(pattern: &[SyllableEdge]) -> String {
     let mut key = String::with_capacity(pattern.len() * 6);
     for (i, e) in pattern.iter().enumerate() {
@@ -150,6 +153,9 @@ pub(crate) fn pattern_key(pattern: &[SyllableEdge]) -> String {
             key.push(' ');
         }
         key.push_str(&e.text);
+        if let Some(t) = e.tone {
+            key.push((b'0' + t) as char);
+        }
         if !e.complete {
             key.push('~');
         }
@@ -259,18 +265,9 @@ pub(crate) mod testutil {
         Metadata {
             name: name.into(),
             license: "UNKNOWN".into(),
-            attribution: String::new(),
-            source: String::new(),
-            cache_key: String::new(),
-            version: String::new(),
-            entries: 0,
-            codes: 0,
-            total_frequency: 0,
-            created_unix: 0,
             generator: "test".into(),
-            format_version: 0,
-            importer_version: 1,
-            syllable_table_sha256: String::new(),
+            importer_version: 2,
+            ..Metadata::default()
         }
     }
 
@@ -283,8 +280,8 @@ pub(crate) mod testutil {
     pub type DictFileRows<'a> = (&'a str, &'a [(&'a str, &'a str, u32)]);
 
     /// Several `.mdict` files in one set. Latin prefix scans run only on a
-    /// file whose sampled entries are unspaced ASCII, so completions tests
-    /// put English in a file of its own.
+    /// file whose declared kind is `Latin`, so completions tests put English
+    /// in a file of its own.
     pub fn dict_set_files(files: &[DictFileRows<'_>]) -> (tempfile::TempDir, DictSet) {
         let dir = tempfile::tempdir().unwrap();
         let mut set = DictSet::new();
@@ -294,7 +291,11 @@ pub(crate) mod testutil {
                 w.add(code, text, *freq);
             }
             let path = dir.path().join(format!("{name}.mdict"));
-            w.write(&path, &metadata(name), &SyllableTable::new()).unwrap();
+            let m = Metadata {
+                kind: w.infer_kind(),
+                ..metadata(name)
+            };
+            w.write(&path, &m, &SyllableTable::new()).unwrap();
             set.add_file(DictFile::open(&path).unwrap());
         }
         (dir, set)
@@ -402,6 +403,7 @@ mod tests {
             end: 0,
             text: text.into(),
             complete,
+            tone: None,
         };
         assert_eq!(pattern_key(&[e("n", false), e("hao", true)]), "n~ hao");
         assert_ne!(pattern_key(&[e("a", false)]), pattern_key(&[e("a", true)]));

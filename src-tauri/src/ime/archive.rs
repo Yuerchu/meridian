@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use meridian_ime_dict::rime::split_header;
 
 const SUFFIX: &str = ".dict.yaml";
+const MDICT_SUFFIX: &str = ".mdict";
 /// Unpacked, at most. rime-ice unpacks its tables to about 60 MB.
 pub const MAX_UNPACKED_BYTES: u64 = 1 << 30;
 pub const MAX_ENTRIES: usize = 20_000;
@@ -101,7 +102,15 @@ pub fn is_zip(path: &Path) -> std::io::Result<bool> {
     Ok(n == 4 && magic == *b"PK\x03\x04")
 }
 
-/// Unpacks the `.dict.yaml` files of `zip` into `dest` and nothing else.
+/// `true` when `path` starts with the `.mdict` container magic bytes.
+pub fn is_mdict(path: &Path) -> std::io::Result<bool> {
+    let mut magic = [0u8; 8];
+    let mut f = std::fs::File::open(path)?;
+    let n = f.read(&mut magic)?;
+    Ok(n == 8 && magic == *meridian_ime_dict::format::layout::MAGIC)
+}
+
+/// Unpacks the `.dict.yaml` and `.mdict` files of `zip` into `dest` and nothing else.
 /// Entry names that would leave `dest` are refused, and so is an archive past
 /// [`MAX_ENTRIES`] or [`MAX_UNPACKED_BYTES`] — measured on what was actually
 /// written, not on what the archive claims.
@@ -118,7 +127,7 @@ pub fn unpack(zip: &Path, dest: &Path) -> Result<usize, String> {
     let mut count = 0usize;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        if entry.is_dir() || !entry.name().ends_with(SUFFIX) {
+        if entry.is_dir() || (!entry.name().ends_with(SUFFIX) && !entry.name().ends_with(MDICT_SUFFIX)) {
             continue;
         }
         let Some(rel) = entry.enclosed_name() else {
@@ -159,8 +168,11 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
         let path = entry.path();
         if entry.file_type()?.is_dir() {
             walk(&path, out)?;
-        } else if path.to_string_lossy().ends_with(SUFFIX) {
-            out.push(path);
+        } else {
+            let s = path.to_string_lossy();
+            if s.ends_with(SUFFIX) || s.ends_with(MDICT_SUFFIX) {
+                out.push(path);
+            }
         }
     }
     Ok(())
@@ -176,36 +188,54 @@ fn relative(base: &Path, path: &Path) -> String {
 }
 
 /// The root dictionaries under `base`: every `.dict.yaml` that no other one
-/// imports. An import is resolved the way the importer resolves it, relative
-/// to the importing file's directory. Most imports first.
+/// imports, plus any prebuilt `.mdict` files. An import is resolved the way
+/// the importer resolves it, relative to the importing file's directory. Most
+/// imports first.
 pub fn find_roots(base: &Path) -> Result<Vec<Root>, String> {
     let mut files = Vec::new();
     walk(base, &mut files).map_err(|e| e.to_string())?;
-    let headers: Vec<_> = files.iter().map(|f| header_of(f)).collect();
+    let mut roots = Vec::new();
+    let mut yaml_files = Vec::new();
+    for file in files {
+        if file.to_string_lossy().ends_with(MDICT_SUFFIX) {
+            let name = meridian_ime_dict::DictFile::metadata_of(&file)
+                .ok()
+                .map(|(_, m)| m.name)
+                .filter(|n| !n.is_empty());
+            roots.push(Root {
+                path: relative(base, &file),
+                name,
+                imports: 0,
+            });
+        } else {
+            yaml_files.push(file);
+        }
+    }
+    let headers: Vec<_> = yaml_files.iter().map(|f| header_of(f)).collect();
     let mut imported = HashSet::new();
-    for (file, header) in files.iter().zip(&headers) {
+    for (file, header) in yaml_files.iter().zip(&headers) {
         let dir = file.parent().unwrap_or(base);
         for table in header.iter().flat_map(|h| &h.import_tables) {
             imported.insert(dir.join(format!("{table}{SUFFIX}")));
         }
     }
-    let mut roots: Vec<Root> = files
-        .iter()
-        .zip(&headers)
-        .filter(|(file, _)| !imported.contains(*file))
-        .map(|(file, header)| Root {
-            path: relative(base, file),
-            name: header.as_ref().and_then(|h| h.name.clone()),
-            imports: header.as_ref().map_or(0, |h| h.import_tables.len()),
-        })
-        .collect();
+    for (file, header) in yaml_files.iter().zip(&headers) {
+        if !imported.contains(file) {
+            roots.push(Root {
+                path: relative(base, file),
+                name: header.as_ref().and_then(|h| h.name.clone()),
+                imports: header.as_ref().map_or(0, |h| h.import_tables.len()),
+            });
+        }
+    }
     roots.sort_by(|a, b| b.imports.cmp(&a.imports).then_with(|| a.path.cmp(&b.path)));
     Ok(roots)
 }
 
-/// Looks at `picked` — a `.dict.yaml`, or a zip of them — and says what can
-/// be imported from it. A zip is unpacked under `scratch_root/<id>`; a single
-/// file is imported where it is, so the tables beside it are found.
+/// Looks at `picked` — a `.dict.yaml`, a prebuilt `.mdict`, or a zip of them
+/// — and says what can be imported from it. A zip is unpacked under
+/// `scratch_root/<id>`; a single file is imported where it is, so the tables
+/// beside it are found.
 pub fn stage(picked: &Path, scratch_root: &Path, id: String) -> Result<Staged, String> {
     if is_zip(picked).map_err(|e| e.to_string())? {
         let dir = scratch_root.join(&id);
@@ -213,7 +243,7 @@ pub fn stage(picked: &Path, scratch_root: &Path, id: String) -> Result<Staged, S
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let staged = (|| {
             if unpack(picked, &dir)? == 0 {
-                return Err("the archive holds no .dict.yaml file".to_string());
+                return Err("the archive holds no .dict.yaml or .mdict file".to_string());
             }
             find_roots(&dir)
         })();
@@ -229,6 +259,19 @@ pub fn stage(picked: &Path, scratch_root: &Path, id: String) -> Result<Staged, S
                 Err(e)
             }
         }
+    } else if is_mdict(picked).map_err(|e| e.to_string())? {
+        let base = picked.parent().map(Path::to_path_buf).unwrap_or_default();
+        let (_, meta) = meridian_ime_dict::DictFile::metadata_of(picked).map_err(|e| e.to_string())?;
+        Ok(Staged {
+            id,
+            base: base.clone(),
+            scratch: None,
+            roots: vec![Root {
+                path: relative(&base, picked),
+                name: (!meta.name.is_empty()).then_some(meta.name),
+                imports: 0,
+            }],
+        })
     } else {
         let base = picked.parent().map(Path::to_path_buf).unwrap_or_default();
         let header = header_of(picked).ok_or("not a Rime dictionary (no header)")?;

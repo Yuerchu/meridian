@@ -139,4 +139,32 @@ class ToolsTest {
   fun aClipOnTheToolbarIsOneLine() {
     assertEquals("a b c", oneLine("  a\n\tb   c \n"))
   }
+
+  @Test
+  fun englishAutoCapAndDoubleSpacePeriodRules() {
+    assertTrue(shouldAutoCap(null))
+    assertTrue(shouldAutoCap(""))
+    assertTrue(shouldAutoCap("Hello. "))
+    assertTrue(shouldAutoCap("What? "))
+    assertTrue(shouldAutoCap("Line one\n"))
+    assertTrue(shouldAutoCap("你好。"))
+    assertFalse(shouldAutoCap("hello "))
+    assertFalse(shouldAutoCap("foo."))
+    assertFalse(shouldAutoCap("hello"))
+
+    assertTrue(canDoubleSpacePeriod("hello ", 200))
+    assertFalse("too slow", canDoubleSpacePeriod("hello ", DOUBLE_SPACE_MS + 1))
+    assertFalse("after punctuation", canDoubleSpacePeriod("hello. ", 200))
+    assertFalse("double trailing space", canDoubleSpacePeriod("hello  ", 200))
+    assertFalse("not ending in space", canDoubleSpacePeriod("hello", 200))
+  }
+
+  @Test
+  fun backspaceSwipeLeftWordDeletionCount() {
+    assertEquals(0, deleteWordCount(""))
+    assertEquals(5, deleteWordCount("hello"))
+    assertEquals(6, deleteWordCount("hello "))
+    assertEquals(5, deleteWordCount("hi world"))
+    assertEquals(4, deleteWordCount("今天天气真好"))
+  }
 }

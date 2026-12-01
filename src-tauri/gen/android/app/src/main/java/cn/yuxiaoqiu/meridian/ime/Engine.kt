@@ -32,6 +32,9 @@ internal object EngineBridge {
   @JvmStatic external fun nativeRefresh(handle: Long): Boolean
   @JvmStatic external fun nativeFlush(handle: Long)
   @JvmStatic external fun nativeGridTokens(): String
+  @JvmStatic external fun nativeSetMode(handle: Long, english: Boolean): String
+  @JvmStatic external fun nativeSetEnglishAssist(handle: Long, enabled: Boolean)
+  @JvmStatic external fun nativeUiPrefs(handle: Long): String
 }
 
 /**
@@ -112,9 +115,26 @@ class Engine(dataDir: File) {
   fun dismiss(done: (Frame?) -> Unit) =
     ask<String>("dismiss", { done(frame(it)) }) { EngineBridge.nativeDismiss(it) }
 
-  fun refresh() = ask<Boolean>("refresh", null) { EngineBridge.nativeRefresh(it) }
+  fun refresh(done: ((Boolean?) -> Unit)? = null) =
+    ask<Boolean>("refresh", done) { EngineBridge.nativeRefresh(it) }
 
   fun flush() = ask<Unit>("flush", null) { EngineBridge.nativeFlush(it) }
+
+  /** Explicitly switches Chinese (`false`) or English (`true`) mode. */
+  fun setMode(english: Boolean, done: ((Frame?) -> Unit)? = null) =
+    ask<String>("setMode", done?.let { d -> { json: String? -> d(frame(json)) } }) {
+      EngineBridge.nativeSetMode(it, english)
+    }
+
+  /** Enables or disables English-mode word completion, typo correction and prediction. */
+  fun setEnglishAssist(enabled: Boolean) =
+    ask<Unit>("setEnglishAssist", null) { EngineBridge.nativeSetEnglishAssist(it, enabled) }
+
+  /** Reads touch-keyboard tactile and layout preferences from `host.json`. */
+  fun uiPrefs(done: (UiPrefs?) -> Unit) =
+    ask<String>("uiPrefs", { json ->
+      done(json?.let { attempt("decode") { EngineJson.decodeFromString(UiPrefs.serializer(), it) } })
+    }) { EngineBridge.nativeUiPrefs(it) }
 
   /** The grid's keys, for the layout. */
   fun gridTokens(done: (List<GridToken>?) -> Unit) = worker.post {

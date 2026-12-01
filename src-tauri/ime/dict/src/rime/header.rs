@@ -10,9 +10,19 @@
 /// What a header carries; every field optional because every one is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Header {
+    pub id: Option<String>,
     pub name: Option<String>,
+    pub description: Option<String>,
     pub version: Option<String>,
     pub sort: Option<String>,
+    pub license: Option<String>,
+    pub homepage: Option<String>,
+    pub attribution: Option<String>,
+    pub upstream: Option<String>,
+    pub kind: Option<String>,
+    pub authors: Vec<String>,
+    pub languages: Vec<String>,
+    pub schemes: Vec<String>,
     /// `columns` in order; empty when the header did not say, in which case
     /// [`DEFAULT_COLUMNS`] apply.
     pub columns: Vec<String>,
@@ -117,9 +127,17 @@ fn parse_lines(lines: &[&str]) -> Header {
     }
     for (key, value) in scalars {
         match key.as_str() {
+            "id" => header.id = Some(value),
             "name" => header.name = Some(value),
+            "description" => header.description = Some(value),
             "version" => header.version = Some(value),
             "sort" => header.sort = Some(value),
+            "license" => header.license = Some(value),
+            "homepage" => header.homepage = Some(value),
+            "attribution" => header.attribution = Some(value),
+            "upstream" => header.upstream = Some(value),
+            "kind" => header.kind = Some(value),
+            "author" => header.authors.push(value),
             _ => {}
         }
     }
@@ -127,6 +145,9 @@ fn parse_lines(lines: &[&str]) -> Header {
         match key.as_str() {
             "columns" => header.columns = items,
             "import_tables" => header.import_tables = items,
+            "authors" => header.authors = items,
+            "languages" => header.languages = items,
+            "schemes" => header.schemes = items,
             _ => {}
         }
     }

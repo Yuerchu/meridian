@@ -73,6 +73,7 @@ impl RouterConfig {
             full_width_punctuation: self.full_width_punctuation,
             learning: self.learning,
             prediction: self.prediction,
+            english_assist: false,
         }
     }
 

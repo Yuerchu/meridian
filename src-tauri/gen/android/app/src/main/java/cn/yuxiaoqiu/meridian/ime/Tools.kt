@@ -193,3 +193,70 @@ fun codeIn(text: String): String? {
 
 /** A clip on one line: newlines and runs of blank space read as one space. */
 internal fun oneLine(text: String): String = text.trim().replace(Regex("\\s+"), " ")
+
+/** Two English spaces closer than this turn the preceding word-ending space into `. `. */
+const val DOUBLE_SPACE_MS = 500L
+
+/**
+ * Whether English auto-capitalization should shift the next letter given the
+ * text immediately before the cursor: start of field, start of a new line, or
+ * after sentence-ending punctuation followed by whitespace (or CJK sentence end).
+ */
+fun shouldAutoCap(textBefore: String?): Boolean {
+  if (textBefore.isNullOrEmpty()) return true
+  val last = textBefore.last()
+  if (last == '\n' || last == '\r') return true
+  if (last == '。' || last == '！' || last == '？') return true
+  if (last == ' ' || last == '\t') {
+    val trimmed = textBefore.trimEnd { it == ' ' || it == '\t' }
+    if (trimmed.isEmpty()) return true
+    val prev = trimmed.last()
+    return prev == '.' || prev == '!' || prev == '?' || prev == '。' || prev == '！' || prev == '？' || prev == '\n'
+  }
+  return false
+}
+
+/**
+ * Whether a second English space within [DOUBLE_SPACE_MS] should replace the
+ * trailing space with `. `: only after a letter or digit followed by a single space.
+ */
+fun canDoubleSpacePeriod(textBefore: String?, sinceLastSpaceMs: Long): Boolean {
+  if (sinceLastSpaceMs !in 1..DOUBLE_SPACE_MS) return false
+  if (textBefore == null || textBefore.length < 2) return false
+  if (textBefore[textBefore.length - 1] != ' ') return false
+  val beforeSpace = textBefore[textBefore.length - 2]
+  return beforeSpace.isLetterOrDigit()
+}
+
+/**
+ * How many UTF-16 chars to delete before the cursor on a Backspace swipe-left:
+ * skips trailing horizontal spaces, then deletes one ASCII word (`[A-Za-z0-9_']`),
+ * or a short non-ASCII run (up to 4 chars) / single punctuation run.
+ */
+fun deleteWordCount(textBefore: String?): Int {
+  if (textBefore.isNullOrEmpty()) return 0
+  var i = textBefore.length
+  while (i > 0 && (textBefore[i - 1] == ' ' || textBefore[i - 1] == '\t')) {
+    i--
+  }
+  if (i == 0) return textBefore.length
+  val end = i
+  val ch = textBefore[i - 1]
+  fun isAsciiWord(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_' || c == '\''
+  if (isAsciiWord(ch)) {
+    while (i > 0 && isAsciiWord(textBefore[i - 1])) i--
+  } else if (ch == '\n' || ch == '\r') {
+    i--
+  } else if (ch.code < 0x80) {
+    while (i > 0 && textBefore[i - 1].code < 0x80 && !textBefore[i - 1].isWhitespace() && !isAsciiWord(textBefore[i - 1])) {
+      i--
+    }
+  } else {
+    var taken = 0
+    while (i > 0 && taken < 4 && textBefore[i - 1].code >= 0x80 && !textBefore[i - 1].isWhitespace()) {
+      i--
+      taken++
+    }
+  }
+  return (textBefore.length - i).coerceAtLeast(textBefore.length - end).coerceAtLeast(1)
+}

@@ -67,18 +67,9 @@ fn dictionary(dir: &std::path::Path) -> DictSet {
     let meta = Metadata {
         name: "golden".into(),
         license: "UNKNOWN".into(),
-        attribution: String::new(),
-        source: String::new(),
-        cache_key: String::new(),
-        version: String::new(),
-        entries: 0,
-        codes: 0,
-        total_frequency: 0,
-        created_unix: 0,
         generator: "test".into(),
-        format_version: 0,
-        importer_version: 1,
-        syllable_table_sha256: String::new(),
+        importer_version: 2,
+        ..Metadata::default()
     };
     let path = dir.join("golden.mdict");
     w.write(&path, &meta, &SyllableTable::new()).unwrap();
@@ -556,12 +547,64 @@ fn grid_abbreviation_by_initials() {
 }
 
 #[test]
-fn grid_raw_commit_shows_labels() {
+fn grid_shift_commits_full_candidate_or_discards_without_spitting_labels() {
     let mut r = Rig::new(InputScheme::Grid);
-    // Shift toggles English and sends what was composing as it stands.
-    let (committed, _) = r.run("ny<ng><shift>");
+    // Complete candidate: Shift commits the highlighted word and switches to English (Gboard style).
+    let (committed, out) = r.run("nyh<ao><shift>");
+    assert_eq!(committed, "你好");
+    assert_eq!(out.frame.mode, meridian_ime_proto::Mode::English);
+    assert!(!r.session.is_composing());
+
+    // Switch back to Chinese; an unresolvable fragment discards cleanly instead of emitting raw grid labels.
+    r.run("<shift>");
+    let (committed, out) = r.run("ny<ng><shift>");
     assert!(!has_private_use(&committed), "{committed:?}");
-    assert!(committed.contains("ng"));
+    assert_eq!(committed, "");
+    assert_eq!(out.frame.mode, meridian_ime_proto::Mode::English);
+    assert!(!r.session.is_composing());
+}
+
+#[test]
+fn english_assist_completes_corrects_and_spaces_automatically() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = DictWriter::new();
+    w.add("the", "the", 50000);
+    w.add("hello", "hello", 9000);
+    w.add("world", "world", 8000);
+    let meta = Metadata {
+        name: "en".into(),
+        license: "UNKNOWN".into(),
+        generator: "test".into(),
+        importer_version: 2,
+        kind: w.infer_kind(),
+        ..Metadata::default()
+    };
+    let path = dir.path().join("en.mdict");
+    w.write(&path, &meta, &SyllableTable::new()).unwrap();
+    let mut set = DictSet::new();
+    set.add_file(DictFile::open(&path).unwrap());
+    let engine = Arc::new(Engine::new(Arc::new(set)));
+    let mut session = Session::new(SessionConfig {
+        english_assist: true,
+        ..SessionConfig::default()
+    });
+    let mut learner = MemoryLearner::new();
+    session.set_mode(meridian_ime_proto::Mode::English);
+
+    // Prefix completion + tap commits word and sets pending space.
+    for c in "hel".chars() {
+        session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable(c));
+    }
+    let out = session.choose(&engine, &mut learner, 1); // "hello"
+    assert_eq!(out.commit.as_deref(), Some("hello"));
+
+    // Next word auto-prepends a space; typo `teh` autocorrects on Space.
+    let first = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('t'));
+    assert_eq!(first.commit.as_deref(), Some(" "));
+    session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('e'));
+    session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable('h'));
+    let space = session.handle_key(&engine, &mut learner, meridian_ime_session::keys::printable(' '));
+    assert_eq!(space.commit.as_deref(), Some("the "));
 }
 
 #[test]

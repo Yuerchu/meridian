@@ -39,7 +39,7 @@ use crate::format::DictError;
 
 /// Bumped whenever the importer's output for the same input would differ;
 /// part of the cache key.
-pub const IMPORTER_VERSION: u16 = 1;
+pub const IMPORTER_VERSION: u16 = 2;
 
 /// What the caller knows that the file does not.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

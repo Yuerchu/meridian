@@ -52,10 +52,10 @@
 //! guarantee starts with the builds that do.
 
 pub const MAGIC: &[u8; 8] = b"MERIDIME";
-pub const FORMAT_VERSION: u16 = 2;
-/// Written into every file as its `min_reader`: version 2 is the first
-/// reader that checks the field, so nothing older can be named.
-pub const MIN_READER_VERSION: u16 = 2;
+pub const FORMAT_VERSION: u16 = 3;
+/// Written into every file as its `min_reader`: version 3 expanded `META`
+/// (which rejects unknown fields) and added the optional `TONE` section.
+pub const MIN_READER_VERSION: u16 = 3;
 /// `kind` distinguishes future containers (a language model, say) sharing the
 /// header; a dictionary is 1.
 pub const KIND_DICTIONARY: u16 = 1;
@@ -79,6 +79,118 @@ pub const ABBR_CAP: usize = 200;
 pub const TAG_PRFX: &[u8; 4] = b"PRFX";
 pub const TAG_PRPO: &[u8; 4] = b"PRPO";
 pub const TAG_PRID: &[u8; 4] = b"PRID";
+
+/// Optional word-level tones: `u64` (little-endian) per `ENTR` entry id,
+/// 3 bits per syllable (`0` = unspecified, `1..=5` = tone 1..5). Present
+/// whenever `Metadata::toned` is `true`.
+pub const TAG_TONE: &[u8; 4] = b"TONE";
+
+/// Most syllables packed into one `u64` (`21 * 3 = 63` bits).
+pub const MAX_TONED_SYLLABLES: usize = 21;
+
+/// Packs per-syllable tones (`0` = unspecified, `1..=5` = tone 1..5) into one
+/// `u64`. Returns `0` for empty slices or words longer than [`MAX_TONED_SYLLABLES`].
+pub fn pack_tones(tones: &[u8]) -> u64 {
+    if tones.is_empty() || tones.len() > MAX_TONED_SYLLABLES {
+        return 0;
+    }
+    let mut out = 0u64;
+    for (i, &t) in tones.iter().enumerate() {
+        if (1..=5).contains(&t) {
+            out |= u64::from(t) << (i * 3);
+        }
+    }
+    out
+}
+
+/// Extracts syllable `index`'s tone (`0` = unspecified, `1..=5`).
+#[inline]
+pub const fn tone_at(packed: u64, index: usize) -> u8 {
+    if index >= MAX_TONED_SYLLABLES {
+        return 0;
+    }
+    ((packed >> (index * 3)) & 0b111) as u8
+}
+
+/// How an entry's tones compare against a [`ToneQuery`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToneMatch {
+    /// At least one constrained syllable matched and none conflicted.
+    Exact,
+    /// Query had no tone constraints, or the entry carries no tones for the
+    /// constrained positions.
+    Unspecified,
+    /// Entry carries a tone that contradicts a constrained syllable.
+    Mismatch,
+}
+
+/// Pre-encoded tone constraint for O(1) bitmask matching during mmap lookup.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ToneQuery {
+    pub bits: u64,
+    pub mask: u64,
+}
+
+impl ToneQuery {
+    pub const NONE: Self = Self { bits: 0, mask: 0 };
+
+    pub fn from_tones(tones: &[Option<u8>]) -> Self {
+        if tones.len() > MAX_TONED_SYLLABLES {
+            return Self::NONE;
+        }
+        let mut bits = 0u64;
+        let mut mask = 0u64;
+        for (i, tone) in tones.iter().enumerate() {
+            if let Some(t) = *tone
+                && (1..=5).contains(&t)
+            {
+                let shift = i * 3;
+                bits |= u64::from(t) << shift;
+                mask |= 0b111u64 << shift;
+            }
+        }
+        Self { bits, mask }
+    }
+
+    #[inline]
+    pub const fn is_constrained(self) -> bool {
+        self.mask != 0
+    }
+
+    /// Single bitwise fast path against a dictionary entry's packed tones.
+    #[inline]
+    pub const fn matches(self, entry_tones: u64) -> ToneMatch {
+        if self.mask == 0 || entry_tones == 0 {
+            return ToneMatch::Unspecified;
+        }
+        if (entry_tones & self.mask) == self.bits {
+            return ToneMatch::Exact;
+        }
+        let mut m = self.mask;
+        let mut b = self.bits;
+        let mut e = entry_tones;
+        let mut saw_exact = false;
+        while m != 0 {
+            if (m & 0b111) != 0 {
+                let et = e & 0b111;
+                if et != 0 {
+                    if et != (b & 0b111) {
+                        return ToneMatch::Mismatch;
+                    }
+                    saw_exact = true;
+                }
+            }
+            m >>= 3;
+            b >>= 3;
+            e >>= 3;
+        }
+        if saw_exact {
+            ToneMatch::Exact
+        } else {
+            ToneMatch::Unspecified
+        }
+    }
+}
 
 /// How many longer words a word keeps as its continuations. A prediction
 /// shows a handful; the rest only cost space.

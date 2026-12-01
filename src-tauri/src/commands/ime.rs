@@ -51,6 +51,14 @@ pub struct ImeConfigInfoResponse {
     pub context_apps: Vec<String>,
     /// Offer what may follow a commit.
     pub prediction: bool,
+    /// Touch keyboard haptic feedback on key tap (Android).
+    pub haptic_feedback: bool,
+    /// Touch keyboard key-press popup preview bubble (Android).
+    pub key_preview: bool,
+    /// Touch keyboard height scale in percent (85..=120, Android).
+    pub keyboard_height_percent: u8,
+    /// Touch keyboard long-press delay in milliseconds (150..=600, Android).
+    pub long_press_ms: u16,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -66,6 +74,14 @@ pub struct ImeConfigUpdateRequest {
     pub context_apps: Vec<String>,
     /// Offer what may follow a commit.
     pub prediction: bool,
+    /// Touch keyboard haptic feedback on key tap (Android).
+    pub haptic_feedback: bool,
+    /// Touch keyboard key-press popup preview bubble (Android).
+    pub key_preview: bool,
+    /// Touch keyboard height scale in percent (85..=120, Android).
+    pub keyboard_height_percent: u8,
+    /// Touch keyboard long-press delay in milliseconds (150..=600, Android).
+    pub long_press_ms: u16,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -310,6 +326,10 @@ impl From<meridian_ime_config::HostConfig> for ImeConfigInfoResponse {
             debug_log: c.debug_log,
             context_apps: c.context_apps,
             prediction: c.prediction,
+            haptic_feedback: c.haptic_feedback,
+            key_preview: c.key_preview,
+            keyboard_height_percent: c.keyboard_height_percent,
+            long_press_ms: c.long_press_ms,
         }
     }
 }
@@ -346,6 +366,10 @@ impl TryFrom<ImeConfigUpdateRequest> for meridian_ime_config::HostConfig {
             debug_log: r.debug_log,
             context_apps: r.context_apps,
             prediction: r.prediction,
+            haptic_feedback: r.haptic_feedback,
+            key_preview: r.key_preview,
+            keyboard_height_percent: r.keyboard_height_percent,
+            long_press_ms: r.long_press_ms,
         }
         .normalized())
     }
@@ -991,13 +1015,19 @@ mod tests {
         let good = json!({
             "scheme": "pinyin", "page_size": 5, "punctuation": "full_width",
             "learning": true, "private_apps": ["KeePass.exe"], "debug_log": false,
-            "context_apps": [" Notepad.exe "], "prediction": false
+            "context_apps": [" Notepad.exe "], "prediction": false,
+            "haptic_feedback": true, "key_preview": false,
+            "keyboard_height_percent": 112, "long_press_ms": 200
         });
         let r: ImeConfigUpdateRequest = serde_json::from_value(good.clone()).unwrap();
         let cfg = meridian_ime_config::HostConfig::try_from(r).unwrap();
         assert_eq!(cfg.private_apps, vec!["keepass.exe"]);
         assert_eq!(cfg.context_apps, vec!["notepad.exe"]);
         assert!(!cfg.prediction);
+        assert!(cfg.haptic_feedback);
+        assert!(!cfg.key_preview);
+        assert_eq!(cfg.keyboard_height_percent, 112);
+        assert_eq!(cfg.long_press_ms, 200);
 
         let mut missing = good.clone();
         missing.as_object_mut().unwrap().remove("context_apps");

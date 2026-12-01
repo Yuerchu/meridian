@@ -7581,10 +7581,34 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
             "kind": "boolean"
           }
         },
+        "haptic_feedback": {
+          "optional": false,
+          "schema": {
+            "kind": "boolean"
+          }
+        },
+        "key_preview": {
+          "optional": false,
+          "schema": {
+            "kind": "boolean"
+          }
+        },
+        "keyboard_height_percent": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
         "learning": {
           "optional": false,
           "schema": {
             "kind": "boolean"
+          }
+        },
+        "long_press_ms": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
           }
         },
         "page_size": {
