@@ -1307,6 +1307,7 @@ async fn chat_inner(
     // is also what the summariser and the token estimator go through: neither
     // sends the transcript's prefix, so pinning them to it buys nothing.
     turn_params.params.cache_key = Some(conversation_id.clone());
+    turn_params.params.allow_server_store = true;
     // The three things only this layer knows, for a row that asked for the
     // Codex shape. `take`n and put back rather than mutated in place because
     // `in_turn` consumes; `None` here is the ordinary row and stays `None`.
