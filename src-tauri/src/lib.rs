@@ -191,6 +191,12 @@ pub fn run() {
             let services = tauri::async_runtime::block_on(bootstrap::bootstrap(data_dir, events))
                 .map_err(|error| std::io::Error::other(format!("bootstrap failed: {error}")))?;
 
+            // Register pluggable remote hosted agent adapters before publishing
+            // `Services` so any early IPC sees the complete adapter catalog.
+            services
+                .remote_agents
+                .register(Arc::new(meridian_foxline::FoxlineAdapter::new()));
+
             // Registered immediately, before anything else, and published
             // first: an IPC that arrived during the bootstrap above is parked
             // on `SERVICES_SLOT` and wakes here. `manage()` alone would leave
@@ -420,6 +426,15 @@ pub fn run() {
                         }
                     }
                     services.mcp.shutdown_all(MCP_SHUTDOWN_BUDGET).await;
+                    {
+                        let remote_agents = services.remote_agents.clone();
+                        if tokio::time::timeout(std::time::Duration::from_secs(2), remote_agents.close_all())
+                            .await
+                            .is_err()
+                        {
+                            tracing::warn!("gave up waiting for remote agent sessions to close");
+                        }
+                    }
                     // Bounded for the same reason the MCP budget is: an adapter
                     // that will not die must not hold the window open after the
                     // user has asked it to close. The child is killed rather

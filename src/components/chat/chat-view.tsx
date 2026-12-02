@@ -97,9 +97,12 @@ function ChatViewInner({
     const project = conv?.project_id ? s.projects.find((p) => p.id === conv.project_id) : undefined
     return project?.source_type === 'local' ? project.path : null
   })
-  const isHostedAgent = useConversationStore(
-    (s) => s.conversations.find((c) => c.id === conversationId)?.agent_kind === 'claude_code',
+  const conversationAgentKind = useConversationStore(
+    (s) => s.conversations.find((c) => c.id === conversationId)?.agent_kind ?? null,
   )
+  const isAcpAgent = conversationAgentKind === 'claude_code'
+  const isRemoteAgent = conversationAgentKind === 'remote_agent'
+  const isHostedAgent = isAcpAgent || isRemoteAgent
 
   const messages = session?.messages ?? NO_MESSAGES
   const streaming = session?.streaming ?? false
@@ -220,13 +223,36 @@ function ChatViewInner({
       api.chat.stop({ conversation_id: conversationId, turn_id: shellTurnId }).catch(failed)
       return
     }
-    if (isHostedAgent) {
+    if (isRemoteAgent) {
+      api.remoteAgents.stopTurn({ conversation_id: conversationId }).catch(failed)
+      return
+    }
+    if (isAcpAgent) {
       api.acp.stopTurn({ conversation_id: conversationId }).catch(failed)
       return
     }
     const turnId = useConversationStore.getState().sessions[conversationId]?.activeTurnId ?? null
     api.chat.stop({ conversation_id: conversationId, turn_id: turnId }).catch(failed)
-  }, [conversationId, isHostedAgent, reportFailure, shellTurnId])
+  }, [conversationId, isAcpAgent, isRemoteAgent, reportFailure, shellTurnId])
+
+  // Incrementally reconcile remote hosted conversation history when opening it.
+  useEffect(() => {
+    if (!isRemoteAgent) return
+    let cancelled = false
+    api.remoteAgents
+      .fetchHistory({ conversation_id: conversationId })
+      .then((report) => {
+        if (!cancelled && (report.added_messages > 0 || report.updated_messages > 0)) {
+          void storeLoadMessages(conversationId)
+        }
+      })
+      .catch(() => {
+        // Non-blocking: local cached transcript remains readable offline.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [conversationId, isRemoteAgent, storeLoadMessages])
 
   const handleDelete = useCallback(
     (id: string) => {
@@ -410,7 +436,12 @@ function ChatViewInner({
           return
         }
 
-        if (isHostedAgent) {
+        if (isRemoteAgent) {
+          storeSetError(conversationId, t('chat.command.invalidArgument', { name: command.name, value: args }))
+          return
+        }
+
+        if (isAcpAgent) {
           const options = await api.acp.getSessionConfig({ conversation_id: conversationId })
           const option = options.find((candidate) => {
             if (command.id === 'thinking') return candidate.id === 'effort' || candidate.category === 'thought_level'
@@ -483,6 +514,8 @@ function ChatViewInner({
     [
       conversationId,
       handleCompact,
+      isAcpAgent,
+      isRemoteAgent,
       isHostedAgent,
       onCreate,
       onOpenSettingsTab,

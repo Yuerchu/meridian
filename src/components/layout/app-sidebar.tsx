@@ -35,6 +35,7 @@ import {
   ArrowInDownDashedPanel,
   ArrowLeft,
   Bookmark,
+  Cloud,
   FolderOpen,
   FolderPlus,
   GitPullRequest,
@@ -49,6 +50,7 @@ import {
 } from '@keyline-icons/react/two-tone'
 import { ConversationIcon } from '@/components/ui/agent-icon'
 import { ClaudeSessionPicker } from './claude-session-picker'
+import { RemoteSessionPicker } from './remote-session-picker'
 
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
@@ -687,6 +689,7 @@ export function AppSidebar({
   const hostedDraft = useDraft()
   const hostedLaunch = useHostedLaunch()
   const [picker, setPicker] = useState<{ mode: 'import' | 'attach'; conversationId?: string } | null>(null)
+  const [remotePickerOpen, setRemotePickerOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<{ type: 'conversation' | 'project'; id: string } | null>(null)
   const [moveTarget, setMoveTarget] = useState<string | null>(null)
   const [moveError, setMoveError] = useState<string | null>(null)
@@ -968,22 +971,24 @@ export function AppSidebar({
             icon={<Plus />}
             onPress={() => createConversation()}
             actions={
-              canHostSessions ? (
-                <MenuTrigger>
-                  <TooltipTrigger>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={<MoreVertical />}
-                      aria-label={t('sidebar.newChatMore')}
-                      className="m-sidebar__icon-btn"
-                    />
-                    <Tooltip>{t('sidebar.newChatMore')}</Tooltip>
-                  </TooltipTrigger>
-                  <Menu placement="bottom end" aria-label={t('sidebar.newChatMore')}>
+              <MenuTrigger>
+                <TooltipTrigger>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<MoreVertical />}
+                    aria-label={t('sidebar.newChatMore')}
+                    className="m-sidebar__icon-btn"
+                  />
+                  <Tooltip>{t('sidebar.newChatMore')}</Tooltip>
+                </TooltipTrigger>
+                <Menu placement="bottom end" aria-label={t('sidebar.newChatMore')}>
+                  {canHostSessions && (
                     <MenuItem id="new-hosted" icon={<Terminal />} onAction={() => setShowNewHosted((open) => !open)}>
                       {t('sidebar.newHostedSession')}
                     </MenuItem>
+                  )}
+                  {canHostSessions && (
                     <MenuItem
                       id="import-hosted"
                       icon={<ArrowInDownDashedPanel />}
@@ -991,9 +996,16 @@ export function AppSidebar({
                     >
                       {t('sidebar.importHostedSession')}
                     </MenuItem>
-                  </Menu>
-                </MenuTrigger>
-              ) : undefined
+                  )}
+                  <MenuItem
+                    id="new-remote-agent"
+                    icon={<Cloud />}
+                    onAction={dismissing(() => setRemotePickerOpen(true))}
+                  >
+                    {t('sidebar.newRemoteAgentSession')}
+                  </MenuItem>
+                </Menu>
+              </MenuTrigger>
             }
           >
             {t('sidebar.newChat')}
@@ -1228,6 +1240,18 @@ export function AppSidebar({
           mode={picker.mode}
           conversationId={picker.conversationId}
           onOpenConversation={selectConversation}
+        />
+      )}
+
+      {remotePickerOpen && (
+        <RemoteSessionPicker
+          isOpen
+          onOpenChange={setRemotePickerOpen}
+          onOpenConversation={selectConversation}
+          onOpenSettings={() => {
+            onSettingsTabChange('remote_agents')
+            onOpenSettings()
+          }}
         />
       )}
 

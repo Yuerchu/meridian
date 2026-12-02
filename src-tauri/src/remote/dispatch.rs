@@ -536,6 +536,11 @@ mod tests {
             // guard against. The check runs that same binary.
             "set_acp_config",
             "test_acp_adapter",
+            // Remote agent adapter authentication writes/revokes credentials in
+            // this machine's secret store and initiates a browser sign-in flow.
+            "start_remote_agent_auth",
+            "cancel_remote_agent_auth",
+            "disconnect_remote_agent_auth",
             // The notification endpoints, and again not for self-lockout. The
             // URL decides where an alert naming a provider and an amount of
             // money is delivered, so a remote caller able to write one

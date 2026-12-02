@@ -231,8 +231,26 @@ import type {
   QueuedPromptReorderRequest,
   QueuedPromptUpdateRequest,
   RemoteAddressesResponse,
+  RemoteAgentAdapterRequest,
+  RemoteAgentDescriptorListResponse,
+  RemoteAgentHistoryFetchRequest,
+  RemoteAgentListRequest,
+  RemoteAgentPageResponse,
+  RemoteAgentPromptSendRequest,
+  RemoteAgentSessionCloseRequest,
+  RemoteAgentSessionListRequest,
+  RemoteAgentSessionOpenRequest,
+  RemoteAgentSessionReadRequest,
+  RemoteAgentTurnStopRequest,
+  RemoteAuthChallengeResponse,
+  RemoteAuthStatusResponse,
   RemoteConfigInfoResponse,
   RemoteConfigUpdateRequest,
+  RemoteLiveConversationIdsResponse,
+  RemoteReconcileReportResponse,
+  RemoteSessionInfoResponse,
+  RemoteSessionOpenResponse,
+  RemoteSessionPageResponse,
   RemoteStatusResponse,
   SafRootDeleteRequest,
   SafRootListResponse,
@@ -575,6 +593,29 @@ export const api = {
     getConfig: () => invoke<AcpConfigInfoResponse>('get_acp_config'),
     setConfig: (request: AcpConfigUpdateRequest) => invoke<AcpConfigInfoResponse>('set_acp_config', { request }),
     testAdapter: () => invoke<AcpCheckResponse>('test_acp_adapter'),
+  },
+
+  remoteAgents: {
+    listAdapters: () => invoke<RemoteAgentDescriptorListResponse>('list_remote_agent_adapters'),
+    startAuth: (request: RemoteAgentAdapterRequest) =>
+      invoke<RemoteAuthChallengeResponse>('start_remote_agent_auth', { request }),
+    cancelAuth: (request: RemoteAgentAdapterRequest) => invoke<void>('cancel_remote_agent_auth', { request }),
+    getAuthStatus: (request: RemoteAgentAdapterRequest) =>
+      invoke<RemoteAuthStatusResponse>('get_remote_agent_auth_status', { request }),
+    disconnectAuth: (request: RemoteAgentAdapterRequest) => invoke<void>('disconnect_remote_agent_auth', { request }),
+    listAgents: (request: RemoteAgentListRequest) => invoke<RemoteAgentPageResponse>('list_remote_agents', { request }),
+    listSessions: (request: RemoteAgentSessionListRequest) =>
+      invoke<RemoteSessionPageResponse>('list_remote_agent_sessions', { request }),
+    openSession: (request: RemoteAgentSessionOpenRequest) =>
+      invoke<RemoteSessionOpenResponse>('open_remote_agent_session', { request }),
+    getSession: (request: RemoteAgentSessionReadRequest) =>
+      invoke<RemoteSessionInfoResponse | null>('get_remote_agent_session', { request }),
+    fetchHistory: (request: RemoteAgentHistoryFetchRequest) =>
+      invoke<RemoteReconcileReportResponse>('fetch_remote_agent_history', { request }),
+    sendPrompt: (request: RemoteAgentPromptSendRequest) => invoke<void>('send_remote_agent_prompt', { request }),
+    stopTurn: (request: RemoteAgentTurnStopRequest) => invoke<void>('stop_remote_agent_turn', { request }),
+    closeSession: (request: RemoteAgentSessionCloseRequest) => invoke<void>('close_remote_agent_session', { request }),
+    listLiveSessions: () => invoke<RemoteLiveConversationIdsResponse>('list_live_remote_agent_sessions'),
   },
 
   queue: {

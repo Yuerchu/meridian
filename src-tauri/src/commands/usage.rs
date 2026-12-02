@@ -48,6 +48,7 @@ pub enum TurnOrigin {
     PlanReview,
     ImplReview,
     ClaudeCode,
+    RemoteAgent,
     UserShell,
     Dream,
 }
@@ -61,6 +62,7 @@ impl From<TurnOrigin> for CoreTurnOrigin {
             TurnOrigin::PlanReview => Self::PlanReview,
             TurnOrigin::ImplReview => Self::ImplReview,
             TurnOrigin::ClaudeCode => Self::ClaudeCode,
+            TurnOrigin::RemoteAgent => Self::RemoteAgent,
             TurnOrigin::UserShell => Self::UserShell,
             TurnOrigin::Dream => Self::Dream,
         }

@@ -1,4 +1,4 @@
-import { Message } from '@keyline-icons/react/two-tone'
+import { Cloud, Message } from '@keyline-icons/react/two-tone'
 // The leaves, not the icon. `es/ClaudeCode` is a compound that imports all five
 // of its variants eagerly, and two of them — `Avatar` and `Combine` — reach
 // `../../features/`, which imports `@lobehub/ui`, which is most of the megabyte
@@ -22,6 +22,7 @@ export function ConversationIcon({ agentKind }: { agentKind?: string | null }) {
   // row's state — muted, hovered, current — and a hardcoded brand hex would
   // ignore all three and read as a selection that had not applied.
   if (agentKind === 'claude_code') return <ClaudeCodeMono aria-hidden />
+  if (agentKind === 'remote_agent') return <Cloud className="m-agent-icon" aria-hidden />
   // Everything else, including the hook gates' review transcripts and a
   // delegated run: those appear where what they are is already said, so a
   // second mark would be decoration.

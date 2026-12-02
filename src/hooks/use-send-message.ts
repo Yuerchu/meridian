@@ -123,13 +123,15 @@ export function useSendMessage(conversationId: string, opts: SendOptions): SendM
   const storeSetError = useConversationStore((s) => s.setError)
   const submittingRef = useRef(false)
   const probeReference = useReferenceProbe(conversationId)
-  // A hosted session's turn runs in another process, so it goes to another
-  // command. Everything either side of that — the optimistic bubble, the turn
-  // id, the abort path — is the same, which is why this is one branch rather
-  // than a second hook.
-  const isHosted = useConversationStore(
-    (s) => s.conversations.find((c) => c.id === conversationId)?.agent_kind === 'claude_code',
+  // A hosted session's turn runs in another process or remote platform, so it
+  // goes to another command. Everything either side of that — the optimistic
+  // bubble, the turn id, the abort path — is the same.
+  const conversationAgentKind = useConversationStore(
+    (s) => s.conversations.find((c) => c.id === conversationId)?.agent_kind ?? null,
   )
+  const isAcpHosted = conversationAgentKind === 'claude_code'
+  const isRemoteAgent = conversationAgentKind === 'remote_agent'
+  const isHosted = isAcpHosted || isRemoteAgent
 
   const { streaming, selectedAssistantId, selectedModelId, selectedProviderId, thinkingLevel, fastMode, mode } = opts
 
@@ -221,32 +223,38 @@ export function useSendMessage(conversationId: string, opts: SendOptions): SendM
       // The toolbar's model, thinking tier and mode are all this app's own
       // settings and mean nothing to an adapter that picks its own; sending
       // them would suggest they had an effect.
-      const dispatched = isHosted
-        ? api.acp.sendPrompt({
+      const dispatched = isRemoteAgent
+        ? api.remoteAgents.sendPrompt({
             conversation_id: conversationId,
             message: messageContent ?? '',
             turn_id: turnId,
-            context_refs: contextRefs ?? null,
-            conversation_refs: conversationRefs,
           })
-        : api.chat.start({
-            conversation_id: conversationId,
-            message: messageContent,
-            turn_id: turnId,
-            replaces: replaces ?? null,
-            model_override: selectedModelId,
-            provider_override: selectedProviderId,
-            thinking_level: thinkingLevel !== 'default' ? thinkingLevel : null,
-            assistant_id: selectedAssistantId,
-            fast: fastMode ? true : null,
-            mode,
-            voice: voice ? true : null,
-            context_refs: contextRefs,
-            // An edit deliberately sends none: the backend copies the frozen
-            // conversation items off the message being replaced instead, so
-            // the replayed question keeps exactly what it was asked about.
-            conversation_refs: conversationRefs,
-          })
+        : isAcpHosted
+          ? api.acp.sendPrompt({
+              conversation_id: conversationId,
+              message: messageContent ?? '',
+              turn_id: turnId,
+              context_refs: contextRefs ?? null,
+              conversation_refs: conversationRefs,
+            })
+          : api.chat.start({
+              conversation_id: conversationId,
+              message: messageContent,
+              turn_id: turnId,
+              replaces: replaces ?? null,
+              model_override: selectedModelId,
+              provider_override: selectedProviderId,
+              thinking_level: thinkingLevel !== 'default' ? thinkingLevel : null,
+              assistant_id: selectedAssistantId,
+              fast: fastMode ? true : null,
+              mode,
+              voice: voice ? true : null,
+              context_refs: contextRefs,
+              // An edit deliberately sends none: the backend copies the frozen
+              // conversation items off the message being replaced instead, so
+              // the replayed question keeps exactly what it was asked about.
+              conversation_refs: conversationRefs,
+            })
 
       dispatched.catch((err) => {
         // Message and all, by id: a rejection can land after the user has given
@@ -261,6 +269,8 @@ export function useSendMessage(conversationId: string, opts: SendOptions): SendM
       conversationId,
       streaming,
       isHosted,
+      isAcpHosted,
+      isRemoteAgent,
       selectedModelId,
       selectedProviderId,
       thinkingLevel,

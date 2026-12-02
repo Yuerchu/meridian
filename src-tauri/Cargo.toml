@@ -8,6 +8,7 @@
 # by their own cargo invocations and only their artifacts are shipped.
 members = [
     ".",
+    "foxline",
     "ime/dict",
     "ime/engine",
     "ime/proto",
@@ -56,6 +57,7 @@ sherpa-onnx-sys = { version = "1.13.8", default-features = false, features = ["s
 
 [dependencies]
 meridian-core = { path = "crates/core" }
+meridian-foxline = { path = "foxline" }
 tauri = { version = "~2.12", features = ["tray-icon", "image-png", "protocol-asset"] }
 tauri-plugin-shell = "~2.5"
 tauri-plugin-dialog = "~2.8"

@@ -42,6 +42,7 @@ export type SettingsTab =
   | 'voice'
   | 'hooks'
   | 'acp'
+  | 'remote_agents'
   | 'remote'
   | 'ime'
   | 'general'
@@ -68,6 +69,7 @@ const TAB_DEFS: Record<SettingsTab, Omit<SettingsTabDef, 'id'>> = {
   voice: { labelKey: 'settings.voice', icon: Mic },
   hooks: { labelKey: 'settings.hooks', icon: Link },
   acp: { labelKey: 'settings.acp', icon: Terminal },
+  remote_agents: { labelKey: 'settings.remoteAgentsTab', icon: Cloud },
   remote: { labelKey: 'settings.remote', icon: Smartphone },
   ime: { labelKey: 'settings.ime', icon: Keyboard },
   general: { labelKey: 'settings.general', icon: SlidersHorizontal },
@@ -125,7 +127,7 @@ export const settingsTabGroups: readonly SettingsTabGroupDef[] = [
     labelKey: 'settings.group.integrations',
     // Hook endpoint and remote access are local listening servers; `acp` runs a
     // local coding-agent child process; `ime` sits by voice as an input surface.
-    tabs: ['voice', 'ime', 'hooks', 'acp', 'remote'],
+    tabs: ['voice', 'ime', 'hooks', 'acp', 'remote_agents', 'remote'],
   },
   { id: 'app', labelKey: 'settings.group.app', tabs: ['general', 'developer', 'about'] },
 ]
