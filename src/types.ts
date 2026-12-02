@@ -1455,7 +1455,7 @@ export interface MessageDeleteRequest {
 export type ChatMode = 'work' | 'plan'
 
 /** Persisted and wire-visible kinds for a conversation snapshot. */
-export type ConversationAgentKind = 'explore' | 'agent' | 'claude_code' | 'plan_review' | 'impl_review'
+export type ConversationAgentKind = 'explore' | 'agent' | 'claude_code' | 'remote_agent' | 'plan_review' | 'impl_review'
 
 /** The only two kinds a `run_agent` delegated run can create. */
 export type SubAgentKind = 'explore' | 'agent'
@@ -3133,7 +3133,15 @@ export interface UsageCacheMissInfoResponse {
 }
 
 export type TurnOrigin =
-  'desktop' | 'channel' | 'sub_agent' | 'plan_review' | 'impl_review' | 'claude_code' | 'user_shell' | 'dream'
+  | 'desktop'
+  | 'channel'
+  | 'sub_agent'
+  | 'plan_review'
+  | 'impl_review'
+  | 'claude_code'
+  | 'remote_agent'
+  | 'user_shell'
+  | 'dream'
 
 export type ServiceKey = 'tavily' | 'zhipu_search' | 'fish_audio'
 
@@ -3786,3 +3794,150 @@ export interface MediaGenerationExportResponse {
   written_path: string | null
   base64_data: string | null
 }
+
+// ---------------------------------------------------------------------------
+// Pluggable remote hosted agent adapters
+// ---------------------------------------------------------------------------
+
+export type RemoteAuthKind = 'device_code'
+
+export type RemoteAuthState = 'signed_out' | 'pending' | 'signed_in' | 'denied' | 'expired'
+
+export interface RemoteAgentAdapterRequest {
+  adapter_kind: string
+}
+
+export interface RemoteAgentListRequest {
+  adapter_kind: string
+  search: string | null
+  offset: number
+  limit: number
+}
+
+export interface RemoteAgentSessionListRequest {
+  adapter_kind: string
+  offset: number
+  limit: number
+}
+
+export interface RemoteAgentSessionOpenRequest {
+  adapter_kind: string
+  cwd: string
+  remote_session_id: string | null
+  remote_agent_id: string | null
+  title: string | null
+}
+
+export interface RemoteAgentSessionReadRequest {
+  conversation_id: string
+}
+
+export interface RemoteAgentHistoryFetchRequest {
+  conversation_id: string
+}
+
+export interface RemoteAgentPromptSendRequest {
+  conversation_id: string
+  message: string
+  turn_id: string | null
+}
+
+export interface RemoteAgentTurnStopRequest {
+  conversation_id: string
+}
+
+export interface RemoteAgentSessionCloseRequest {
+  conversation_id: string
+}
+
+export interface RemoteAgentDescriptorInfoResponse {
+  id: string
+  display_name: string
+  auth_kind: RemoteAuthKind
+  base_url: string | null
+}
+
+export type RemoteAgentDescriptorListResponse = RemoteAgentDescriptorInfoResponse[]
+
+export interface RemoteAccountInfoResponse {
+  account_id: string
+  display_name: string
+  avatar_url: string | null
+}
+
+export interface RemoteAuthChallengeResponse {
+  user_code: string
+  verification_uri: string
+  verification_uri_complete: string
+  expires_in: number
+  interval: number
+}
+
+export interface RemoteAuthStatusResponse {
+  adapter_kind: string
+  state: RemoteAuthState
+  account: RemoteAccountInfoResponse | null
+  active_challenge: RemoteAuthChallengeResponse | null
+  detail: string | null
+}
+
+export interface RemoteAgentSummaryResponse {
+  id: string
+  name: string
+  description: string | null
+  avatar_url: string | null
+  model_name: string | null
+}
+
+export interface RemoteAgentPageResponse {
+  items: RemoteAgentSummaryResponse[]
+  total: number
+}
+
+export interface RemoteSessionSummaryResponse {
+  remote_session_id: string
+  title: string
+  remote_agent_id: string
+  remote_agent_name: string
+  message_count: number
+  updated_at_ms: number
+}
+
+export interface RemoteSessionPageResponse {
+  items: RemoteSessionSummaryResponse[]
+  total: number
+}
+
+export interface RemoteReconcileReportResponse {
+  conversation_id: string
+  added_messages: number
+  updated_messages: number
+  total_remote_messages: number
+  pending_client_tool_calls: number
+  pending_server_confirmations: number
+  pending_user_inputs: number
+}
+
+export interface RemoteSessionOpenResponse {
+  conversation_id: string
+  adapter_kind: string
+  remote_session_id: string
+  remote_agent_id: string
+  remote_agent_name: string
+  cwd: string
+  reconcile: RemoteReconcileReportResponse
+}
+
+export interface RemoteSessionInfoResponse {
+  conversation_id: string
+  adapter_kind: string
+  remote_session_id: string
+  remote_agent_id: string
+  remote_agent_name: string
+  cwd: string
+  last_synced_seq: number | null
+  last_synced_message_count: number
+  is_live: boolean
+}
+
+export type RemoteLiveConversationIdsResponse = string[]

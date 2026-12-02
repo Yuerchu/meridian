@@ -1,0 +1,61 @@
+@layer components {
+  .m-remote-agent__header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .m-remote-agent__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .m-remote-agent__challenge {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-item);
+    background: var(--surface-subtle, var(--surface));
+  }
+
+  .m-remote-agent__code-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .m-remote-agent__user-code {
+    margin: 0;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--text);
+    font: var(--text-title);
+    font-family: var(--font-mono);
+    letter-spacing: 0.12em;
+    user-select: all;
+  }
+
+  .m-remote-agent__status-line {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-remote-agent__note {
+    margin: 0;
+    color: var(--text-secondary);
+    font: var(--text-caption);
+    overflow-wrap: anywhere;
+  }
+}

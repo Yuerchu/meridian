@@ -7,6 +7,7 @@ import { GeneralSettings } from './general-settings'
 import { McpSettings } from './mcp-settings'
 import { HooksSettings } from './hooks-settings'
 import { AcpSettings } from './acp-settings'
+import { RemoteAgentSettings } from './remote-agent-settings'
 import { RemoteAccessSettings } from './remote-access-settings'
 import { ImeSettings } from './ime-settings'
 import { ToolMarketplace } from './tool-marketplace'
@@ -66,6 +67,9 @@ export default function SettingsPage({
       break
     case 'acp':
       panel = <AcpSettings />
+      break
+    case 'remote_agents':
+      panel = <RemoteAgentSettings />
       break
     case 'remote':
       panel = <RemoteAccessSettings />

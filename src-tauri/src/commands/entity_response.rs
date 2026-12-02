@@ -26,6 +26,7 @@ pub enum ConversationAgentKind {
     Explore,
     Agent,
     ClaudeCode,
+    RemoteAgent,
     PlanReview,
     ImplReview,
 }
@@ -36,6 +37,7 @@ impl ConversationAgentKind {
             "explore" => Ok(Self::Explore),
             "agent" => Ok(Self::Agent),
             "claude_code" => Ok(Self::ClaudeCode),
+            "remote_agent" => Ok(Self::RemoteAgent),
             "plan_review" => Ok(Self::PlanReview),
             "impl_review" => Ok(Self::ImplReview),
             _ => Err(format!("unknown conversation agent kind `{value}`")),

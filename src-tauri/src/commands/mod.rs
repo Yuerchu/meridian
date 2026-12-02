@@ -38,6 +38,8 @@ pub mod provider;
 pub mod queue;
 #[cfg(not(target_os = "android"))]
 pub mod remote;
+/// Pluggable remote hosted agent adapters (platform-neutral IPC surface).
+pub mod remote_agent;
 pub mod secret;
 pub mod skill;
 pub mod sub_agent;

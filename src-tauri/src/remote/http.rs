@@ -44,13 +44,15 @@ use super::SharedState;
 /// and per-assistant cache expiry lifecycle policies.
 /// Revision 6 retires `tool_presets` / `tool_categories` commands and the
 /// `assistants.tool_preset_id` and `custom_tools.category_id` fields.
-pub(crate) const API_REV: u32 = 6;
+/// Revision 7 adds pluggable remote hosted agent commands and the
+/// `remote_agent` conversation kind / turn origin.
+pub(crate) const API_REV: u32 = 7;
 
 /// The oldest client this server will talk to.
 ///
-/// Revision 6 removes retired tool preset/category commands and fields from
-/// closed assistant and custom-tool wire contracts.
-pub(crate) const MIN_CLIENT_REV: u32 = 6;
+/// Revision 7 adds `remote_agent` to closed conversation kind and turn origin
+/// enums and introduces the remote agent IPC command family.
+pub(crate) const MIN_CLIENT_REV: u32 = 7;
 
 pub(crate) fn router(state: Arc<SharedState>) -> Router {
     Router::new()

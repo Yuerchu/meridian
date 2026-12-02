@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：249
+- 事务根（非测试）：259
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -15,7 +15,7 @@
 
 ## ops 模块的事务连通分量
 
-- 29 个：acp_context_delivery acp_session acp_session_notice assistant audit background_task board_task cached_model composer_draft conversation dream mcp_server memory message message_context_item model_config model_price model_profile plan plan_review preference project provider queue queued_prompt_context_item skill_binding todo turn usage
+- 30 个：acp_context_delivery acp_session acp_session_notice assistant audit background_task board_task cached_model composer_draft conversation dream mcp_server memory message message_context_item model_config model_price model_profile plan plan_review preference project provider queue queued_prompt_context_item remote_agent_session skill_binding todo turn usage
 - 1 个：custom_tool
 - 1 个：journal
 - 1 个：media_generation
@@ -144,6 +144,16 @@
 | `src-tauri/crates/core/src/provider/models_dev.rs` › `apply` | sea-write | model_price, model_profile |
 | `src-tauri/crates/core/src/provider/models_dev.rs` › `fill_one` | sea-write | model_price, model_profile |
 | `src-tauri/crates/core/src/provider/models_dev.rs` › `sync_once` | sea-write | preference |
+| `src-tauri/crates/core/src/remote_agent/reconcile.rs` › `reconcile_conversation` | sea-write | audit, conversation, memory, message, model_config, model_profile, provider, remote_agent_session |
+| `src-tauri/crates/core/src/remote_agent/registry.rs` › `open_session` | sea-write | conversation, remote_agent_session |
+| `src-tauri/crates/core/src/remote_agent/registry.rs` › `open_session` | sea-write | remote_agent_session |
+| `src-tauri/crates/core/src/remote_agent/session.rs` › `finish_turn` | sea-write | turn |
+| `src-tauri/crates/core/src/remote_agent/session.rs` › `handle_event` | sea-write | conversation |
+| `src-tauri/crates/core/src/remote_agent/session.rs` › `on_assistant_round_complete` | sea-write | remote_agent_session |
+| `src-tauri/crates/core/src/remote_agent/session.rs` › `on_message_appended` | sea-write | remote_agent_session |
+| `src-tauri/crates/core/src/remote_agent/session.rs` › `on_server_tool_result` | sea-write | remote_agent_session |
+| `src-tauri/crates/core/src/remote_agent/session.rs` › `on_turn_paused` | sea-write | turn |
+| `src-tauri/crates/core/src/remote_agent/session.rs` › `send_prompt` | sea-write | audit, conversation, memory, message, model_config, model_profile, provider, turn |
 | `src-tauri/crates/core/src/sandbox.rs` › `load` | sea-read | — |
 | `src-tauri/crates/core/src/tools/memory.rs` › `execute` | sea-write | memory |
 | `src-tauri/crates/core/src/tools/memory.rs` › `execute` | sea-write | memory |
@@ -153,7 +163,7 @@
 | `src-tauri/crates/core/src/tools/skill.rs` › `execute` | sea-read | skill_binding |
 | `src-tauri/crates/core/src/tools/todo.rs` › `execute` | sea-write | plan, todo |
 | `src-tauri/crates/core/src/tools/usage.rs` › `execute` | sea-read | model_config, usage |
-| `src-tauri/crates/core/src/workspace/mod.rs` › `configured_dir` | sea-read | acp_session, board_task, conversation, project |
+| `src-tauri/crates/core/src/workspace/mod.rs` › `configured_dir` | sea-read | acp_session, board_task, conversation, project, remote_agent_session |
 | `src-tauri/crates/meridiand/src/apply.rs` › `apply` | sea-write | notification |
 | `src-tauri/crates/meridiand/src/apply.rs` › `apply` | sea-write | notification |
 | `src-tauri/crates/meridiand/src/apply.rs` › `apply` | sea-write | provider |
@@ -170,7 +180,7 @@
 | `src-tauri/src/commands/board.rs` › `start` | sea-write | conversation |
 | `src-tauri/src/commands/board.rs` › `update_board_task` | sea-write | board_task |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-nested | audit, memory, model_config, model_profile, provider |
-| `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-read | acp_session, assistant, board_task, conversation, message, project |
+| `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-read | acp_session, assistant, board_task, conversation, message, project, remote_agent_session |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-read | cached_model, mcp_server, model_config, plan, plan_review, preference, provider, skill_binding |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-read | conversation, message |
 | `src-tauri/src/commands/chat.rs` › `chat_inner` | sea-write | audit, conversation, memory, model_config, model_profile, provider |

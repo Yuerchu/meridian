@@ -559,6 +559,48 @@ macro_rules! with_all_commands {
             #[cfg(not(target_os = "android"))]
             local commands::acp => test_acp_adapter(),
 
+            // Pluggable remote hosted agent adapters. Auth mutations are `local`
+            // because they write/clear credentials in this machine's secret store
+            // and open a browser verification flow for this user.
+            sync commands::remote_agent => list_remote_agent_adapters(),
+            local commands::remote_agent => start_remote_agent_auth(
+                request: $crate::commands::remote_agent::RemoteAgentAdapterRequest,
+            ),
+            local commands::remote_agent => cancel_remote_agent_auth(
+                request: $crate::commands::remote_agent::RemoteAgentAdapterRequest,
+            ),
+            async commands::remote_agent => get_remote_agent_auth_status(
+                request: $crate::commands::remote_agent::RemoteAgentAdapterRequest,
+            ),
+            local commands::remote_agent => disconnect_remote_agent_auth(
+                request: $crate::commands::remote_agent::RemoteAgentAdapterRequest,
+            ),
+            async commands::remote_agent => list_remote_agents(
+                request: $crate::commands::remote_agent::RemoteAgentListRequest,
+            ),
+            async commands::remote_agent => list_remote_agent_sessions(
+                request: $crate::commands::remote_agent::RemoteAgentSessionListRequest,
+            ),
+            async commands::remote_agent => open_remote_agent_session(
+                request: $crate::commands::remote_agent::RemoteAgentSessionOpenRequest,
+            ),
+            async commands::remote_agent => get_remote_agent_session(
+                request: $crate::commands::remote_agent::RemoteAgentSessionReadRequest,
+            ),
+            async commands::remote_agent => fetch_remote_agent_history(
+                request: $crate::commands::remote_agent::RemoteAgentHistoryFetchRequest,
+            ),
+            async commands::remote_agent => send_remote_agent_prompt(
+                request: $crate::commands::remote_agent::RemoteAgentPromptSendRequest,
+            ),
+            async commands::remote_agent => stop_remote_agent_turn(
+                request: $crate::commands::remote_agent::RemoteAgentTurnStopRequest,
+            ),
+            async commands::remote_agent => close_remote_agent_session(
+                request: $crate::commands::remote_agent::RemoteAgentSessionCloseRequest,
+            ),
+            sync commands::remote_agent => list_live_remote_agent_sessions(),
+
             // Not `local`. The queue is a list of messages for a conversation
             // the caller can already read and write; the phone stacking work up
             // for the desktop to get through is the case this was built for.
