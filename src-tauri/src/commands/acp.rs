@@ -795,7 +795,7 @@ pub async fn update_acp_agent(
 pub async fn delete_acp_agent(app: tauri::AppHandle, request: AcpAgentDeleteRequest) -> Result<(), String> {
     let services = app.services();
     Box::pin(async move {
-        let outcome = services
+        services
             .db
             .write(async |tx| {
                 let Some(existing) = acp_agent_ops::get(tx, &request.id).await? else {
@@ -821,8 +821,7 @@ pub async fn delete_acp_agent(app: tauri::AppHandle, request: AcpAgentDeleteRequ
                 Ok(Ok(()))
             })
             .await
-            .map_err(|e| format!("failed to delete ACP agent: {e}"))?;
-        outcome
+            .map_err(|e| format!("failed to delete ACP agent: {e}"))?
     })
     .await
 }
