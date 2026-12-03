@@ -1,34 +1,32 @@
 import './acp-settings.css'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
-import { TextArea } from '@/components/yuerchu-ui/components/text-area/text-area'
+import { Plus } from '@keyline-icons/react/two-tone'
+import { Button as RacButton } from 'react-aria-components'
 import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
+import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/settings-list/settings-list'
+import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
+import { TextArea } from '@/components/yuerchu-ui/components/text-area/text-area'
+import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
 import { api } from '@/api'
-import type { AcpCheckResponse, AcpConfigInfoResponse } from '@/types'
+import { AcpAuthDialog } from '@/components/acp/acp-auth-dialog'
+import { HostedAgentGlyph } from '@/components/ui/agent-icon'
+import type { AcpAgentInfoResponse, AcpCheckResponse } from '@/types'
 import { SavedHint, SettingsHeader, SettingsPane, SettingsSkeleton } from './primitives'
 import { useSettingsDirtyRegistration } from './dirty-guard'
 
-/**
- * Mirrors `AcpConfig::default()`. A placeholder only: the form is drawn from
- * what the backend answers, never from this — a failed read drawn as the
- * default command is one Save away from replacing the one the user configured.
- */
-const DEFAULTS: AcpConfigInfoResponse = {
-  command: 'npx',
-  args: ['-y', '@agentclientprotocol/claude-agent-acp@0.84.0'],
+interface AgentDraft {
+  id: string | null
+  name: string
+  command: string
+  argsText: string
+  envText: string
+  enabled: boolean
+  isDefault: boolean
 }
 
-/**
- * Arguments, one per line.
- *
- * Not a space-separated field: an argument containing a space is ordinary on
- * Windows — a path under `Program Files` — and splitting one back apart is how
- * that breaks. Blank lines are dropped rather than sent as empty arguments,
- * which some commands treat as a positional.
- */
 function parseArgs(text: string): string[] {
   return text
     .split('\n')
@@ -36,41 +34,110 @@ function parseArgs(text: string): string[] {
     .filter(Boolean)
 }
 
+function formatEnv(env: Record<string, string>): string {
+  return Object.entries(env)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n')
+}
+
+function parseEnv(text: string): { ok: true; value: Record<string, string> } | { ok: false; error: string } {
+  const out: Record<string, string> = {}
+  const lines = text.split('\n')
+  for (const raw of lines) {
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    const eq = trimmed.indexOf('=')
+    if (eq <= 0) {
+      return { ok: false, error: `Invalid environment entry "${trimmed}" (expected KEY=VALUE)` }
+    }
+    const key = trimmed.slice(0, eq).trim()
+    const value = trimmed.slice(eq + 1)
+    if (key.toUpperCase().startsWith('MERIDIAN_')) {
+      return { ok: false, error: `Environment variable "${key}" is reserved by Meridian` }
+    }
+    out[key] = value
+  }
+  return { ok: true, value: out }
+}
+
+function draftFromAgent(agent: AcpAgentInfoResponse): AgentDraft {
+  return {
+    id: agent.id,
+    name: agent.name,
+    command: agent.command,
+    argsText: agent.args.join('\n'),
+    envText: formatEnv(agent.env),
+    enabled: agent.enabled,
+    isDefault: agent.is_default,
+  }
+}
+
+function emptyDraft(): AgentDraft {
+  return {
+    id: null,
+    name: '',
+    command: '',
+    argsText: '',
+    envText: '',
+    enabled: true,
+    isDefault: false,
+  }
+}
+
 export function AcpSettings() {
   const { t } = useTranslation()
-  const [config, setConfig] = useState<AcpConfigInfoResponse | null>(null)
-  const [argsText, setArgsText] = useState('')
+  const [agents, setAgents] = useState<AcpAgentInfoResponse[] | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [draft, setDraft] = useState<AgentDraft | null>(null)
   const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [checking, setChecking] = useState(false)
   const [check, setCheck] = useState<AcpCheckResponse | null>(null)
+  const [authDialogOpen, setAuthDialogOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  /**
-   * What is on disk, as opposed to what is in the fields.
-   *
-   * The check runs the *saved* command — `acp_check_adapter` reads the
-   * preferences, not the form — so a verdict about an edited-but-unsaved field
-   * is a verdict about something else entirely, delivered by the one control on
-   * this page that looks authoritative. `save` already clears a stale verdict
-   * for the same reason; this is the other direction.
-   */
-  const [onDisk, setOnDisk] = useState<AcpConfigInfoResponse | null>(null)
-  /** Which check is the current one. See the picker's `generation`: the button
-   *  is pressable again while a 120-second timeout is still outstanding, and
-   *  the slow answer must not land on top of the fast one. */
-  const attempt = useRef(0)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const attempt = useRef(0)
+
+  const loadAgents = useCallback(async (preferId?: string | null) => {
+    setLoadError(null)
+    try {
+      const listed = await api.acp.listAgents()
+      setAgents(listed)
+      const target =
+        (preferId ? listed.find((a) => a.id === preferId) : undefined) ??
+        listed.find((a) => a.is_default) ??
+        listed[0] ??
+        null
+      if (target) {
+        setSelectedId(target.id)
+        setDraft(draftFromAgent(target))
+      } else {
+        setSelectedId(null)
+        setDraft(emptyDraft())
+      }
+    } catch (reason) {
+      setLoadError(String(reason))
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
-    setLoadError(null)
     api.acp
-      .getConfig()
-      .then((loaded) => {
+      .listAgents()
+      .then((listed) => {
         if (cancelled) return
-        setConfig(loaded)
-        setOnDisk(loaded)
-        setArgsText(loaded.args.join('\n'))
+        setAgents(listed)
+        const target = listed.find((a) => a.is_default) ?? listed[0] ?? null
+        if (target) {
+          setSelectedId(target.id)
+          setDraft(draftFromAgent(target))
+        } else {
+          setSelectedId(null)
+          setDraft(emptyDraft())
+        }
       })
       .catch((reason: unknown) => {
         if (!cancelled) setLoadError(String(reason))
@@ -80,62 +147,150 @@ export function AcpSettings() {
     }
   }, [loadAttempt])
 
-  const save = useCallback(async () => {
-    if (!config) return
-    setSaveError(null)
-    let next: AcpConfigInfoResponse
-    try {
-      next = await api.acp.setConfig({ command: config.command.trim(), args: parseArgs(argsText) })
-      setConfig(next)
-      setOnDisk(next)
-      setArgsText(next.args.join('\n'))
-    } catch (reason) {
-      setSaveError(String(reason))
-      return
+  const selectedAgent = useMemo(
+    () => (agents && selectedId ? (agents.find((a) => a.id === selectedId) ?? null) : null),
+    [agents, selectedId],
+  )
+
+  const dirty = useMemo(() => {
+    if (!draft) return false
+    if (!selectedAgent) {
+      return Boolean(draft.name.trim() || draft.command.trim() || draft.argsText.trim() || draft.envText.trim())
     }
-    // A stale verdict is worse than none: it was about the command that was
-    // configured a moment ago, and it is the one thing on this page that looks
-    // authoritative.
-    //
-    // Clearing it is not enough on its own. `acp_check_adapter` runs the saved
-    // command with a 120-second budget, so a check started before this save is
-    // still outstanding — and it would land afterwards, under the new command,
-    // saying something true about the old one. Retiring its generation is what
-    // stops that; `checking` goes with it, because the answer that would have
-    // cleared the spinner is no longer allowed to touch anything.
+    return (
+      draft.name.trim() !== selectedAgent.name ||
+      draft.command.trim() !== selectedAgent.command ||
+      parseArgs(draft.argsText).join('\n') !== selectedAgent.args.join('\n') ||
+      draft.envText.trim() !== formatEnv(selectedAgent.env).trim() ||
+      draft.enabled !== selectedAgent.enabled ||
+      draft.isDefault !== selectedAgent.is_default
+    )
+  }, [draft, selectedAgent])
+
+  useSettingsDirtyRegistration('acp', 'acp-agents', dirty)
+
+  const selectAgent = useCallback((agent: AcpAgentInfoResponse) => {
     attempt.current += 1
     setChecking(false)
     setCheck(null)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
-  }, [config, argsText])
+    setSaveError(null)
+    setSelectedId(agent.id)
+    setDraft(draftFromAgent(agent))
+  }, [])
 
-  const runCheck = useCallback(async () => {
+  const startNewAgent = useCallback(() => {
+    attempt.current += 1
+    setChecking(false)
+    setCheck(null)
+    setSaveError(null)
+    setSelectedId(null)
+    setDraft(emptyDraft())
+  }, [])
+
+  const save = useCallback(async () => {
+    if (!draft) return
+    setSaveError(null)
+    const parsedEnv = parseEnv(draft.envText)
+    if (!parsedEnv.ok) {
+      setSaveError(parsedEnv.error)
+      return
+    }
+    setSaving(true)
+    try {
+      const savedAgent = draft.id
+        ? await api.acp.updateAgent({
+            id: draft.id,
+            name: draft.name.trim(),
+            command: draft.command.trim(),
+            args: parseArgs(draft.argsText),
+            env: parsedEnv.value,
+            enabled: draft.enabled,
+            is_default: draft.isDefault,
+          })
+        : await api.acp.createAgent({
+            name: draft.name.trim(),
+            command: draft.command.trim(),
+            args: parseArgs(draft.argsText),
+            env: parsedEnv.value,
+            registry_id: null,
+            enabled: draft.enabled,
+            is_default: draft.isDefault,
+          })
+      attempt.current += 1
+      setChecking(false)
+      setCheck(null)
+      await loadAgents(savedAgent.id)
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2000)
+    } catch (reason) {
+      setSaveError(String(reason))
+    } finally {
+      setSaving(false)
+    }
+  }, [draft, loadAgents])
+
+  const remove = useCallback(async () => {
+    if (!selectedAgent || selectedAgent.builtin_kind !== null) return
+    setSaveError(null)
+    setDeleting(true)
+    try {
+      await api.acp.deleteAgent({ id: selectedAgent.id })
+      attempt.current += 1
+      setChecking(false)
+      setCheck(null)
+      await loadAgents(null)
+    } catch (reason) {
+      setSaveError(String(reason))
+    } finally {
+      setDeleting(false)
+    }
+  }, [loadAgents, selectedAgent])
+
+  const runCheck = useCallback(async (): Promise<AcpCheckResponse | null> => {
+    if (!selectedAgent) return null
     const mine = ++attempt.current
     setChecking(true)
     setCheck(null)
     try {
-      const verdict = await api.acp.testAdapter()
-      if (attempt.current === mine) setCheck(verdict)
-    } catch (err) {
+      const verdict = await api.acp.testAgent({ id: selectedAgent.id })
       if (attempt.current === mine) {
-        setCheck({ ok: false, agent: null, protocol_version: null, load_session: false, error: String(err) })
+        setCheck(verdict)
+        return verdict
       }
+      return null
+    } catch (err) {
+      const failed: AcpCheckResponse = {
+        ok: false,
+        agent: null,
+        protocol_version: null,
+        load_session: false,
+        resume_session: false,
+        list_sessions: false,
+        close_session: false,
+        http_mcp: false,
+        supports_logout: false,
+        supports_terminal_auth: false,
+        auth_methods: [],
+        error: String(err),
+      }
+      if (attempt.current === mine) {
+        setCheck(failed)
+      }
+      return null
     } finally {
       if (attempt.current === mine) setChecking(false)
     }
-  }, [])
+  }, [selectedAgent])
 
-  /** The fields say something the saved configuration does not. */
-  const dirty =
-    config !== null &&
-    onDisk !== null &&
-    (config.command.trim() !== onDisk.command || parseArgs(argsText).join('\n') !== onDisk.args.join('\n'))
-  useSettingsDirtyRegistration('acp', 'acp-config', dirty)
+  const openAuth = useCallback(async () => {
+    if (!selectedAgent) return
+    const result = check?.ok ? check : await runCheck()
+    if (result?.ok) {
+      setAuthDialogOpen(true)
+    }
+  }, [check, runCheck, selectedAgent])
 
-  // No form without the stored configuration: `acp.command` is a binary this
-  // app executes, and a Save over a form it could not read would replace it.
-  if (!config && loadError !== null) {
+  if (!agents && loadError !== null) {
     return (
       <SettingsPane>
         <SettingsHeader title={t('settings.acp.title')} subtitle={t('settings.acp.subtitle')} />
@@ -156,11 +311,10 @@ export function AcpSettings() {
     )
   }
 
-  // First load only. A refresh gets the spinner on the button that asked for it.
-  if (!config) {
+  if (!agents || !draft) {
     return (
       <SettingsPane>
-        <SettingsSkeleton rows={3} />
+        <SettingsSkeleton rows={4} />
       </SettingsPane>
     )
   }
@@ -170,16 +324,70 @@ export function AcpSettings() {
       <SettingsHeader
         title={t('settings.acp.title')}
         subtitle={t('settings.acp.subtitle')}
-        actions={saved ? <SavedHint /> : null}
+        actions={
+          <div className="m-acp__actions">
+            {saved ? <SavedHint /> : null}
+            <Button size="sm" variant="secondary" icon={<Plus />} onPress={startNewAgent}>
+              {t('settings.acp.addAgent')}
+            </Button>
+          </div>
+        }
       />
 
+      <div data-slot="acp-agent-list" className="m-acp__list">
+        {agents.map((agent) => (
+          <RacButton
+            key={agent.id}
+            data-slot="acp-agent-card"
+            data-agent-id={agent.id}
+            data-selected={selectedId === agent.id}
+            className="m-acp__agent-card"
+            onPress={() => selectAgent(agent)}
+          >
+            <div className="m-acp__agent-main">
+              <HostedAgentGlyph size={20} builtinKind={agent.builtin_kind} />
+              <div className="m-acp__agent-meta">
+                <span className="m-acp__agent-name">
+                  {agent.name}
+                  {agent.is_default && (
+                    <Badge size="sm" tone="accent">
+                      {t('settings.acp.defaultBadge')}
+                    </Badge>
+                  )}
+                  {agent.builtin_kind && (
+                    <Badge size="sm" tone="neutral">
+                      {t('settings.acp.builtinBadge')}
+                    </Badge>
+                  )}
+                  {!agent.enabled && (
+                    <Badge size="sm" tone="warning">
+                      {t('settings.acp.disabledBadge')}
+                    </Badge>
+                  )}
+                </span>
+                <span className="m-acp__agent-cmd">{[agent.command, ...agent.args].join(' ')}</span>
+              </div>
+            </div>
+          </RacButton>
+        ))}
+      </div>
+
       <SettingsGroup>
+        <SettingsRow layout="stacked" label={t('settings.acp.name')}>
+          <TextField
+            name="acpAgentName"
+            value={draft.name}
+            onChange={(value) => setDraft({ ...draft, name: value })}
+            placeholder={t('settings.acp.namePlaceholder')}
+          />
+        </SettingsRow>
+
         <SettingsRow layout="stacked" label={t('settings.acp.command')} description={t('settings.acp.commandHint')}>
           <TextField
             name="acpCommand"
-            value={config.command}
-            onChange={(e) => setConfig({ ...config, command: e })}
-            placeholder={DEFAULTS.command}
+            value={draft.command}
+            onChange={(value) => setDraft({ ...draft, command: value })}
+            placeholder="agy"
           />
         </SettingsRow>
 
@@ -188,12 +396,39 @@ export function AcpSettings() {
             name="acpArgs"
             rows={3}
             spellCheck="false"
-            value={argsText}
-            onChange={setArgsText}
+            value={draft.argsText}
+            onChange={(value) => setDraft({ ...draft, argsText: value })}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void save()
             }}
+          />
+        </SettingsRow>
+
+        <SettingsRow layout="stacked" label={t('settings.acp.env')} description={t('settings.acp.envHint')}>
+          <TextArea
+            name="acpEnv"
+            rows={2}
+            spellCheck="false"
+            value={draft.envText}
+            onChange={(value) => setDraft({ ...draft, envText: value })}
+            placeholder="KEY=VALUE"
+          />
+        </SettingsRow>
+
+        <SettingsRow label={t('settings.acp.enabled')}>
+          <Switch
+            aria-label={t('settings.acp.enabled')}
+            isSelected={draft.enabled}
+            onChange={(enabled) => setDraft({ ...draft, enabled })}
+          />
+        </SettingsRow>
+
+        <SettingsRow label={t('settings.acp.isDefault')}>
+          <Switch
+            aria-label={t('settings.acp.isDefault')}
+            isSelected={draft.isDefault}
+            onChange={(isDefault) => setDraft({ ...draft, isDefault })}
           />
         </SettingsRow>
       </SettingsGroup>
@@ -205,16 +440,32 @@ export function AcpSettings() {
       )}
 
       <div data-slot="acp-actions" className="m-acp__actions">
-        <Button variant="primary" onPress={() => void save()} isDisabled={!config.command.trim()}>
+        <Button
+          variant="primary"
+          onPress={() => void save()}
+          isDisabled={saving || !draft.name.trim() || !draft.command.trim()}
+        >
           {t('common.save')}
         </Button>
-        {/* Refused while the fields are ahead of the file: the check starts
-            the *saved* command, so a verdict now would be about the previous
-            one and would read as being about what is on screen. */}
-        <Button variant="secondary" onPress={() => void runCheck()} isDisabled={checking || dirty}>
-          {checking ? t('settings.acp.checking') : t('settings.acp.check')}
-        </Button>
-        {dirty && !checking && (
+
+        {selectedAgent && (
+          <>
+            <Button variant="secondary" onPress={() => void runCheck()} isDisabled={checking || dirty}>
+              {checking ? t('settings.acp.checking') : t('settings.acp.check')}
+            </Button>
+            <Button variant="secondary" onPress={() => void openAuth()} isDisabled={checking || dirty}>
+              {t('settings.acp.authAction')}
+            </Button>
+          </>
+        )}
+
+        {selectedAgent && selectedAgent.builtin_kind === null && (
+          <Button variant="secondary" onPress={() => void remove()} isDisabled={deleting}>
+            {t('common.delete')}
+          </Button>
+        )}
+
+        {dirty && !checking && selectedAgent && (
           <p data-slot="acp-save-before-check" className="m-acp__note">
             {t('settings.acp.saveBeforeCheck')}
           </p>
@@ -230,13 +481,46 @@ export function AcpSettings() {
               </p>
               <p data-slot="acp-check-protocol" className="m-acp__note">
                 {t('settings.acp.protocolVersion', { version: check.protocol_version ?? '?' })}
-                {check.load_session ? ` · ${t('settings.acp.supportsResume')}` : ''}
               </p>
+              <div className="m-acp__badges">
+                {check.resume_session && (
+                  <Badge size="sm" tone="neutral">
+                    session/resume
+                  </Badge>
+                )}
+                {check.load_session && (
+                  <Badge size="sm" tone="neutral">
+                    session/load
+                  </Badge>
+                )}
+                {check.list_sessions && (
+                  <Badge size="sm" tone="neutral">
+                    session/list
+                  </Badge>
+                )}
+                {check.close_session && (
+                  <Badge size="sm" tone="neutral">
+                    session/close
+                  </Badge>
+                )}
+                {check.http_mcp && (
+                  <Badge size="sm" tone="success">
+                    MCP HTTP
+                  </Badge>
+                )}
+                {check.supports_terminal_auth && (
+                  <Badge size="sm" tone="accent">
+                    Terminal Auth
+                  </Badge>
+                )}
+                {check.supports_logout && (
+                  <Badge size="sm" tone="neutral">
+                    Logout
+                  </Badge>
+                )}
+              </div>
             </>
           ) : (
-            // The adapter's own stderr, which is where "command not found" and a
-            // node stack trace both end up. Wrapped rather than truncated: the
-            // useful part is often at the end.
             <p data-slot="acp-check-error">{check.error}</p>
           )}
         </Alert>
@@ -245,6 +529,22 @@ export function AcpSettings() {
       <p data-slot="acp-auth-note" className="m-acp__note">
         {t('settings.acp.authNote')}
       </p>
+
+      {selectedAgent && check?.ok && (
+        <AcpAuthDialog
+          isOpen={authDialogOpen}
+          onOpenChange={setAuthDialogOpen}
+          agentId={selectedAgent.id}
+          agentName={selectedAgent.name}
+          command={selectedAgent.command}
+          args={selectedAgent.args}
+          methods={check.auth_methods}
+          supportsLogout={check.supports_logout}
+          onAuthenticated={() => {
+            void runCheck()
+          }}
+        />
+      )}
     </SettingsPane>
   )
 }

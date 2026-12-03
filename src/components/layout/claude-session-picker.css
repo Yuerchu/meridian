@@ -14,13 +14,30 @@
 
   .m-session-picker__toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
   }
 
   .m-session-picker__search {
     flex: 1;
-    min-width: 0;
+    min-width: 10rem;
+  }
+
+  .m-session-picker__batch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-item);
+    background: var(--surface-subtle);
+  }
+
+  .m-session-picker__batch-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
   }
 
   .m-session-picker__folder {

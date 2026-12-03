@@ -1,5 +1,6 @@
 import { parseChatStreamEvent } from '@/lib/chat-stream-event'
 import type {
+  AcpAuthMethodInfoResponse,
   ChatStreamEvent,
   PlanReviewStatus,
   SandboxBackend,
@@ -87,6 +88,29 @@ export interface MediaGenerationUpdatedEvent {
   error_message: string | null
 }
 
+export interface AcpAuthRequiredEvent {
+  agent_id: string
+  agent_name: string
+  conversation_id: string | null
+  methods: AcpAuthMethodInfoResponse[]
+  supports_logout: boolean
+  supports_terminal_auth: boolean
+}
+
+export type AcpTerminalAuthEvent =
+  | {
+      kind: 'output'
+      auth_session_id: string
+      data: string
+    }
+  | {
+      kind: 'exited'
+      auth_session_id: string
+      exit_code: number | null
+      success: boolean
+      error: string | null
+    }
+
 export interface AppEventPayloadMap {
   'chat-stream': ChatStreamEvent
   'conversation-updated': ConversationUpdatedEvent
@@ -105,6 +129,8 @@ export interface AppEventPayloadMap {
   'plan-review-requested': PlanReviewEvent
   'plan-review-updated': PlanReviewEvent
   'media-generation-updated': MediaGenerationUpdatedEvent
+  'acp-auth-required': AcpAuthRequiredEvent
+  'acp-terminal-auth': AcpTerminalAuthEvent
 }
 
 export type AppEventChannel = keyof AppEventPayloadMap
@@ -467,6 +493,94 @@ export function parseMediaGenerationUpdatedEvent(value: unknown): MediaGeneratio
   }
 }
 
+function stringArray(value: unknown, label: string): string[] {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
+  return value.map((item, idx) => stringValue(item, `${label}[${idx}]`))
+}
+
+function stringRecord(value: unknown, label: string): Record<string, string> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`${label} must be an object`)
+  }
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = stringValue(v, `${label}.${k}`)
+  }
+  return out
+}
+
+function parseAcpAuthMethod(value: unknown, label: string): AcpAuthMethodInfoResponse {
+  const item = exactObject(
+    value,
+    ['id', 'name', 'description', 'method_type', 'args', 'env', 'sensitive_env_keys'],
+    label,
+  )
+  return {
+    id: stringValue(item.id, `${label}.id`),
+    name: stringValue(item.name, `${label}.name`),
+    description: nullableString(item.description, `${label}.description`),
+    method_type: enumValue(item.method_type, ['agent', 'terminal'] as const, `${label}.method_type`),
+    args: stringArray(item.args, `${label}.args`),
+    env: stringRecord(item.env, `${label}.env`),
+    sensitive_env_keys: stringArray(item.sensitive_env_keys, `${label}.sensitive_env_keys`),
+  }
+}
+
+export function parseAcpAuthRequiredEvent(value: unknown): AcpAuthRequiredEvent {
+  const event = exactObject(
+    value,
+    ['agent_id', 'agent_name', 'conversation_id', 'methods', 'supports_logout', 'supports_terminal_auth'],
+    'acp-auth-required payload',
+  )
+  if (!Array.isArray(event.methods)) {
+    throw new Error('acp-auth-required payload.methods must be an array')
+  }
+  return {
+    agent_id: stringValue(event.agent_id, 'acp-auth-required payload.agent_id'),
+    agent_name: stringValue(event.agent_name, 'acp-auth-required payload.agent_name'),
+    conversation_id: nullableString(event.conversation_id, 'acp-auth-required payload.conversation_id'),
+    methods: event.methods.map((item, idx) => parseAcpAuthMethod(item, `acp-auth-required payload.methods[${idx}]`)),
+    supports_logout: booleanValue(event.supports_logout, 'acp-auth-required payload.supports_logout'),
+    supports_terminal_auth: booleanValue(
+      event.supports_terminal_auth,
+      'acp-auth-required payload.supports_terminal_auth',
+    ),
+  }
+}
+
+export function parseAcpTerminalAuthEvent(value: unknown): AcpTerminalAuthEvent {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('acp-terminal-auth payload must be an object')
+  }
+  const kind = (value as Record<string, unknown>).kind
+  if (kind === 'output') {
+    const event = exactObject(value, ['kind', 'auth_session_id', 'data'], 'acp-terminal-auth output payload')
+    return {
+      kind: 'output',
+      auth_session_id: stringValue(event.auth_session_id, 'acp-terminal-auth payload.auth_session_id'),
+      data: stringValue(event.data, 'acp-terminal-auth payload.data'),
+    }
+  }
+  if (kind === 'exited') {
+    const event = exactObject(
+      value,
+      ['kind', 'auth_session_id', 'exit_code', 'success', 'error'],
+      'acp-terminal-auth exited payload',
+    )
+    return {
+      kind: 'exited',
+      auth_session_id: stringValue(event.auth_session_id, 'acp-terminal-auth payload.auth_session_id'),
+      exit_code:
+        event.exit_code === null
+          ? null
+          : integerValue(event.exit_code, 'acp-terminal-auth payload.exit_code', -2147483648),
+      success: booleanValue(event.success, 'acp-terminal-auth payload.success'),
+      error: nullableString(event.error, 'acp-terminal-auth payload.error'),
+    }
+  }
+  throw new Error(`unknown acp-terminal-auth event kind: ${String(kind)}`)
+}
+
 /**
  * Validate every backend-owned event at the transport boundary. The exported
  * `listen` wrapper calls this for local Tauri and remote WebSocket delivery;
@@ -509,6 +623,10 @@ export function parseAppEventPayload(channel: string, value: unknown): unknown {
       return parsePlanReviewEvent(value, channel)
     case 'media-generation-updated':
       return parseMediaGenerationUpdatedEvent(value)
+    case 'acp-auth-required':
+      return parseAcpAuthRequiredEvent(value)
+    case 'acp-terminal-auth':
+      return parseAcpTerminalAuthEvent(value)
     default:
       throw new Error(`unknown app event channel: ${channel}`)
   }

@@ -517,7 +517,7 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
   set_ime_dictionary_enabled: { args: { request: { file: 'tech.dict', enabled: true } } },
   get_ime_lm_status: {},
   invoke_ime_memory_hints_refresh: {},
-  get_acp_config: {},
+  list_acp_agents: {},
 }
 
 describe('demo fixtures', () => {
@@ -571,7 +571,7 @@ describe('demo fixtures', () => {
   it('takes a board card from start to removal to deletion', async () => {
     const backend = createDemoBackend()
     const started = (await backend.invoke('start_board_task', {
-      request: { id: 'demo-card-csv', agent_kind: 'claude_code' },
+      request: { id: 'demo-card-csv', agent_kind: 'acp', acp_agent_id: 'antigravity' },
     })) as { task: { stage: string; conversation_id: string; worktree_path: string | null } }
     expect(started.task.stage).toBe('running')
     const conversationId = started.task.conversation_id

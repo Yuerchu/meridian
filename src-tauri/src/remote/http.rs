@@ -46,13 +46,16 @@ use super::SharedState;
 /// `assistants.tool_preset_id` and `custom_tools.category_id` fields.
 /// Revision 7 adds pluggable remote hosted agent commands and the
 /// `remote_agent` conversation kind / turn origin.
-pub(crate) const API_REV: u32 = 7;
+/// Revision 8 generalizes ACP to multi-agent profiles (`list_acp_agents`,
+/// `create/update/delete/test_acp_agent`, `acp` conversation/board/runner/origin
+/// kind) and adds ACP v1 agent & terminal authentication commands.
+pub(crate) const API_REV: u32 = 8;
 
 /// The oldest client this server will talk to.
 ///
-/// Revision 7 adds `remote_agent` to closed conversation kind and turn origin
-/// enums and introduces the remote agent IPC command family.
-pub(crate) const MIN_CLIENT_REV: u32 = 7;
+/// Revision 8 replaces the single-adapter `claude_code` ACP contract with
+/// generalized multi-agent ACP profiles and authentication commands.
+pub(crate) const MIN_CLIENT_REV: u32 = 8;
 
 pub(crate) fn router(state: Arc<SharedState>) -> Router {
     Router::new()

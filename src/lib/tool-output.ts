@@ -158,18 +158,48 @@ export interface ReadFileOutput {
   content: string
   /** Set when the tool cut the file at its own 256 KB cap. */
   truncated: { totalBytes: number | null } | null
+  /** Starting line number when the output itself carried line numbers (e.g.
+   *  Antigravity's `Showing lines 70-120 of 1773\n70: ...`). */
+  startLine?: number
 }
 
 const READ_TRUNCATED = /\.\.\.\n\n\(file truncated at 256KB(?:, total (\d+) bytes)?\)$/
+const AGY_READ_HEADER = /^Showing lines (\d+)-\d+ of \d+\r?\n/
 
-/** `read_file`'s tail, which is appended to the content rather than marked. */
+/** `read_file`'s tail, which is appended to the content rather than marked,
+ *  plus Antigravity's numbered `Showing lines N-M of T` header. */
 export function parseReadFileOutput(result: string): ReadFileOutput {
   const m = READ_TRUNCATED.exec(result)
-  if (!m) return { content: result, truncated: null }
-  return {
-    content: result.slice(0, m.index),
-    truncated: { totalBytes: m[1] ? Number(m[1]) : null },
+  const raw = m ? result.slice(0, m.index) : result
+  const truncated = m ? { totalBytes: m[1] ? Number(m[1]) : null } : null
+
+  const agyHeader = AGY_READ_HEADER.exec(raw)
+  if (agyHeader) {
+    const startLine = Number(agyHeader[1])
+    const body = raw.slice(agyHeader[0].length)
+    const rawLines = body.split(/\r?\n/)
+    const hasTrailingNewline = body.endsWith('\n')
+    if (hasTrailingNewline) rawLines.pop()
+    const stripped: string[] = []
+    let allNumbered = rawLines.length > 0
+    for (const line of rawLines) {
+      const match = /^\d+: (.*)$/.exec(line)
+      if (!match) {
+        allNumbered = false
+        break
+      }
+      stripped.push(match[1])
+    }
+    if (allNumbered) {
+      return {
+        content: stripped.join('\n') + (hasTrailingNewline ? '\n' : ''),
+        truncated,
+        startLine,
+      }
+    }
   }
+
+  return { content: raw, truncated }
 }
 
 export interface ListingFootnote {

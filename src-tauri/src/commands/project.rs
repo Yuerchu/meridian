@@ -291,6 +291,7 @@ mod tests {
                 &board_task::BoardTaskStartChangeset {
                     conversation_id: "c1",
                     agent_kind: BoardAgentKind::Native,
+                    acp_agent_id: None,
                     worktree_path: "A.worktrees/t1",
                     now: 2,
                 },

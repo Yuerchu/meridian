@@ -44,9 +44,13 @@ function fold(previous: TouchedOp | undefined, next: TouchedOp): TouchedOp {
   return next === 'create' ? 'create' : 'modify'
 }
 
-function str(args: Record<string, unknown>, key: string): string | null {
-  const value = args[key]
-  return typeof value === 'string' && value !== '' ? value : null
+function str(args: Record<string, unknown>, key: string | readonly string[]): string | null {
+  const keys = Array.isArray(key) ? key : [key]
+  for (const k of keys) {
+    const value = args[k]
+    if (typeof value === 'string' && value !== '') return value
+  }
+  return null
 }
 
 /** One call's effect on the filesystem, or nothing if it has none. */

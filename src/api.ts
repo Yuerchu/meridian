@@ -3,10 +3,16 @@
 // pointed at another machine. See `lib/transport.ts`.
 import { invoke } from '@/lib/transport'
 import type {
+  AcpAgentCreateRequest,
+  AcpAgentDeleteRequest,
+  AcpAgentInfoResponse,
+  AcpAgentListResponse,
+  AcpAgentTestRequest,
+  AcpAgentUpdateRequest,
+  AcpAuthDisconnectRequest,
+  AcpAuthStartRequest,
   AcpCheckResponse,
-  AcpConfigInfoResponse,
   AcpConfigOptionListResponse,
-  AcpConfigUpdateRequest,
   AcpConversationSessionInfoResponse,
   AcpDiscoveredSessionListResponse,
   AcpImportSessionRequest,
@@ -20,6 +26,11 @@ import type {
   AcpSessionListRequest,
   AcpSessionOpenRequest,
   AcpSessionReadRequest,
+  AcpTerminalAuthStartRequest,
+  AcpTerminalAuthStartResponse,
+  AcpTerminalAuthStopRequest,
+  AcpTerminalInputSendRequest,
+  AcpTerminalSizeUpdateRequest,
   AcpTurnStopRequest,
   AndroidImeStatusInfoResponse,
   AppInfoResponse,
@@ -590,9 +601,18 @@ export const api = {
       invoke<AcpConfigOptionListResponse>('get_acp_session_config', { request }),
     setSessionConfig: (request: AcpSessionConfigUpdateRequest) =>
       invoke<AcpConfigOptionListResponse>('set_acp_session_config', { request }),
-    getConfig: () => invoke<AcpConfigInfoResponse>('get_acp_config'),
-    setConfig: (request: AcpConfigUpdateRequest) => invoke<AcpConfigInfoResponse>('set_acp_config', { request }),
-    testAdapter: () => invoke<AcpCheckResponse>('test_acp_adapter'),
+    listAgents: () => invoke<AcpAgentListResponse>('list_acp_agents'),
+    createAgent: (request: AcpAgentCreateRequest) => invoke<AcpAgentInfoResponse>('create_acp_agent', { request }),
+    updateAgent: (request: AcpAgentUpdateRequest) => invoke<AcpAgentInfoResponse>('update_acp_agent', { request }),
+    deleteAgent: (request: AcpAgentDeleteRequest) => invoke<void>('delete_acp_agent', { request }),
+    testAgent: (request: AcpAgentTestRequest) => invoke<AcpCheckResponse>('test_acp_agent', { request }),
+    startAuth: (request: AcpAuthStartRequest) => invoke<void>('start_acp_auth', { request }),
+    disconnectAuth: (request: AcpAuthDisconnectRequest) => invoke<void>('disconnect_acp_auth', { request }),
+    startTerminalAuth: (request: AcpTerminalAuthStartRequest) =>
+      invoke<AcpTerminalAuthStartResponse>('start_acp_terminal_auth', { request }),
+    sendTerminalInput: (request: AcpTerminalInputSendRequest) => invoke<void>('send_acp_terminal_input', { request }),
+    setTerminalSize: (request: AcpTerminalSizeUpdateRequest) => invoke<void>('set_acp_terminal_size', { request }),
+    stopTerminalAuth: (request: AcpTerminalAuthStopRequest) => invoke<void>('stop_acp_terminal_auth', { request }),
   },
 
   remoteAgents: {

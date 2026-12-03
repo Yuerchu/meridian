@@ -1,7 +1,17 @@
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { save } from '@tauri-apps/plugin-dialog'
-import { Archive, Bin, Bookmark, Download, FolderArrowRight, Link, Pen } from '@keyline-icons/react/two-tone'
+import {
+  Archive,
+  ArrowInDownDashedPanel,
+  Bin,
+  Bookmark,
+  Download,
+  FolderArrowRight,
+  Link,
+  Pen,
+  Terminal,
+} from '@keyline-icons/react/two-tone'
 
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
@@ -20,7 +30,17 @@ import type { ConversationInfoResponse, ProjectInfoResponse } from '@/types'
  * refresh.
  */
 export interface RowAction {
-  key: 'pin' | 'archive' | 'rename' | 'move' | 'attach-session' | 'export-sft' | 'export-dpo' | 'delete'
+  key:
+    | 'pin'
+    | 'archive'
+    | 'rename'
+    | 'move'
+    | 'attach-session'
+    | 'new-acp-session'
+    | 'import-acp-sessions'
+    | 'export-sft'
+    | 'export-dpo'
+    | 'delete'
   icon: React.ComponentType<{ className?: string }>
   label: string
   variant?: 'default' | 'destructive'
@@ -126,7 +146,7 @@ export function useConversationActions(args: {
         label: t('moveDialog.action'),
         run: () => onRequestMove(conversation.id),
       },
-      ...(onRequestAttachSession && conversation.agent_kind === 'claude_code'
+      ...(onRequestAttachSession && conversation.agent_kind === 'acp'
         ? [
             {
               key: 'attach-session' as const,
@@ -176,12 +196,38 @@ export function useConversationActions(args: {
 export function useProjectActions(args: {
   onRequestRename: (id: string) => void
   onRequestDelete: (id: string) => void
+  onRequestNewAcpSession?: (project: ProjectInfoResponse) => void
+  onRequestImportAcpSessions?: (project: ProjectInfoResponse) => void
 }): (project: ProjectInfoResponse) => RowAction[] {
   const { t } = useTranslation()
-  const { onRequestRename, onRequestDelete } = args
+  const { onRequestRename, onRequestDelete, onRequestNewAcpSession, onRequestImportAcpSessions } = args
 
   return useCallback(
     (project: ProjectInfoResponse) => [
+      ...(project.source_type === 'local' && project.path
+        ? [
+            ...(onRequestNewAcpSession
+              ? [
+                  {
+                    key: 'new-acp-session' as const,
+                    icon: Terminal,
+                    label: t('sidebar.projectNewAcp'),
+                    run: () => onRequestNewAcpSession(project),
+                  },
+                ]
+              : []),
+            ...(onRequestImportAcpSessions
+              ? [
+                  {
+                    key: 'import-acp-sessions' as const,
+                    icon: ArrowInDownDashedPanel,
+                    label: t('sidebar.projectImportAcp'),
+                    run: () => onRequestImportAcpSessions(project),
+                  },
+                ]
+              : []),
+          ]
+        : []),
       {
         key: 'rename',
         icon: Pen,
@@ -196,6 +242,6 @@ export function useProjectActions(args: {
         run: () => onRequestDelete(project.id),
       },
     ],
-    [t, onRequestRename, onRequestDelete],
+    [t, onRequestRename, onRequestDelete, onRequestNewAcpSession, onRequestImportAcpSessions],
   )
 }

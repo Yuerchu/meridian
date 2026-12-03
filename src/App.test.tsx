@@ -212,7 +212,7 @@ describe('creating a conversation from the welcome composer', () => {
 
     expect(result).toBeNull()
     expect(apiMocks.acp.openSession).toHaveBeenCalledTimes(1)
-    expect(apiMocks.acp.openSession).toHaveBeenCalledWith({ cwd: 'C:\\code\\hosted' })
+    expect(apiMocks.acp.openSession).toHaveBeenCalledWith({ cwd: 'C:\\code\\hosted', agent_id: null })
     expect(apiMocks.conversations.list).toHaveBeenCalledTimes(2)
     expect(useConversationStore.getState().activeId).toBe('conversation-hosted')
     expect(screen.getByTestId('app-shell')).toHaveAttribute('data-page', 'chat')

@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 pub enum ConversationAgentKind {
     Explore,
     Agent,
-    ClaudeCode,
+    Acp,
     RemoteAgent,
     PlanReview,
     ImplReview,
@@ -36,7 +36,7 @@ impl ConversationAgentKind {
         match value {
             "explore" => Ok(Self::Explore),
             "agent" => Ok(Self::Agent),
-            "claude_code" => Ok(Self::ClaudeCode),
+            "acp" => Ok(Self::Acp),
             "remote_agent" => Ok(Self::RemoteAgent),
             "plan_review" => Ok(Self::PlanReview),
             "impl_review" => Ok(Self::ImplReview),
@@ -813,6 +813,7 @@ pub struct BoardTaskInfoResponse {
     pub stage: meridian_core::db::entity::board_task::BoardStage,
     pub position: i32,
     pub agent_kind: Option<meridian_core::db::entity::board_task::BoardAgentKind>,
+    pub acp_agent_id: Option<String>,
     pub worktree_path: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -831,6 +832,7 @@ impl From<meridian_core::db::entity::board_task::Model> for BoardTaskInfoRespons
             stage: row.stage,
             position: row.position,
             agent_kind: row.agent_kind,
+            acp_agent_id: row.acp_agent_id,
             worktree_path: row.worktree_path,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -1130,9 +1132,9 @@ mod tests {
 
     #[test]
     fn conversation_agent_kind_is_a_closed_response_enum() {
-        let response = ConversationInfoResponse::try_from(conversation_row(Some("claude_code"))).unwrap();
+        let response = ConversationInfoResponse::try_from(conversation_row(Some("acp"))).unwrap();
         let value = serde_json::to_value(response).unwrap();
-        assert_eq!(value["agent_kind"], "claude_code");
+        assert_eq!(value["agent_kind"], "acp");
 
         let error = ConversationInfoResponse::try_from(conversation_row(Some("future_agent"))).unwrap_err();
         assert!(error.contains("unknown conversation agent kind"));

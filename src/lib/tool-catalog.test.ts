@@ -44,16 +44,26 @@ function keysRead(ui: ToolUi): Array<[string, string]> {
   if (ui.ident && ui.ident !== 'patch') for (const key of ui.ident.keys) out.push([key, 'ident'])
   if (ui.ident === 'patch') out.push(['patch', 'ident'])
   for (const key of ui.readOnly ?? []) out.push([key, 'readOnly'])
-  if (ui.touches?.op === 'modify' || ui.touches?.op === 'delete') out.push([ui.touches.key, 'touches'])
+  if (ui.touches?.op === 'modify' || ui.touches?.op === 'delete') {
+    const touchKeys = Array.isArray(ui.touches.key) ? ui.touches.key : [ui.touches.key]
+    for (const key of touchKeys) out.push([key, 'touches'])
+  }
   if (ui.touches?.op === 'move') out.push(['from', 'touches'], ['to', 'touches'])
   if (ui.touches?.op === 'patch') out.push(['patch', 'touches'])
-  const diffKeys: Record<string, string[]> = {
-    write: ['content'],
-    edit: ['file_path', 'old_string', 'new_string'],
-    patch: ['patch'],
-  }
-  for (const key of ui.diff ? diffKeys[ui.diff] : []) out.push([key, 'diff'])
   return out
+}
+
+/** Valid diff parameter sets per `DiffKind`, so a hosted tool (Claude Code or
+ *  Antigravity) must still declare a complete set of keys the diff extractor reads. */
+const DIFF_KEY_SETS: Record<NonNullable<ToolUi['diff']>, readonly (readonly string[])[]> = {
+  write: [['content'], ['Content'], ['CodeContent']],
+  edit: [
+    ['file_path', 'old_string', 'new_string'],
+    ['Path', 'Target', 'Replacement'],
+    ['TargetFile', 'TargetContent', 'ReplacementContent'],
+    ['TargetFile', 'ReplacementChunks'],
+  ],
+  patch: [['patch']],
 }
 
 describe('tool catalog', () => {
@@ -72,10 +82,18 @@ describe('tool catalog', () => {
   it('reads only argument keys the tool has', () => {
     const wrong: string[] = []
     for (const [name, ui] of entries) {
-      const keys = ui.side === 'native' ? core.get(name)?.keys : new Set(ui.params ?? [])
+      const keys =
+        ui.side === 'native'
+          ? new Set([...(core.get(name)?.keys ?? []), ...(ui.hostedParams ?? [])])
+          : new Set(ui.params ?? [])
       if (ui.side === 'hosted' && ui.params === undefined) wrong.push(`${name}: a hosted entry states its params`)
       for (const [key, by] of keysRead(ui)) {
-        if (!keys?.has(key)) wrong.push(`${name}.${key} (${by})`)
+        if (!keys.has(key)) wrong.push(`${name}.${key} (${by})`)
+      }
+      if (ui.diff) {
+        const sets = DIFF_KEY_SETS[ui.diff]
+        const satisfied = sets.some((required) => required.every((k) => keys.has(k)))
+        if (!satisfied) wrong.push(`${name}: diff=${ui.diff} missing required keys`)
       }
     }
     expect(wrong).toEqual([])
@@ -190,6 +208,7 @@ describe('tool catalog', () => {
   it('answers a question rather than approving it, under either name', () => {
     expect(isAskTool('ask_user')).toBe(true)
     expect(isAskTool('AskUserQuestion')).toBe(true)
+    expect(isAskTool('ask_question')).toBe(true)
     expect(isAskTool('run_command')).toBe(false)
   })
 

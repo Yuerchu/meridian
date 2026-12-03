@@ -88,6 +88,11 @@ impl EventSink for WsFanout {
     /// would let anyone with a flaky connection kill answers being written for
     /// somebody else.
     fn emit(&self, channel: &str, payload: &serde_json::Value) -> Result<(), String> {
+        // Interactive local terminal authentication output stays on the host
+        // window and must never stream over a remote WebSocket.
+        if channel == meridian_core::events::ACP_TERMINAL_AUTH_CHANNEL {
+            return Ok(());
+        }
         let frame = serde_json::json!({ "channel": channel, "payload": payload }).to_string();
 
         let mut dropped = Vec::new();

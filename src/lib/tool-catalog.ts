@@ -60,8 +60,12 @@ export type DiffKind = 'write' | 'edit' | 'patch'
 export type BlockKind = 'ask' | 'web-search' | 'enter-plan' | 'exit-plan' | 'delegate' | 'todos' | 'hosted-todos'
 
 /** What a finished call did to the files under the project, for the changes
- *  panel. `modify` and `delete` name the argument holding the path. */
-export type TouchKind = { op: 'modify'; key: string } | { op: 'delete'; key: string } | { op: 'move' } | { op: 'patch' }
+ *  panel. `modify` and `delete` name the argument(s) holding the path. */
+export type TouchKind =
+  | { op: 'modify'; key: string | readonly string[] }
+  | { op: 'delete'; key: string | readonly string[] }
+  | { op: 'move' }
+  | { op: 'patch' }
 
 /** The properties twins are compared on. */
 export type TwinProperty =
@@ -95,6 +99,11 @@ export interface ToolUi {
   /** A hosted tool: its input keys, as `sdk-tools.d.ts` or a probe recording
    *  states them. Native keys come from the catalog instead. */
   params?: readonly string[]
+  /** Alternate input keys accepted when a hosted ACP agent (e.g. Antigravity)
+   *  emits a tool with the same name as a native Meridian tool under different
+   *  parameter names. Kept separate from `core`'s schema so the native catalog
+   *  gate stays strict. */
+  hostedParams?: readonly string[]
   /** Why this twin differs from the others in its group, per property. */
   differs?: Partial<Record<TwinProperty, string>>
 }
@@ -105,6 +114,7 @@ export const BRIDGE_PREFIX = 'mcp__meridian__'
 
 const path = (...keys: string[]) => ({ kind: 'path' as const, keys })
 const command = { kind: 'command' as const, keys: ['command'] }
+const nativeCommand = { kind: 'command' as const, keys: ['command', 'CommandLine'] }
 const text = (...keys: string[]) => ({ kind: 'text' as const, keys })
 
 /** Same output either way: the tool names its own text, nothing else. */
@@ -132,10 +142,11 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     twin: 'read',
     args: 'fields',
     result: 'read-file',
-    ident: path('path'),
+    ident: path('path', 'Path'),
     fold: 'files',
     reading: true,
-    readOnly: [],
+    readOnly: ['StartLine', 'EndLine', 'ByteOffset'],
+    hostedParams: ['Path', 'StartLine', 'EndLine', 'ByteOffset'],
   },
   Read: {
     side: 'hosted',
@@ -148,14 +159,57 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     readOnly: ['offset', 'limit', 'pages'],
     params: ['file_path', 'offset', 'limit', 'pages'],
   },
+  view_file: {
+    side: 'hosted',
+    twin: 'read',
+    args: 'fields',
+    result: 'read-file',
+    ident: path('AbsolutePath'),
+    fold: 'files',
+    reading: true,
+    readOnly: ['StartLine', 'EndLine'],
+    params: ['AbsolutePath', 'StartLine', 'EndLine', 'toolAction', 'toolSummary'],
+  },
+  view_file_outline: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: path('AbsolutePath'),
+    fold: 'files',
+    reading: true,
+    readOnly: ['ItemOffset'],
+    params: ['AbsolutePath', 'ItemOffset', 'toolAction', 'toolSummary'],
+  },
+  view_code_item: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'read-file',
+    ident: path('File'),
+    fold: 'files',
+    reading: true,
+    readOnly: ['NodePaths'],
+    params: ['File', 'NodePaths', 'toolAction', 'toolSummary'],
+  },
   list_directory: {
     side: 'native',
+    twin: 'list',
     args: 'fields',
     result: 'directory',
     ident: path('path'),
     fold: 'searches',
     reading: true,
     readOnly: [],
+  },
+  list_dir: {
+    side: 'hosted',
+    twin: 'list',
+    args: 'fields',
+    result: 'text',
+    ident: path('DirectoryPath'),
+    fold: 'searches',
+    reading: true,
+    readOnly: [],
+    params: ['DirectoryPath', 'toolAction', 'toolSummary'],
   },
   glob: {
     side: 'native',
@@ -177,6 +231,27 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     reading: true,
     readOnly: ['path'],
     params: ['pattern', 'path'],
+  },
+  find_by_name: {
+    side: 'hosted',
+    twin: 'glob',
+    args: 'fields',
+    result: 'text',
+    ident: text('Pattern'),
+    fold: 'searches',
+    reading: true,
+    readOnly: ['SearchDirectory', 'Extensions', 'Excludes', 'Type', 'MaxDepth', 'FullPath'],
+    params: [
+      'Pattern',
+      'SearchDirectory',
+      'Extensions',
+      'Excludes',
+      'Type',
+      'MaxDepth',
+      'FullPath',
+      'toolAction',
+      'toolSummary',
+    ],
   },
   search_files: {
     side: 'native',
@@ -216,6 +291,27 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
       'multiline',
     ],
   },
+  grep_search: {
+    side: 'hosted',
+    twin: 'search',
+    args: 'fields',
+    result: 'text',
+    ident: text('Query'),
+    fold: 'searches',
+    reading: true,
+    readOnly: ['SearchPath', 'Includes', 'CaseInsensitive', 'IsRegex', 'FixedStrings', 'MatchPerLine'],
+    params: [
+      'Query',
+      'SearchPath',
+      'Includes',
+      'CaseInsensitive',
+      'IsRegex',
+      'FixedStrings',
+      'MatchPerLine',
+      'toolAction',
+      'toolSummary',
+    ],
+  },
 
   // ---- writing ----
   write_file: {
@@ -223,9 +319,10 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     twin: 'write',
     args: 'diff',
     result: 'text',
-    ident: path('path'),
+    ident: path('path', 'Path'),
     diff: 'write',
-    touches: { op: 'modify', key: 'path' },
+    touches: { op: 'modify', key: ['path', 'Path'] },
+    hostedParams: ['Path', 'Content', 'Overwrite', 'Append', 'ArtifactMetadata'],
   },
   Write: {
     side: 'hosted',
@@ -237,14 +334,25 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     touches: { op: 'modify', key: 'file_path' },
     params: ['file_path', 'content'],
   },
+  write_to_file: {
+    side: 'hosted',
+    twin: 'write',
+    args: 'diff',
+    result: 'text',
+    ident: path('TargetFile'),
+    diff: 'write',
+    touches: { op: 'modify', key: 'TargetFile' },
+    params: ['TargetFile', 'CodeContent', 'Description', 'Overwrite', 'ArtifactMetadata', 'toolAction', 'toolSummary'],
+  },
   edit_file: {
     side: 'native',
     twin: 'edit',
     args: 'diff',
     result: 'text',
-    ident: path('file_path'),
+    ident: path('file_path', 'Path'),
     diff: 'edit',
-    touches: { op: 'modify', key: 'file_path' },
+    touches: { op: 'modify', key: ['file_path', 'Path'] },
+    hostedParams: ['Path', 'Target', 'Replacement', 'Edits', 'ArtifactMetadata'],
   },
   Edit: {
     side: 'hosted',
@@ -255,6 +363,37 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     diff: 'edit',
     touches: { op: 'modify', key: 'file_path' },
     params: ['file_path', 'old_string', 'new_string', 'replace_all'],
+  },
+  replace_file_content: {
+    side: 'hosted',
+    twin: 'edit',
+    args: 'diff',
+    result: 'text',
+    ident: path('TargetFile'),
+    diff: 'edit',
+    touches: { op: 'modify', key: 'TargetFile' },
+    params: [
+      'TargetFile',
+      'TargetContent',
+      'ReplacementContent',
+      'StartLine',
+      'EndLine',
+      'AllowMultiple',
+      'Description',
+      'Instruction',
+      'toolAction',
+      'toolSummary',
+    ],
+  },
+  multi_replace_file_content: {
+    side: 'hosted',
+    twin: 'edit',
+    args: 'diff',
+    result: 'text',
+    ident: path('TargetFile'),
+    diff: 'edit',
+    touches: { op: 'modify', key: 'TargetFile' },
+    params: ['TargetFile', 'ReplacementChunks', 'Description', 'Instruction', 'toolAction', 'toolSummary'],
   },
   NotebookEdit: {
     side: 'hosted',
@@ -281,8 +420,17 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     twin: 'shell',
     args: 'command',
     result: 'command',
-    ident: command,
+    ident: nativeCommand,
     fold: 'commands',
+    hostedParams: [
+      'CommandLine',
+      'Cwd',
+      'WaitMsBeforeAsync',
+      'IsDaemon',
+      'NotificationTimeoutSeconds',
+      'toolAction',
+      'toolSummary',
+    ],
   },
   Bash: {
     side: 'hosted',
@@ -307,6 +455,46 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
   TaskOutput: unrecorded(['task_id', 'block', 'timeout']),
   TaskStop: unrecorded(['task_id', 'shell_id']),
   Monitor: unrecorded(['description', 'timeout_ms', 'persistent', 'command', 'ws']),
+  manage_task: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('Action', 'TaskId'),
+    fold: 'context',
+    params: ['Action', 'TaskId', 'Input', 'toolAction', 'toolSummary'],
+  },
+  schedule: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('Prompt'),
+    params: [
+      'DurationSeconds',
+      'CronExpression',
+      'Prompt',
+      'TimerCondition',
+      'MaxIterations',
+      'IsDaemon',
+      'ExactTiming',
+      'toolAction',
+      'toolSummary',
+    ],
+  },
+  command_status: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'command',
+    ident: text('CommandId'),
+    fold: 'context',
+    params: ['CommandId', 'OutputCharacterCount', 'WaitDurationSeconds', 'toolAction', 'toolSummary'],
+  },
+  send_command_input: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('CommandId'),
+    params: ['CommandId', 'Input', 'Terminate', 'SafeToAutoRun', 'WaitMs', 'toolAction', 'toolSummary'],
+  },
 
   // ---- the web ----
   web_search: {
@@ -345,12 +533,42 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     block: 'web-search',
     params: ['query', 'allowed_domains', 'blocked_domains'],
   },
+  search_web: {
+    side: 'hosted',
+    twin: 'web-search',
+    args: 'own-block',
+    result: 'own-block',
+    ident: text('query'),
+    block: 'web-search',
+    params: ['query', 'domain'],
+  },
   WebFetch: {
     side: 'hosted',
     args: 'fields',
     result: 'markdown',
     ident: text('url'),
     params: ['url', 'prompt'],
+  },
+  read_url_content: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'markdown',
+    ident: text('Url'),
+    params: ['Url', 'toolAction', 'toolSummary'],
+  },
+  webview_browser: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'markdown',
+    ident: text('intention'),
+    params: ['intention', 'observation', 'script', 'urls'],
+  },
+  browser_subagent: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'markdown',
+    ident: text('TaskName', 'Task'),
+    params: ['TaskName', 'Task', 'RecordingName', 'toolAction', 'toolSummary'],
   },
   ToolSearch: unrecorded(['query', 'max_results'], { result: 'text', ident: text('query'), fold: 'context' }),
 
@@ -423,6 +641,16 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     interactive: true,
     params: ['questions', 'answers', 'annotations', 'metadata'],
   },
+  ask_question: {
+    side: 'hosted',
+    twin: 'ask',
+    args: 'own-block',
+    result: 'own-block',
+    block: 'ask',
+    ask: true,
+    interactive: true,
+    params: ['questions'],
+  },
   update_todos: { side: 'native', twin: 'todos', args: 'own-block', result: 'own-block', block: 'todos' },
   TodoWrite: {
     side: 'hosted',
@@ -431,6 +659,37 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
     result: 'own-block',
     block: 'hosted-todos',
     params: ['todos'],
+  },
+  update_steps: {
+    side: 'hosted',
+    twin: 'todos',
+    args: 'own-block',
+    result: 'own-block',
+    block: 'hosted-todos',
+    params: ['steps'],
+  },
+  update_focus: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('focus'),
+    fold: 'context',
+    params: ['focus'],
+  },
+  task_boundary: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('TaskName', 'TaskStatus'),
+    fold: 'context',
+    params: ['TaskName', 'TaskStatus', 'TaskSummary', 'Mode', 'PredictedTaskSize', 'toolAction', 'toolSummary'],
+  },
+  notify_user: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'markdown',
+    ident: text('Message'),
+    params: ['Message', 'PathsToReview', 'BlockedOnUser', 'ShouldAutoProceed', 'toolAction', 'toolSummary'],
   },
   run_agent: { side: 'native', twin: 'delegate', args: 'own-block', result: 'own-block', block: 'delegate' },
   Agent: {
@@ -450,6 +709,79 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
       'isolation',
     ],
     differs: { block: 'a hosted sub-agent’s own calls do not reach this app, so there is no group to draw' },
+  },
+  invoke_subagent: {
+    side: 'hosted',
+    twin: 'delegate',
+    args: 'fields',
+    result: 'markdown',
+    ident: text('Role', 'TypeName'),
+    params: ['TypeName', 'Role', 'Prompt', 'Model', 'Workspace', 'Subagents', 'toolAction', 'toolSummary'],
+    differs: {
+      block: 'a hosted sub-agent’s own calls do not reach this app, so there is no group to draw',
+      ident: 'names the delegated sub-agent role or type in the trigger',
+    },
+  },
+  define_subagent: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('Name'),
+    params: ['Name', 'Description', 'SystemPrompt', 'EnableWriteTools', 'EnableMCPTools', 'EnableSubagentTools'],
+  },
+  manage_subagents: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('Action'),
+    fold: 'context',
+    params: ['Action', 'ConversationIds'],
+  },
+  send_message: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('Recipient'),
+    params: ['Recipient', 'Message'],
+  },
+  run_workflow: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'markdown',
+    ident: text('Description', 'ScriptPath'),
+    params: ['Description', 'Script', 'ScriptPath', 'Args', 'Cwd', 'WaitMsBeforeAsync'],
+  },
+  swarm: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('action', 'name', 'title'),
+    params: ['action', 'name', 'brief', 'model', 'n', 'tasks', 'workspace', 'fork', 'title', 'all'],
+  },
+  call_mcp_tool: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'structured',
+    ident: text('ToolName', 'ServerName'),
+    params: ['ServerName', 'ToolName', 'Arguments'],
+  },
+  list_resources: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'structured',
+    ident: text('ServerName'),
+    fold: 'context',
+    params: ['ServerName'],
+  },
+  read_resource: {
+    side: 'hosted',
+    args: 'fields',
+    result: 'text',
+    ident: text('Uri'),
+    fold: 'context',
+    reading: true,
+    readOnly: ['ServerName'],
+    params: ['ServerName', 'Uri'],
   },
   load_skill: {
     side: 'native',

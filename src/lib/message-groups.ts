@@ -165,11 +165,14 @@ export function foldKindOf(tool: ToolCallDisplay): FoldKind | null {
   return toolUi(tool.tool_name)?.fold ?? null
 }
 
-/** A command started with `run_in_background`, ours or Claude Code's. */
+/** A command started in the background, ours (`run_in_background`) or
+ *  Antigravity's (`IsDaemon`). */
 export function startsInBackground(tool: ToolCallDisplay): boolean {
   try {
     const args: unknown = JSON.parse(tool.arguments)
-    return typeof args === 'object' && args !== null && (args as Record<string, unknown>).run_in_background === true
+    if (typeof args !== 'object' || args === null) return false
+    const record = args as Record<string, unknown>
+    return record.run_in_background === true || record.IsDaemon === true
   } catch {
     return false
   }

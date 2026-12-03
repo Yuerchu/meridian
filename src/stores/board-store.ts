@@ -35,6 +35,9 @@ interface BoardState {
   /** Which agent a card starts with, the last one chosen. */
   agentKind: BoardAgentKind
   setAgentKind: (kind: BoardAgentKind) => void
+  /** Which configured ACP agent profile a board card uses when `agentKind === 'acp'`. */
+  acpAgentId: string | null
+  setAcpAgentId: (id: string | null) => void
   /**
    * What is typed in a card's box. Held here because masonry deals cards into
    * a new `CardList` when the lane count changes, and React treats that as a
@@ -52,12 +55,17 @@ interface BoardState {
 }
 
 const AGENT_KIND_KEY = 'meridian.board.agentKind'
+const ACP_AGENT_ID_KEY = 'meridian.board.acpAgentId'
 
 function storedAgentKind(): BoardAgentKind {
   const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(AGENT_KIND_KEY)
   // An unknown or absent value is a first visit, not a corrupt one: the
   // choice is the person's convenience, and the native agent is the app's own.
-  return stored === 'claude_code' ? 'claude_code' : 'native'
+  return stored === 'acp' || stored === 'claude_code' ? 'acp' : 'native'
+}
+
+function storedAcpAgentId(): string | null {
+  return typeof localStorage === 'undefined' ? null : localStorage.getItem(ACP_AGENT_ID_KEY)
 }
 
 export const useBoardStore = create<BoardState>((set) => ({
@@ -98,6 +106,14 @@ export const useBoardStore = create<BoardState>((set) => ({
   setAgentKind: (agentKind) => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(AGENT_KIND_KEY, agentKind)
     set({ agentKind })
+  },
+  acpAgentId: storedAcpAgentId(),
+  setAcpAgentId: (acpAgentId) => {
+    if (typeof localStorage !== 'undefined') {
+      if (acpAgentId) localStorage.setItem(ACP_AGENT_ID_KEY, acpAgentId)
+      else localStorage.removeItem(ACP_AGENT_ID_KEY)
+    }
+    set({ acpAgentId })
   },
   composerText: {},
   setComposerText: (id, value) =>

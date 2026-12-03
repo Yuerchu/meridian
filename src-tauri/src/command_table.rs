@@ -548,16 +548,51 @@ macro_rules! with_all_commands {
                 request: $crate::commands::acp::AcpSessionConfigUpdateRequest,
             ),
             #[cfg(not(target_os = "android"))]
-            async commands::acp => get_acp_config(),
-            // `local`: `acp.command` names a binary this app executes, so a
-            // remote writer of it has arbitrary code execution here. Not the
-            // self-lockout the other `local` rows are about.
+            async commands::acp => list_acp_agents(),
+            // `local`: ACP agent profiles name a binary and environment this
+            // machine executes, so mutating or testing them from a socket is
+            // arbitrary code execution here. Auth mutations and interactive
+            // terminal login run directly on this machine.
             #[cfg(not(target_os = "android"))]
-            local commands::acp => set_acp_config(
-                request: $crate::commands::acp::AcpConfigUpdateRequest,
+            local commands::acp => create_acp_agent(
+                request: $crate::commands::acp::AcpAgentCreateRequest,
             ),
             #[cfg(not(target_os = "android"))]
-            local commands::acp => test_acp_adapter(),
+            local commands::acp => update_acp_agent(
+                request: $crate::commands::acp::AcpAgentUpdateRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::acp => delete_acp_agent(
+                request: $crate::commands::acp::AcpAgentDeleteRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::acp => test_acp_agent(
+                request: $crate::commands::acp::AcpAgentTestRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::acp => start_acp_auth(
+                request: $crate::commands::acp::AcpAuthStartRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::acp => disconnect_acp_auth(
+                request: $crate::commands::acp::AcpAuthDisconnectRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::acp => start_acp_terminal_auth(
+                request: $crate::commands::acp::AcpTerminalAuthStartRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::acp => send_acp_terminal_input(
+                request: $crate::commands::acp::AcpTerminalInputSendRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::acp => set_acp_terminal_size(
+                request: $crate::commands::acp::AcpTerminalSizeUpdateRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::acp => stop_acp_terminal_auth(
+                request: $crate::commands::acp::AcpTerminalAuthStopRequest,
+            ),
 
             // Pluggable remote hosted agent adapters. Auth mutations are `local`
             // because they write/clear credentials in this machine's secret store

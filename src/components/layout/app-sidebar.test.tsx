@@ -23,6 +23,9 @@ vi.mock('@/api', () => ({
       // The archived rows of each group, loaded by the sidebar itself.
       list: () => apiMocks.listConversations(),
     },
+    acp: {
+      listAgents: () => Promise.resolve([]),
+    },
   },
 }))
 vi.mock('@tauri-apps/plugin-dialog', () => dialogMocks)

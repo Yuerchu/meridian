@@ -5,6 +5,7 @@ import { ClaudeSessionPicker } from './claude-session-picker'
 import i18n from '@/i18n'
 import type { AcpDiscoveredSessionInfoResponse } from '@/types'
 
+const acpListAgents = vi.fn().mockResolvedValue([])
 const acpListSessions = vi.fn()
 const acpImportSession = vi.fn()
 const acpAttachSession = vi.fn()
@@ -17,6 +18,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: () => pickDirectory() }))
 vi.mock('@/api', () => ({
   api: {
     acp: {
+      listAgents: (...args: unknown[]) => acpListAgents(...args),
       listSessions: (...args: unknown[]) => acpListSessions(...args),
       importSession: (...args: unknown[]) => acpImportSession(...args),
       attachSession: (...args: unknown[]) => acpAttachSession(...args),
@@ -114,6 +116,7 @@ test('an imported row becomes an already-imported row and the dialog stays open'
 
   await waitFor(() => expect(within(row).getByRole('button', { name: /Imported/ })).toBeInTheDocument())
   expect(acpImportSession).toHaveBeenCalledWith({
+    agent_id: null,
     session_id: 's-new',
     cwd: '/work/meridian',
     title: '刚刚',
@@ -150,13 +153,13 @@ test('a session another conversation owns opens that conversation', async () => 
  * looking for it.
  */
 test('attaching starts narrowed to the conversation directory and closes when it lands', async () => {
-  acpConversationSession.mockResolvedValue({ cwd: '/work/foxline', acp_session_id: null })
+  acpConversationSession.mockResolvedValue({ agent_id: 'antigravity', cwd: '/work/foxline', acp_session_id: null })
   acpListSessions.mockResolvedValue([session({ session_id: 's-a', title: 'there it is', cwd: '/work/foxline' })])
   const onOpenChange = vi.fn()
   await open({ mode: 'attach', conversationId: 'conv-1', onOpenChange })
 
   expect(acpConversationSession).toHaveBeenCalledWith({ conversation_id: 'conv-1' })
-  expect(acpListSessions).toHaveBeenCalledWith({ cwd: '/work/foxline' })
+  expect(acpListSessions).toHaveBeenCalledWith({ agent_id: 'antigravity', cwd: '/work/foxline' })
 
   await rows(1)
   await userEvent.click(screen.getByRole('button', { name: 'Connect' }))
@@ -178,13 +181,14 @@ test('attaching starts narrowed to the conversation directory and closes when it
 test('attaching a conversation with nothing on record lists every project', async () => {
   acpConversationSession.mockResolvedValue(null)
   await open({ mode: 'attach', conversationId: 'conv-1' })
-  expect(acpListSessions).toHaveBeenCalledWith({ cwd: null })
+  expect(acpListSessions).toHaveBeenCalledWith({ agent_id: null, cwd: null })
 
   vi.clearAllMocks()
+  acpListAgents.mockResolvedValue([])
   acpListSessions.mockResolvedValue(SESSIONS)
   acpConversationSession.mockRejectedValue('no such conversation')
   await open({ mode: 'attach', conversationId: 'conv-2' })
-  expect(acpListSessions).toHaveBeenCalledWith({ cwd: null })
+  expect(acpListSessions).toHaveBeenCalledWith({ agent_id: null, cwd: null })
 })
 
 /**
@@ -347,4 +351,71 @@ test('a very long list is cut, and says how much it cut', async () => {
   // And the search reaches past the cut.
   await userEvent.type(screen.getByRole('searchbox'), 'session 3')
   await waitFor(() => expect(screen.getByText('session 3')).toBeInTheDocument())
+})
+
+test('opens pre-scoped to initialAgentId and initialFolder and supports batch import with partial failure resilience', async () => {
+  acpListAgents.mockResolvedValue([
+    {
+      id: 'claude_code',
+      name: 'Claude Code',
+      builtin_kind: 'claude_code',
+      command: 'npx',
+      args: [],
+      env: {},
+      registry_id: null,
+      enabled: true,
+      is_default: true,
+      sort_order: 0,
+      created_at: 0,
+      updated_at: 0,
+    },
+    {
+      id: 'antigravity',
+      name: 'Antigravity',
+      builtin_kind: 'antigravity',
+      command: 'agy',
+      args: ['acp', '--process-per-session'],
+      env: {},
+      registry_id: null,
+      enabled: true,
+      is_default: false,
+      sort_order: 1,
+      created_at: 0,
+      updated_at: 0,
+    },
+  ])
+  acpListSessions.mockResolvedValue([
+    session({ session_id: 's-1', title: 'first', cwd: '/code/meridian', updated_at: '2026-08-20T12:00:00.000Z' }),
+    session({ session_id: 's-2', title: 'second', cwd: '/code/meridian', updated_at: '2026-08-20T11:00:00.000Z' }),
+    session({ session_id: 's-3', title: 'already', cwd: '/code/meridian', owned_by: 'conv-existing' }),
+  ])
+  acpImportSession
+    .mockResolvedValueOnce({ conversation_id: 'conv-1', truncated: false, messages: 4 })
+    .mockRejectedValueOnce('session corrupted')
+
+  await open({ initialAgentId: 'antigravity', initialFolder: '/code/meridian' })
+  expect(acpListSessions).toHaveBeenCalledWith({ agent_id: 'antigravity', cwd: '/code/meridian' })
+  await rows(3)
+
+  await userEvent.click(screen.getByRole('checkbox', { name: /Select all \(2\)/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Import selected (2)' }))
+
+  await waitFor(() => expect(acpImportSession).toHaveBeenCalledTimes(2))
+  expect(acpImportSession).toHaveBeenNthCalledWith(1, {
+    agent_id: 'antigravity',
+    session_id: 's-1',
+    cwd: '/code/meridian',
+    title: 'first',
+    updated_at: '2026-08-20T12:00:00.000Z',
+  })
+  expect(acpImportSession).toHaveBeenNthCalledWith(2, {
+    agent_id: 'antigravity',
+    session_id: 's-2',
+    cwd: '/code/meridian',
+    title: 'second',
+    updated_at: '2026-08-20T11:00:00.000Z',
+  })
+  expect(await screen.findByText('session corrupted')).toBeInTheDocument()
+  const firstRow = screen.getByText('first').closest('li')!
+  expect(within(firstRow).getByRole('button', { name: /Imported/ })).toBeInTheDocument()
 })

@@ -234,7 +234,13 @@ export function AgentCard({
           <span className="m-board-card__meta">
             {task.agent_kind !== null && (
               <Badge size="sm">
-                {task.agent_kind === 'claude_code' ? t('board.agent.claudeCode') : t('board.agent.native')}
+                {task.agent_kind === 'acp'
+                  ? task.acp_agent_id === 'antigravity'
+                    ? 'Antigravity'
+                    : task.acp_agent_id === 'claude_code'
+                      ? 'Claude Code'
+                      : t('board.agent.acp')
+                  : t('board.agent.native')}
               </Badge>
             )}
             {branch.kind === 'read' && (

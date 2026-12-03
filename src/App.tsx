@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppShell } from '@/components/layout/app-shell'
+import { GlobalAcpAuthHost } from '@/components/acp/acp-auth-dialog'
 import type { Page, ShellProps } from '@/components/layout/shell-props'
 import type { SettingsTab } from '@/components/settings/tabs'
 import { api } from '@/api'
@@ -252,10 +253,10 @@ function App() {
    * transcript. `null` means it worked.
    */
   const handleCreateHostedSession = useCallback(
-    async (cwd: string): Promise<string | null> => {
+    async (cwd: string, agentId?: string | null): Promise<string | null> => {
       let conversationId: string
       try {
-        conversationId = await api.acp.openSession({ cwd })
+        conversationId = await api.acp.openSession({ cwd, agent_id: agentId ?? null })
       } catch (err) {
         return String(err)
       }
@@ -385,7 +386,12 @@ function App() {
     onInitialDraftConsumed: () => setPendingTurn(null),
   }
 
-  return <AppShell {...shellProps} />
+  return (
+    <>
+      <AppShell {...shellProps} />
+      <GlobalAcpAuthHost />
+    </>
+  )
 }
 
 export default App
