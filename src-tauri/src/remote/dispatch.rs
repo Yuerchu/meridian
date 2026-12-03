@@ -151,6 +151,15 @@ fn sanitize_remote_output(cmd: &str, mut value: serde_json::Value) -> serde_json
                 }
             }
         }
+        "list_acp_agents" => {
+            if let Some(arr) = value.as_array_mut() {
+                for row in arr {
+                    if let Some(obj) = row.as_object_mut() {
+                        obj.insert("env".into(), serde_json::json!({}));
+                    }
+                }
+            }
+        }
         _ => {}
     }
     value
@@ -459,6 +468,13 @@ mod tests {
         assert_eq!(mcp[0]["env"], serde_json::Value::Null);
         assert_eq!(mcp[0]["headers"], serde_json::Value::Null);
         assert_eq!(mcp[0]["name"], "fs");
+
+        let acp = sanitize_remote_output(
+            "list_acp_agents",
+            serde_json::json!([{ "id": "antigravity", "name": "Antigravity", "env": { "SECRET": "x" } }]),
+        );
+        assert_eq!(acp[0]["env"], serde_json::json!({}));
+        assert_eq!(acp[0]["name"], "Antigravity");
     }
 
     #[test]
@@ -530,12 +546,20 @@ mod tests {
             "start_hooks",
             "stop_hooks",
             "reset_hooks_token",
-            // A step beyond the rest of this group. `acp.command` names a
-            // binary this app will execute, so writing it from a socket is
-            // arbitrary code execution here — not the self-lockout the others
-            // guard against. The check runs that same binary.
-            "set_acp_config",
-            "test_acp_adapter",
+            // A step beyond the rest of this group. ACP agent profiles name a
+            // binary and environment this app will execute, so mutating or
+            // testing them from a socket is arbitrary code execution here.
+            // Authentication and interactive terminal login run locally too.
+            "create_acp_agent",
+            "update_acp_agent",
+            "delete_acp_agent",
+            "test_acp_agent",
+            "start_acp_auth",
+            "disconnect_acp_auth",
+            "start_acp_terminal_auth",
+            "send_acp_terminal_input",
+            "set_acp_terminal_size",
+            "stop_acp_terminal_auth",
             // Remote agent adapter authentication writes/revokes credentials in
             // this machine's secret store and initiates a browser sign-in flow.
             "start_remote_agent_auth",

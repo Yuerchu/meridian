@@ -453,4 +453,126 @@ describe('every panel opens the same way', () => {
       'output-available',
     )
   })
+
+  it('renders Antigravity update_steps as a formatted task checklist instead of a raw table', async () => {
+    const { container } = inBubble(
+      <ToolCallBlock
+        data={call(
+          'update_steps',
+          {
+            steps: [
+              { status: 'done', title: 'Fix percent-decoded cwd' },
+              { status: 'in_progress', title: 'Build MSI installer' },
+              { status: 'pending', title: 'Import AGY sessions' },
+              { status: 'skipped', title: 'Optional cleanup' },
+            ],
+          },
+          'completed',
+        )}
+      />,
+    )
+    expect(container.querySelector('[data-slot="todo-title"]')).toHaveTextContent('Task Steps')
+    expect(container.querySelector('[data-slot="todo-progress"]')).toHaveTextContent('2/4')
+    const items = container.querySelectorAll('[data-slot="todo-item"]')
+    expect(items).toHaveLength(4)
+    expect(items[0]).toHaveAttribute('data-status', 'completed')
+    expect(items[1]).toHaveAttribute('data-status', 'in_progress')
+    expect(items[2]).toHaveAttribute('data-status', 'pending')
+    expect(items[3]).toHaveTextContent('Optional cleanup (Skipped)')
+  })
+
+  it('formats Antigravity PascalCase read_file, run_command, edit_file, search_web, and ask_question cards', async () => {
+    // 1. read_file with Path/StartLine/EndLine and Showing lines header
+    const { container: readView } = inBubble(
+      <ToolCallBlock
+        data={call('read_file', { Path: 'C:/repo/src/import.rs', StartLine: 70, EndLine: 72 }, 'completed', {
+          result: 'Showing lines 70-72 of 100\n70: let a = 1;\n71: let b = 2;\n',
+        })}
+      />,
+    )
+    expect(readView.querySelector('[data-slot="path-name"]')).toHaveTextContent('import.rs')
+    await userEvent.click(within(readView).getByRole('button', { name: /Read File/ }))
+    const readPanel = panel(readView)
+    expect(readPanel.querySelector('[data-slot="tool-args-meta"]')).toHaveTextContent('Start Line')
+    expect(readPanel.querySelector('[data-slot="tool-args-meta"]')).toHaveTextContent('End Line')
+    const lineNos = Array.from(readPanel.querySelectorAll('[data-slot="numbered-code-line-number"]')).map(
+      (n) => n.textContent,
+    )
+    expect(lineNos).toEqual(['70', '71'])
+    expect(readPanel.textContent).not.toContain('Showing lines 70-72')
+
+    // 2. run_command with CommandLine and toolSummary
+    const { container: cmdView } = inBubble(
+      <ToolCallBlock
+        data={call(
+          'run_command',
+          { CommandLine: 'cargo test -p meridian-core', Cwd: 'C:/repo', toolSummary: 'Run core tests' },
+          'completed',
+          { result: 'ok' },
+        )}
+      />,
+    )
+    expect(cmdView.querySelector('[data-slot="tool-arg"]')).toHaveTextContent('cargo test -p meridian-core')
+    await userEvent.click(within(cmdView).getByRole('button', { name: /Run Command/ }))
+    const cmdPanel = panel(cmdView)
+    expect(cmdPanel.querySelector('[data-slot="command-code"]')).toHaveTextContent('cargo test -p meridian-core')
+    expect(cmdPanel.querySelector('[data-slot="chat-tool-panel-title"]')).toHaveTextContent('Run core tests')
+    expect(cmdPanel.querySelector('[data-slot="tool-args-meta"]')).toHaveTextContent('Working Directory')
+    expect(cmdPanel.querySelector('[data-slot="tool-args-meta"]')?.textContent).not.toContain('toolSummary')
+
+    // 3. edit_file with Path / Target / Replacement renders FileDiffCard and hides raw fields
+    const { container: editView } = inBubble(
+      <ToolCallBlock
+        data={call('edit_file', { Path: 'C:/repo/src/a.rs', Target: 'old_line', Replacement: 'new_line' }, 'completed')}
+      />,
+    )
+    expect(editView.querySelector('[data-slot="path-name"]')).toHaveTextContent('a.rs')
+    expect(editView.querySelector('[data-slot="file-diff-added"]')).toHaveTextContent('+1')
+    expect(editView.querySelector('[data-slot="file-diff-removed"]')).toHaveTextContent('-1')
+    await userEvent.click(within(editView).getByRole('button', { name: /Edit File/ }))
+    expect(panel(editView).querySelector('[data-slot="file-diff"]')).toBeInTheDocument()
+    expect(panel(editView).querySelector('[data-slot="tool-args-list"]')).toBeNull()
+
+    // 4. search_web completed with empty replay result stays output-available (not output-error)
+    const { container: webView } = inBubble(
+      <ToolCallBlock
+        data={call('search_web', { query: 'antigravity acp', domain: 'antigravity.google' }, 'completed', {
+          result: '',
+        })}
+      />,
+    )
+    expect(webView.querySelector('[data-slot="chat-tool"]')).toHaveAttribute('data-state', 'output-available')
+    expect(webView.querySelector('[data-slot="web-search-domain"]')).toHaveTextContent('antigravity.google')
+
+    // 5. ask_question with string[] options and empty replay result shows questions cleanly
+    const { container: askView } = inBubble(
+      <ToolCallBlock
+        data={call(
+          'ask_question',
+          {
+            questions: [{ question: 'Which mode?', options: ['Strict ACP v1', 'Custom'], is_multi_select: false }],
+          },
+          'completed',
+          { result: '' },
+        )}
+      />,
+    )
+    expect(askView.querySelector('[data-slot="ask-user-summary"]')).toHaveTextContent('Which mode?')
+    await userEvent.click(within(askView).getByRole('button', { name: /Question/ }))
+    expect(panel(askView).querySelector('[data-slot="ask-user-answer-question"]')).toHaveTextContent('Which mode?')
+    expect(panel(askView).querySelector('[data-slot="ask-user-answer-value"]')).toHaveTextContent(
+      'Strict ACP v1 · Custom',
+    )
+
+    // 6. update_focus displays translated label and focus text
+    const { container: focusView } = inBubble(
+      <ToolCallBlock
+        data={call('update_focus', { focus: 'Inspecting shared vendor capacity' }, 'error', {
+          result: 'unknown tool: "update_focus"',
+        })}
+      />,
+    )
+    expect(focusView.querySelector('[data-slot="tool-label"]')).toHaveTextContent('Update Focus')
+    expect(focusView.querySelector('[data-slot="tool-arg"]')).toHaveTextContent('Inspecting shared vendor capacity')
+  })
 })

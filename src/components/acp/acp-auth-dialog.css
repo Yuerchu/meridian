@@ -1,0 +1,55 @@
+.m-acp-auth {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.m-acp-auth__methods {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.m-acp-auth__method {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+}
+
+.m-acp-auth__method-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.m-acp-auth__method-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.m-acp-auth__method-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.m-acp-auth__method-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.m-acp-auth__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}

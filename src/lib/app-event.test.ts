@@ -243,4 +243,47 @@ describe('closed first-party event contracts', () => {
     )
     expect(() => parseAppEventPayload('future-channel', {})).toThrow('unknown app event channel')
   })
+
+  it('validates acp-auth-required and acp-terminal-auth events strictly', () => {
+    const authRequired = {
+      agent_id: 'antigravity',
+      agent_name: 'Antigravity',
+      conversation_id: 'conv-1',
+      methods: [
+        {
+          id: 'terminal-login',
+          name: 'Log in with Google',
+          description: null,
+          method_type: 'terminal',
+          args: ['--login'],
+          env: {},
+          sensitive_env_keys: [],
+        },
+      ],
+      supports_logout: true,
+      supports_terminal_auth: true,
+    }
+    expect(parseAppEventPayload('acp-auth-required', authRequired)).toEqual(authRequired)
+    expect(() => parseAppEventPayload('acp-auth-required', { ...authRequired, extra: true })).toThrow(
+      'must contain exactly',
+    )
+
+    expect(
+      parseAppEventPayload('acp-terminal-auth', {
+        kind: 'output',
+        auth_session_id: 'auth-1',
+        data: 'Open browser...',
+      }),
+    ).toEqual({ kind: 'output', auth_session_id: 'auth-1', data: 'Open browser...' })
+
+    expect(
+      parseAppEventPayload('acp-terminal-auth', {
+        kind: 'exited',
+        auth_session_id: 'auth-1',
+        exit_code: 0,
+        success: true,
+        error: null,
+      }),
+    ).toEqual({ kind: 'exited', auth_session_id: 'auth-1', exit_code: 0, success: true, error: null })
+  })
 })

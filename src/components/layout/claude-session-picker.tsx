@@ -2,9 +2,12 @@ import './claude-session-picker.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { open } from '@tauri-apps/plugin-dialog'
+import { Checkbox } from '@/components/yuerchu-ui/components/checkbox/checkbox'
 import { Spinner } from '@/components/yuerchu-ui/components/spinner/spinner'
 import { SearchField } from '@/components/yuerchu-ui/components/search-field/search-field'
 import { Dialog, DialogFooter } from '@/components/yuerchu-ui/components/dialog/dialog'
+import { Select } from '@/components/yuerchu-ui/components/select/select'
+import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
 import { Tooltip, TooltipTrigger } from '@/components/yuerchu-ui/components/tooltip/tooltip'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { FolderOpen, X } from '@keyline-icons/react/two-tone'
@@ -13,43 +16,24 @@ import { api } from '@/api'
 import { can } from '@/lib/capabilities'
 import { HostedAgentGlyph } from '@/components/ui/agent-icon'
 import { useRelativeTime } from '@/hooks/use-relative-time'
-import type { AcpDiscoveredSessionInfoResponse } from '@/types'
+import type { AcpAgentInfoResponse, AcpDiscoveredSessionInfoResponse, ProjectInfoResponse } from '@/types'
 import { titleIfTruncated } from '@/lib/truncation'
 
-/**
- * How many rows are drawn at once.
- *
- * Not a page size — there is no second page. The list is sorted by recency and
- * the search box is how anything below the cut is reached; what is left over is
- * counted under the list so nobody is looking for a session that is silently
- * not being drawn.
- */
 const VISIBLE_LIMIT = 100
+const ALL_PROJECTS_KEY = '__all__'
 
 /**
- * The Claude Code sessions on this machine, and what to do with one.
- *
- * Two jobs from one list, because it is the same question asked twice:
- *
- * - `import` takes a session over and gives it a conversation here, transcript
- *   and all. This is how a session started in a terminal moves in.
- * - `attach` points a conversation that already exists at a session, writing
- *   nothing but the id. For a conversation from before Meridian recorded them,
- *   which otherwise starts a blank agent under a transcript it cannot see.
- *
- * A dialog rather than a panel in the sidebar: the default scope is every
- * project on the machine, which on a working laptop is dozens of rows that need
- * a search box and enough width for a path.
- *
- * **Sessions Meridian already owns are shown, not hidden.** The adapter cannot
- * be asked to leave them out, and hiding them would make "where did that
- * session go" a question with no answer on screen.
+ * Discovered ACP sessions on this machine, supporting single/batch import and
+ * attaching an existing conversation to a session on disk.
  */
 export function ClaudeSessionPicker({
   isOpen,
   onOpenChange,
   mode,
   conversationId,
+  initialAgentId,
+  initialFolder,
+  projects,
   onOpenConversation,
 }: {
   isOpen: boolean
@@ -57,50 +41,54 @@ export function ClaudeSessionPicker({
   mode: 'import' | 'attach'
   /** The conversation being attached to. Only read in `attach` mode. */
   conversationId?: string | null
-  /**
-   * Go to a conversation that owns the row that was clicked.
-   *
-   * The only navigation here. An import does not jump to what it just made —
-   * the sidebar gains the row on its own (both operations emit
-   * `conversation-updated`), and pulling several in at a sitting is the point
-   * of leaving the dialog open.
-   */
+  /** Optional ACP agent id pre-selected by the caller (e.g. from a harness submenu). */
+  initialAgentId?: string | null
+  /** Optional directory scope pre-selected by the caller (e.g. active local project). */
+  initialFolder?: string | null
+  /** Local projects offered as quick directory filters in `import` mode. */
+  projects?: ProjectInfoResponse[]
   onOpenConversation?: (conversationId: string) => void
 }) {
   const { t } = useTranslation()
   const relative = useRelativeTime()
 
+  const [agents, setAgents] = useState<AcpAgentInfoResponse[]>([])
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)
   const [sessions, setSessions] = useState<AcpDiscoveredSessionInfoResponse[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   /** The directory the list is narrowed to. Empty means every project. */
   const [folder, setFolder] = useState('')
-  /** Which row is being acted on. One at a time: each import starts an adapter
-   *  and reads a whole session, and a row that quietly queued behind another
-   *  would look like nothing happened. */
+  /** Which row is currently importing/attaching. */
   const [busy, setBusy] = useState<string | null>(null)
-  const [rowError, setRowError] = useState<{ sessionId: string; message: string } | null>(null)
+  /** Active batch import progress, or `null` when idle. */
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null)
+  /** Selected session ids for batch import. */
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set())
+  /** Per-row errors so one failed import in a batch never hides the rest. */
+  const [rowErrors, setRowErrors] = useState<ReadonlyMap<string, string>>(() => new Map())
   /** Sessions that came back as a tail rather than whole. */
   const [truncated, setTruncated] = useState<ReadonlySet<string>>(() => new Set())
-  /**
-   * Which fetch is the current one.
-   *
-   * Every load is an adapter start, so two of them are seconds apart and
-   * routinely land out of order — narrow to a folder while the whole-machine
-   * list is still coming and the wide one arrives last, over the top of the
-   * narrow one, under a header still naming the folder. Worse when the first
-   * one *failed*: the good list lands and then the stale error covers it, and
-   * in a mode with neither the folder button nor the clear button there is
-   * nothing left on screen that can ask again.
-   */
   const generation = useRef(0)
+  const cancelBatchRef = useRef(false)
 
-  const load = useCallback(async (scope: string) => {
+  const localProjects = useMemo(
+    () =>
+      (projects ?? []).filter(
+        (p): p is ProjectInfoResponse & { path: string } => p.source_type === 'local' && !!p.path,
+      ),
+    [projects],
+  )
+
+  const load = useCallback(async (scope: string, agentId: string | null) => {
     const mine = ++generation.current
+    cancelBatchRef.current = true
+    setBatchProgress(null)
+    setSelectedIds(new Set())
     setSessions(null)
     setError(null)
     try {
-      const listed = await api.acp.listSessions({ cwd: scope.trim() || null })
+      const listed = await api.acp.listSessions({ agent_id: agentId, cwd: scope.trim() || null })
       if (generation.current !== mine) return
       setSessions(listed)
     } catch (err) {
@@ -109,82 +97,113 @@ export function ClaudeSessionPicker({
     }
   }, [])
 
-  // Opening in `attach` mode starts from the conversation's own directory: the
-  // session it lost is the one that ran there, and the whole-machine list is
-  // the wrong place to go looking for it.
   useEffect(() => {
     if (!isOpen) return
     let cancelled = false
     const start = async () => {
-      let scope = ''
+      let scope = initialFolder?.trim() ?? ''
+      let targetAgentId: string | null = initialAgentId ?? null
+      const listedAgents = await api.acp
+        .listAgents()
+        .then((rows) => rows.filter((a) => a.enabled))
+        .catch(() => [] as AcpAgentInfoResponse[])
+      if (cancelled) return
+      setAgents(listedAgents)
+
       if (mode === 'attach' && conversationId) {
-        // A conversation with no record falls back to the whole machine, which
-        // is the honest answer: nothing here says where to look.
         const record = await api.acp.getSession({ conversation_id: conversationId }).catch(() => null)
         scope = record?.cwd ?? ''
+        targetAgentId = record?.agent_id ?? null
+      } else if (listedAgents.length > 0) {
+        const matched = targetAgentId ? listedAgents.find((a) => a.id === targetAgentId) : undefined
+        const def = matched ?? listedAgents.find((a) => a.is_default) ?? listedAgents[0]
+        targetAgentId = def?.id ?? null
       }
       if (cancelled) return
+      setSelectedAgentId(targetAgentId)
       setQuery('')
-      setRowError(null)
-      // Reopened, so nothing here is acting on anything. Left over from a
-      // previous opening it would be a row stuck at its spinner and, because
-      // `act` refuses to start while one is set, a dialog where no row can be
-      // clicked at all.
+      setRowErrors(new Map())
+      setSelectedIds(new Set())
+      setBatchProgress(null)
       setBusy(null)
       setFolder(scope)
-      await load(scope)
+      await load(scope, targetAgentId)
     }
     void start()
     return () => {
       cancelled = true
-      // Retires whatever `start` was about to ask for as well as anything
-      // already in flight. Reading the ref at cleanup time is the point here,
-      // not the hazard the rule is about: this is a counter being advanced, not
-      // a node whose identity may have changed since mount.
+      cancelBatchRef.current = true
       // eslint-disable-next-line react-hooks/exhaustive-deps
       generation.current++
     }
-  }, [isOpen, mode, conversationId, load])
+  }, [isOpen, mode, conversationId, initialAgentId, initialFolder, load])
 
   const { rows, hidden } = useMemo(() => {
     const needle = query.trim().toLowerCase()
     const matching = (sessions ?? []).filter(
       (s) => !needle || (s.title ?? '').toLowerCase().includes(needle) || s.cwd.toLowerCase().includes(needle),
     )
-    // Most recently worked on first, and a session with no timestamp last
-    // rather than first — an unknown time is not a recent one.
     matching.sort((a, b) => stamp(b.updated_at) - stamp(a.updated_at))
-    // Measured: 596 sessions on one working laptop, and every one of them is a
-    // React Aria Button that re-renders on each keystroke in the search box.
-    // Cut to the most recent, with the remainder counted out loud rather than
-    // silently dropped — the search is what reaches the rest, and it says so.
     return { rows: matching.slice(0, VISIBLE_LIMIT), hidden: Math.max(0, matching.length - VISIBLE_LIMIT) }
   }, [sessions, query])
 
-  /** Narrow, widen, or try the same scope again. */
-  const scopeTo = (scope: string) => {
+  const importableRows = useMemo(() => (mode === 'import' ? rows.filter((s) => s.owned_by === null) : []), [mode, rows])
+
+  const selectedVisible = useMemo(
+    () => importableRows.filter((s) => selectedIds.has(s.session_id)),
+    [importableRows, selectedIds],
+  )
+
+  const allSelected = importableRows.length > 0 && selectedVisible.length === importableRows.length
+  const someSelected = selectedVisible.length > 0 && !allSelected
+
+  const scopeTo = (scope: string, nextAgentId: string | null = selectedAgentId) => {
     setFolder(scope)
-    // A row's failure belongs to a row that is about to be replaced. Left
-    // behind it reattaches to whichever session lands in that position.
-    setRowError(null)
-    void load(scope)
+    setSelectedAgentId(nextAgentId)
+    setRowErrors(new Map())
+    setSelectedIds(new Set())
+    void load(scope, nextAgentId)
   }
+
+  const selectedAgent = useMemo(() => agents.find((a) => a.id === selectedAgentId) ?? null, [agents, selectedAgentId])
+
+  const matchedProjectKey = useMemo(() => {
+    if (!folder) return ALL_PROJECTS_KEY
+    const found = localProjects.find((p) => p.path === folder)
+    return found ? found.id : null
+  }, [folder, localProjects])
 
   const browse = async () => {
     const selected = await open({ directory: true, multiple: false }).catch(() => null)
     if (typeof selected === 'string') scopeTo(selected)
   }
 
+  const toggleRowSelection = (sessionId: string, selected: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (selected) next.add(sessionId)
+      else next.delete(sessionId)
+      return next
+    })
+  }
+
+  const toggleSelectAll = (checked: boolean) => {
+    setSelectedIds(() => {
+      if (!checked) return new Set()
+      return new Set(importableRows.map((s) => s.session_id))
+    })
+  }
+
   const act = async (session: AcpDiscoveredSessionInfoResponse) => {
-    if (busy) return
-    // The same generation the loads are counted by, read here for a different
-    // reason: an attach is a round trip to an adapter, and the user can close
-    // this dialog and open it again inside it. The late answer would then close
-    // the dialog they had just reopened, and — in `import` mode — revise a list
-    // belonging to another scope. Nothing below may touch state without asking.
+    if (busy || batchProgress) return
     const mine = generation.current
     setBusy(session.session_id)
-    setRowError(null)
+    setRowErrors((prev) => {
+      if (!prev.has(session.session_id)) return prev
+      const next = new Map(prev)
+      next.delete(session.session_id)
+      return next
+    })
     try {
       if (mode === 'attach') {
         if (!conversationId) return
@@ -197,33 +216,83 @@ export function ClaudeSessionPicker({
         onOpenChange(false)
       } else {
         const created = await api.acp.importSession({
+          agent_id: selectedAgentId,
           session_id: session.session_id,
           cwd: session.cwd,
           title: session.title,
           updated_at: session.updated_at,
         })
         if (generation.current !== mine) return
-        // The row is now owned, so the list has to say so — the dialog stays
-        // open because pulling in several at a sitting is the point of it.
         setSessions((current) =>
           (current ?? []).map((s) =>
             s.session_id === session.session_id ? { ...s, owned_by: created.conversation_id } : s,
           ),
         )
-        // The one thing about this import the user cannot find out anywhere
-        // else. Kept on the row rather than shown once and dismissed: it is a
-        // fact about that session, and importing five in a row would otherwise
-        // scroll it away.
+        setSelectedIds((prev) => {
+          if (!prev.has(session.session_id)) return prev
+          const next = new Set(prev)
+          next.delete(session.session_id)
+          return next
+        })
         if (created.truncated) setTruncated((prior) => new Set(prior).add(session.session_id))
       }
     } catch (err) {
       if (generation.current !== mine) return
-      setRowError({ sessionId: session.session_id, message: String(err) })
+      setRowErrors((prev) => new Map(prev).set(session.session_id, String(err)))
     } finally {
-      // Only the generation that set it clears it. A newer opening has already
-      // reset `busy` above, and clearing it from here would release whichever
-      // row that one is working on.
       if (generation.current === mine) setBusy(null)
+    }
+  }
+
+  const runBatchImport = async () => {
+    if (busy || batchProgress || selectedVisible.length === 0) return
+    const mine = generation.current
+    const targets = [...selectedVisible]
+    cancelBatchRef.current = false
+    setBatchProgress({ done: 0, total: targets.length })
+
+    for (let i = 0; i < targets.length; i++) {
+      if (cancelBatchRef.current || generation.current !== mine) break
+      const session = targets[i]
+      setBusy(session.session_id)
+      setRowErrors((prev) => {
+        if (!prev.has(session.session_id)) return prev
+        const next = new Map(prev)
+        next.delete(session.session_id)
+        return next
+      })
+      try {
+        const created = await api.acp.importSession({
+          agent_id: selectedAgentId,
+          session_id: session.session_id,
+          cwd: session.cwd,
+          title: session.title,
+          updated_at: session.updated_at,
+        })
+        if (generation.current !== mine) return
+        setSessions((current) =>
+          (current ?? []).map((s) =>
+            s.session_id === session.session_id ? { ...s, owned_by: created.conversation_id } : s,
+          ),
+        )
+        setSelectedIds((prev) => {
+          const next = new Set(prev)
+          next.delete(session.session_id)
+          return next
+        })
+        if (created.truncated) setTruncated((prior) => new Set(prior).add(session.session_id))
+      } catch (err) {
+        if (generation.current !== mine) return
+        setRowErrors((prev) => new Map(prev).set(session.session_id, String(err)))
+      }
+      if (generation.current === mine) {
+        setBatchProgress({ done: i + 1, total: targets.length })
+      }
+    }
+
+    if (generation.current === mine) {
+      setBusy(null)
+      setBatchProgress(null)
     }
   }
 
@@ -234,19 +303,57 @@ export function ClaudeSessionPicker({
       size="lg"
       heading={
         <span className="m-session-picker__heading">
-          <HostedAgentGlyph size={18} />
+          <HostedAgentGlyph size={18} builtinKind={selectedAgent?.builtin_kind ?? null} />
           {t(mode === 'attach' ? 'sessionPicker.attachHeading' : 'sessionPicker.importHeading')}
         </span>
       }
       description={t(mode === 'attach' ? 'sessionPicker.attachHint' : 'sessionPicker.importHint')}
     >
-      {/* `min-height: 0` is what lets the list below shrink and scroll inside
-              the dialog rather than pushing it taller. */}
       <div data-slot="claude-session-picker" className="m-session-picker">
         <div data-slot="session-picker-toolbar" className="m-session-picker__toolbar">
-          {/* SearchField, rather than an Input with an icon stuck on the
-                  front: it brings the magnifier, the clear button and Escape
-                  clearing the field with it. */}
+          {mode === 'import' && agents.length > 1 && (
+            <Select
+              size="sm"
+              aria-label={t('sidebar.hostedSessionAgent')}
+              selectedKey={selectedAgentId}
+              isDisabled={batchProgress !== null}
+              onSelectionChange={(key) => {
+                if (typeof key === 'string') scopeTo(folder, key)
+              }}
+            >
+              {agents.map((agent) => (
+                <ListBoxItem key={agent.id} id={agent.id} textValue={agent.name}>
+                  {agent.name}
+                </ListBoxItem>
+              ))}
+            </Select>
+          )}
+          {mode === 'import' && localProjects.length > 0 && (
+            <Select
+              size="sm"
+              aria-label={t('sessionPicker.projectScope')}
+              selectedKey={matchedProjectKey}
+              placeholder={folder ? leafOf(folder) : t('sessionPicker.allProjects')}
+              isDisabled={batchProgress !== null}
+              onSelectionChange={(key) => {
+                if (key === ALL_PROJECTS_KEY) {
+                  scopeTo('')
+                } else if (typeof key === 'string') {
+                  const chosen = localProjects.find((p) => p.id === key)
+                  if (chosen) scopeTo(chosen.path)
+                }
+              }}
+            >
+              <ListBoxItem id={ALL_PROJECTS_KEY} textValue={t('sessionPicker.allProjects')}>
+                {t('sessionPicker.allProjects')}
+              </ListBoxItem>
+              {localProjects.map((project) => (
+                <ListBoxItem key={project.id} id={project.id} textValue={project.name}>
+                  {project.name}
+                </ListBoxItem>
+              ))}
+            </Select>
+          )}
           <div className="m-session-picker__search">
             <SearchField
               aria-label={t('sessionPicker.search')}
@@ -255,11 +362,13 @@ export function ClaudeSessionPicker({
               placeholder={t('sessionPicker.search')}
             />
           </div>
-          {/* The adapter runs on the machine the backend is on, so a picker
-                  showing this device's folders points at the wrong filesystem —
-                  the same split a project's path has. */}
           {can.browseForDirectory && (
-            <Button icon={<FolderOpen />} variant="secondary" onPress={() => void browse()}>
+            <Button
+              icon={<FolderOpen />}
+              variant="secondary"
+              isDisabled={batchProgress !== null}
+              onPress={() => void browse()}
+            >
               {t('sessionPicker.folder')}
             </Button>
           )}
@@ -270,6 +379,7 @@ export function ClaudeSessionPicker({
                 size="sm"
                 variant="ghost"
                 aria-label={t('sessionPicker.allProjects')}
+                isDisabled={batchProgress !== null}
                 onPress={() => scopeTo('')}
               />
               <Tooltip>{t('sessionPicker.allProjects')}</Tooltip>
@@ -282,11 +392,49 @@ export function ClaudeSessionPicker({
           </p>
         )}
 
-        {/* The live region is the container, not the placeholder inside it.
-                Announcing happens when a region that is *already* on the page
-                changes; hung on the spinner it would be unmounted at the exact
-                moment there was something to say, so "12 sessions" was never
-                read out and neither was an empty search. */}
+        {mode === 'import' && importableRows.length > 0 && (
+          <div data-slot="session-picker-batch" className="m-session-picker__batch">
+            <Checkbox
+              isSelected={allSelected}
+              isIndeterminate={someSelected}
+              isDisabled={batchProgress !== null}
+              onChange={toggleSelectAll}
+            >
+              {t('sessionPicker.selectAll', { count: importableRows.length })}
+            </Checkbox>
+            <div className="m-session-picker__batch-actions">
+              {batchProgress ? (
+                <>
+                  <span className="m-session-picker__muted">
+                    {t('sessionPicker.batchImporting', {
+                      done: batchProgress.done,
+                      total: batchProgress.total,
+                    })}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => {
+                      cancelBatchRef.current = true
+                    }}
+                  >
+                    {t('sessionPicker.batchStop')}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  isDisabled={selectedVisible.length === 0 || busy !== null}
+                  onPress={() => void runBatchImport()}
+                >
+                  {t('sessionPicker.batchImport', { count: selectedVisible.length })}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div
           data-slot="session-picker-list"
           role="status"
@@ -294,28 +442,16 @@ export function ClaudeSessionPicker({
           aria-busy={sessions === null}
           className="m-session-picker__list"
         >
-          {/* The failure is asked about *first*, and that ordering is the
-                  whole of whether this state is reachable: a load clears
-                  `sessions` on the way in and only sets `error` on the way out,
-                  so a spinner branch tested ahead of it wins for ever and a
-                  failed list simply spins.
-
-                  With a retry, because the other way back is closing the dialog
-                  and reopening it — another adapter start — and in the modes
-                  with neither a folder button nor a clear button there is
-                  otherwise nothing on screen that can ask again. */}
           {error ? (
             <div data-slot="session-picker-error" className="m-session-picker__error">
               <p data-slot="session-picker-error-message" role="alert" className="m-session-picker__error-message">
                 {error}
               </p>
-              <Button size="sm" variant="secondary" onPress={() => void load(folder)}>
+              <Button size="sm" variant="secondary" onPress={() => void load(folder, selectedAgentId)}>
                 {t('sessionPicker.retry')}
               </Button>
             </div>
           ) : sessions === null ? (
-            // Starting an adapter takes seconds — on a machine that has
-            // never run it, long enough to download the package first.
             <div data-slot="session-picker-loading" className="m-session-picker__loading">
               <Spinner />
               <span data-slot="session-picker-loading-label" className="m-session-picker__muted">
@@ -338,13 +474,12 @@ export function ClaudeSessionPicker({
                   session={session}
                   mode={mode}
                   conversationId={conversationId ?? null}
+                  selected={selectedIds.has(session.session_id)}
+                  onToggleSelect={(checked) => toggleRowSelection(session.session_id, checked)}
                   busy={busy === session.session_id}
-                  disabled={busy !== null}
-                  error={rowError && rowError.sessionId === session.session_id ? rowError.message : null}
+                  disabled={busy !== null || batchProgress !== null}
+                  error={rowErrors.get(session.session_id) ?? null}
                   truncated={truncated.has(session.session_id)}
-                  // Through `stamp` rather than straight off the field: an
-                  // unreadable timestamp is 0 there, and formatting that
-                  // would put 1970 on the row instead of nothing.
                   when={stamp(session.updated_at) > 0 ? relative(stamp(session.updated_at)) : null}
                   onAct={() => void act(session)}
                   onOpen={() => {
@@ -377,6 +512,8 @@ function SessionRow({
   session,
   mode,
   conversationId,
+  selected,
+  onToggleSelect,
   busy,
   disabled,
   error,
@@ -388,10 +525,11 @@ function SessionRow({
   session: AcpDiscoveredSessionInfoResponse
   mode: 'import' | 'attach'
   conversationId: string | null
+  selected: boolean
+  onToggleSelect: (selected: boolean) => void
   busy: boolean
   disabled: boolean
   error: string | null
-  /** This one came back as a tail. Said on the row, not in a notification. */
   truncated: boolean
   when: string | null
   onAct: () => void
@@ -400,21 +538,21 @@ function SessionRow({
   const { t } = useTranslation()
   const mine = session.owned_by !== null && session.owned_by === conversationId
   const taken = session.owned_by !== null && !mine
+  const title = session.title?.trim() || leafOf(session.cwd)
 
   return (
-    // `aria-busy` on the row, not on the button: React Aria filters everything
-    // but the labelable aria props off a Button, so it would be dropped there —
-    // and the row is what is working anyway.
     <li data-slot="session-row" aria-busy={busy} className="m-session-picker__row">
+      {mode === 'import' && !taken && !mine && (
+        <Checkbox
+          aria-label={t('sessionPicker.selectRow', { title })}
+          isSelected={selected}
+          isDisabled={disabled}
+          onChange={onToggleSelect}
+        />
+      )}
       <div data-slot="session-row-body" className="m-session-picker__row-body">
-        {/* `--text` explicitly so any inherited secondary colour from a
-            container leaves the title distinct from the path beneath it.
-
-            An empty title is the same as none: the adapter sanitises whatever
-            the SDK summarised, and a row with a blank first line is one nobody
-            can tell from its neighbour. */}
         <p data-slot="session-title" onPointerEnter={titleIfTruncated} className="m-session-picker__row-title">
-          {session.title?.trim() || leafOf(session.cwd)}
+          {title}
         </p>
         <p data-slot="session-row-path" onPointerEnter={titleIfTruncated} className="m-session-picker__row-path">
           {session.cwd}
@@ -436,9 +574,6 @@ function SessionRow({
           {t('sessionPicker.current')}
         </span>
       ) : taken && mode === 'attach' ? (
-        // Two conversations pointing at one session would be two transcripts
-        // written from the same place, so the row says why rather than failing
-        // when it is pressed.
         <span data-slot="session-row-taken" className="m-session-picker__row-status">
           {t('sessionPicker.taken')}
         </span>
@@ -447,15 +582,7 @@ function SessionRow({
           {t('sessionPicker.alreadyImported')}
         </Button>
       ) : (
-        // The label stays while the spinner is up. Swapped for it, the button
-        // is both disabled and nameless for the length of an adapter start,
-        // which to a screen reader is a control that has stopped existing.
         <Button size="sm" variant="secondary" onPress={onAct} isDisabled={disabled}>
-          {/* Hidden from the accessibility tree: Spinner carries
-              `aria-label="Loading"`, which would rename the button to "Loading
-              Import" for the length of an adapter start. The row's `aria-busy`
-              says the same thing without the control changing its name under
-              the reader. */}
           {busy && (
             <span data-slot="session-row-spinner" aria-hidden>
               <Spinner size="sm" />
@@ -468,13 +595,13 @@ function SessionRow({
   )
 }
 
-/** An ISO instant as a number, with an unreadable or absent one sorting last. */
 function stamp(iso: string | null): number {
   if (!iso) return 0
-  const at = Date.parse(iso)
-  return Number.isNaN(at) ? 0 : at
+  const parsed = Date.parse(iso)
+  return Number.isNaN(parsed) ? 0 : parsed
 }
 
-function leafOf(cwd: string): string {
-  return cwd.split(/[/\\]/).filter(Boolean).pop() ?? cwd
+function leafOf(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] ?? path
 }

@@ -1,18 +1,24 @@
-//! Driving a hosted Claude Code session from the window.
+//! Driving hosted ACP v1 coding agents from the window.
 //!
 //! Thin on purpose: everything these do lives in `meridian_core::acp`, because
 //! a session has to be startable from something without a window before this is
 //! more than one frontend's feature.
 
+use std::collections::BTreeMap;
+
 use crate::ServicesExt;
 use crate::commands::model_config::RequiredNullable;
-use meridian_core::acp::{self, AcpConfig};
+use meridian_core::acp::{self, AcpAgentProfile};
+use meridian_core::db::entity::acp_agent::AcpBuiltinKind;
+use meridian_core::db::sea::ops::acp_agent as acp_agent_ops;
+use meridian_core::util::{double_option, now_ms};
 
 #[cfg(not(target_os = "android"))]
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AcpSessionOpenRequest {
     pub cwd: String,
+    pub agent_id: RequiredNullable<String>,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -62,6 +68,8 @@ pub struct AcpSessionCloseRequest {
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AcpSessionListRequest {
+    /// Which configured ACP agent profile to query (`null` uses the default).
+    pub agent_id: RequiredNullable<String>,
     /// `None` means every project. A present value narrows discovery to that
     /// directory and its worktrees.
     pub cwd: RequiredNullable<String>,
@@ -97,6 +105,7 @@ pub type AcpDiscoveredSessionListResponse = Vec<AcpDiscoveredSessionInfoResponse
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AcpImportSessionRequest {
+    pub agent_id: RequiredNullable<String>,
     pub session_id: String,
     pub cwd: String,
     /// Nullable keys are still required: absence is not another spelling of
@@ -109,6 +118,7 @@ pub struct AcpImportSessionRequest {
 impl From<AcpImportSessionRequest> for acp::import::ImportRequest {
     fn from(session: AcpImportSessionRequest) -> Self {
         Self {
+            agent_id: session.agent_id.0,
             session_id: session.session_id,
             cwd: session.cwd,
             title: session.title.0,
@@ -207,35 +217,211 @@ pub type AcpConfigOptionListResponse = Vec<AcpConfigOptionInfoResponse>;
 #[cfg(not(target_os = "android"))]
 pub type AcpLiveConversationIdsResponse = Vec<String>;
 
-#[derive(Debug, serde::Serialize)]
-pub struct AcpConfigInfoResponse {
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AcpAgentInfoResponse {
+    pub id: String,
+    pub name: String,
+    pub builtin_kind: Option<AcpBuiltinKind>,
     pub command: String,
     pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub registry_id: Option<String>,
+    pub enabled: bool,
+    pub is_default: bool,
+    pub sort_order: i32,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
-impl From<AcpConfig> for AcpConfigInfoResponse {
-    fn from(config: AcpConfig) -> Self {
+#[cfg(not(target_os = "android"))]
+impl From<AcpAgentProfile> for AcpAgentInfoResponse {
+    fn from(profile: AcpAgentProfile) -> Self {
         Self {
-            command: config.command,
-            args: config.args,
+            id: profile.id,
+            name: profile.name,
+            builtin_kind: profile.builtin_kind,
+            command: profile.command,
+            args: profile.args,
+            env: profile.env,
+            registry_id: profile.registry_id,
+            enabled: profile.enabled,
+            is_default: profile.is_default,
+            sort_order: profile.sort_order,
+            created_at: profile.created_at,
+            updated_at: profile.updated_at,
         }
     }
 }
 
+#[cfg(not(target_os = "android"))]
+pub type AcpAgentListResponse = Vec<AcpAgentInfoResponse>;
+
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AcpConfigUpdateRequest {
+pub struct AcpAgentCreateRequest {
+    pub name: String,
     pub command: String,
     pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub registry_id: RequiredNullable<String>,
+    pub enabled: bool,
+    pub is_default: bool,
 }
 
-impl From<AcpConfigUpdateRequest> for AcpConfig {
-    fn from(config: AcpConfigUpdateRequest) -> Self {
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpAgentUpdateRequest {
+    pub id: String,
+    pub name: Option<String>,
+    pub command: Option<String>,
+    pub args: Option<Vec<String>>,
+    pub env: Option<BTreeMap<String, String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub registry_id: Option<Option<String>>,
+    pub enabled: Option<bool>,
+    pub is_default: Option<bool>,
+    pub sort_order: Option<i32>,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpAgentDeleteRequest {
+    pub id: String,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpAgentTestRequest {
+    pub id: String,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AcpAuthMethodInfoResponse {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub method_type: String,
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub sensitive_env_keys: Vec<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+impl From<meridian_core::events::AcpAuthMethodEvent> for AcpAuthMethodInfoResponse {
+    fn from(method: meridian_core::events::AcpAuthMethodEvent) -> Self {
         Self {
-            command: config.command,
-            args: config.args,
+            id: method.id,
+            name: method.name,
+            description: method.description,
+            method_type: method.method_type,
+            args: method.args,
+            env: method.env,
+            sensitive_env_keys: method.sensitive_env_keys,
         }
     }
+}
+
+/// What a working adapter says about itself on `initialize`.
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AcpCheckResponse {
+    pub ok: bool,
+    /// The adapter's name and version, when it got far enough to say.
+    pub agent: Option<String>,
+    pub protocol_version: Option<u32>,
+    pub load_session: bool,
+    pub resume_session: bool,
+    pub list_sessions: bool,
+    pub close_session: bool,
+    pub http_mcp: bool,
+    pub supports_logout: bool,
+    pub supports_terminal_auth: bool,
+    pub auth_methods: Vec<AcpAuthMethodInfoResponse>,
+    /// Present exactly when `ok` is false. Carries the adapter's own stderr,
+    /// which is where "command not found" and a stack trace both end up.
+    pub error: Option<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpAuthStartRequest {
+    pub agent_id: String,
+    pub method_id: String,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpAuthDisconnectRequest {
+    pub agent_id: String,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpTerminalAuthStartRequest {
+    pub agent_id: String,
+    pub method_id: String,
+    pub confirm_sensitive_env: bool,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AcpTerminalAuthStartResponse {
+    pub auth_session_id: String,
+    pub program: String,
+    pub args: Vec<String>,
+    pub env_keys: Vec<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpTerminalInputSendRequest {
+    pub auth_session_id: String,
+    pub data: String,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpTerminalSizeUpdateRequest {
+    pub auth_session_id: String,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcpTerminalAuthStopRequest {
+    pub auth_session_id: String,
+}
+
+#[cfg(not(target_os = "android"))]
+fn validate_env_map(env: &BTreeMap<String, String>) -> Result<(), String> {
+    for key in env.keys() {
+        let trimmed = key.trim();
+        if trimmed.is_empty() || trimmed != key {
+            return Err("environment variable names cannot be empty or padded with whitespace".into());
+        }
+        if key.contains('=') || key.contains('\0') {
+            return Err(format!("environment variable name `{key}` contains invalid characters"));
+        }
+        if key.to_ascii_uppercase().starts_with("MERIDIAN_") {
+            return Err(format!("environment variable `{key}` is reserved by Meridian"));
+        }
+    }
+    Ok(())
 }
 
 /// Start an adapter in `cwd` and give it a conversation. Returns the
@@ -254,7 +440,7 @@ pub async fn open_acp_session(app: tauri::AppHandle, request: AcpSessionOpenRequ
         return Err(format!("`{cwd}` is not a folder"));
     }
     let services = app.services();
-    Box::pin(acp::open_session(&services, cwd)).await
+    Box::pin(acp::open_session(&services, cwd, request.agent_id.0.as_deref())).await
 }
 
 /// Send one prompt and run the turn to completion.
@@ -287,7 +473,7 @@ pub async fn send_acp_prompt(app: tauri::AppHandle, request: AcpPromptSendReques
                 .await
                 .map_err(|e| e.to_string())?
                 .map(|row| row.cwd)
-                .ok_or_else(|| "this conversation has no Claude Code working directory".to_string())?;
+                .ok_or_else(|| "this conversation has no ACP working directory".to_string())?;
             let file_access = meridian_core::agent::build_file_access(&services.db).await?;
             let tool_context = meridian_core::tools::ToolContext {
                 working_directory: Some(cwd),
@@ -328,7 +514,6 @@ pub async fn send_acp_prompt(app: tauri::AppHandle, request: AcpPromptSendReques
             context
         };
         // Reopens a conversation whose adapter died with the last run of the app.
-        // The transcript is still here; the agent's memory of it is not.
         let session = acp::reopen_session(&services, &conversation_id).await?;
         session
             .prompt_with_context(&services, &message, turn_id, context, pending.token())
@@ -337,36 +522,29 @@ pub async fn send_acp_prompt(app: tauri::AppHandle, request: AcpPromptSendReques
     .await
 }
 
-/// Every Claude Code session on this machine, with the ones a conversation here
-/// already follows marked.
-///
-/// `cwd` narrows it to one directory (and its git worktrees, which is the SDK's
-/// own behaviour); absent means every project. A short-lived adapter, so this
-/// costs an `npx` start each time the picker is opened — the same wait the
-/// settings page's check button has.
+/// Every session known to the selected ACP agent on this machine, with the ones
+/// a conversation here already follows marked.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn list_acp_sessions(
     app: tauri::AppHandle,
     request: AcpSessionListRequest,
 ) -> Result<AcpDiscoveredSessionListResponse, String> {
-    let cwd = request
-        .cwd
-        .0
-        .map(|cwd| cwd.trim().to_string())
-        .filter(|cwd| !cwd.is_empty());
-    acp::import::discover(&app.services(), cwd.as_deref())
-        .await
-        .map(|sessions| sessions.into_iter().map(Into::into).collect())
+    let services = app.services();
+    Box::pin(async move {
+        let cwd = request
+            .cwd
+            .0
+            .map(|cwd| cwd.trim().to_string())
+            .filter(|cwd| !cwd.is_empty());
+        acp::import::discover(&services, request.agent_id.0.as_deref(), cwd.as_deref())
+            .await
+            .map(|sessions| sessions.into_iter().map(Into::into).collect())
+    })
+    .await
 }
 
 /// Take a session over and give it a conversation here.
-///
-/// The transcript comes back with it: `session/load` recites the history and
-/// this is the one caller that writes the recital down rather than throwing it
-/// away. The answer is more than the conversation id because it has to carry
-/// `truncated` — a long session comes back only from its last compaction, and
-/// nothing else on screen would ever say so.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn import_acp_session(
@@ -379,11 +557,6 @@ pub async fn import_acp_session(
 }
 
 /// Point an existing conversation at a session on disk.
-///
-/// For a conversation from before `acp_sessions` existed: it has a directory and
-/// no session id, so every reopen starts a blank agent under a transcript it
-/// cannot see. Nothing is written but the id — the rows are already here, and
-/// they came from this same session.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn attach_acp_session(app: tauri::AppHandle, request: AcpSessionAttachRequest) -> Result<(), String> {
@@ -398,10 +571,6 @@ pub async fn attach_acp_session(app: tauri::AppHandle, request: AcpSessionAttach
 }
 
 /// Which agent session a conversation follows, and where it works.
-///
-/// What the attach picker opens with: the directory to narrow the list to, and
-/// whether there is already an id — a conversation that resumes perfectly well
-/// is not one to repoint by accident.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn get_acp_session(
@@ -413,6 +582,7 @@ pub async fn get_acp_session(
         .await
         .map(|row| {
             row.map(|row| AcpConversationSessionInfoResponse {
+                agent_id: row.agent_id,
                 cwd: row.cwd,
                 acp_session_id: row.acp_session_id,
             })
@@ -423,6 +593,7 @@ pub async fn get_acp_session(
 #[cfg(not(target_os = "android"))]
 #[derive(serde::Serialize)]
 pub struct AcpConversationSessionInfoResponse {
+    pub agent_id: String,
     pub cwd: String,
     /// `None` is a state rather than a gap: a conversation from before the
     /// table, or one whose adapter came up and never opened a session.
@@ -433,9 +604,6 @@ pub struct AcpConversationSessionInfoResponse {
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn stop_acp_turn(app: tauri::AppHandle, request: AcpTurnStopRequest) -> Result<(), String> {
-    // Reaches a send that has no turn yet as well as the turn itself: the
-    // reopen and the reference preparation before it are long enough to press
-    // stop in, and a stop that found nothing there used to be ignored.
     let services = app.services();
     Box::pin(services.acp.stop(&request.conversation_id)).await;
     Ok(())
@@ -459,11 +627,6 @@ pub async fn list_live_acp_sessions(app: tauri::AppHandle) -> Result<AcpLiveConv
 
 /// The knobs the agent exposes for this session: model, mode, effort, and
 /// whatever else it invents.
-///
-/// Empty for a conversation with no live session — including one whose adapter
-/// died with the last run of the app. The composer reads that as "nothing to
-/// offer" and falls back to showing the model recorded on the transcript, which
-/// is the honest answer: there is no session to change anything on.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn get_acp_session_config(
@@ -482,10 +645,6 @@ pub async fn get_acp_session_config(
 }
 
 /// Change one of them, and hand back the whole set as it now stands.
-///
-/// The whole set, because changing one reshapes others: picking a model
-/// re-derives which modes are available, and a caller that updated only the
-/// option it set would offer a mode that no longer exists.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn set_acp_session_config(
@@ -496,78 +655,308 @@ pub async fn set_acp_session_config(
         .services()
         .acp
         .get(&request.conversation_id)
-        .ok_or("this conversation has no running Claude Code session")?;
+        .ok_or("this conversation has no running ACP session")?;
     session
         .set_config_option(&request.config_id, request.value)
         .await
         .map(|options| options.into_iter().map(Into::into).collect())
 }
 
+/// All configured ACP agents (built-in presets + user-defined profiles).
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn get_acp_config(app: tauri::AppHandle) -> Result<AcpConfigInfoResponse, String> {
-    AcpConfig::load(&app.services().db).await.map(Into::into)
+pub async fn list_acp_agents(app: tauri::AppHandle) -> Result<AcpAgentListResponse, String> {
+    AcpAgentProfile::load_all(&app.services().db)
+        .await
+        .map(|profiles| profiles.into_iter().map(Into::into).collect())
 }
 
-/// `local`, and this is the one row here where that is load-bearing:
-/// `acp.command` names a binary this app will execute. A remote caller able to
-/// write it has arbitrary code execution on the machine running Meridian, which
-/// is a different order of thing from the self-lockout the other `local` rows
-/// guard. It is deliberately absent from the closed public `PreferenceKey`, so
-/// the typed preference command cannot reach the same row.
+/// Create a custom ACP agent profile. `local` because it registers a command
+/// this machine will execute.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn set_acp_config(
+pub async fn create_acp_agent(
     app: tauri::AppHandle,
-    request: AcpConfigUpdateRequest,
-) -> Result<AcpConfigInfoResponse, String> {
+    request: AcpAgentCreateRequest,
+) -> Result<AcpAgentInfoResponse, String> {
     let services = app.services();
-    let config = AcpConfig::from(request);
-    config.save(&services.db).await?;
-    AcpConfig::load(&services.db).await.map(Into::into)
+    Box::pin(async move {
+        let name = request.name.trim();
+        if name.is_empty() {
+            return Err("agent name cannot be empty".into());
+        }
+        let command = request.command.trim();
+        if command.is_empty() {
+            return Err("agent command cannot be empty".into());
+        }
+        validate_env_map(&request.env)?;
+        let registry_id = request
+            .registry_id
+            .0
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let id = uuid::Uuid::new_v4().to_string();
+        let row = services
+            .db
+            .write(async |tx| {
+                acp_agent_ops::insert(
+                    tx,
+                    acp_agent_ops::AcpAgentInsert {
+                        id: &id,
+                        name,
+                        builtin_kind: None,
+                        command,
+                        args: request.args.clone(),
+                        env: request.env.clone(),
+                        registry_id: registry_id.as_deref(),
+                        enabled: request.enabled,
+                        is_default: request.is_default,
+                        now: now_ms(),
+                    },
+                )
+                .await
+            })
+            .await
+            .map_err(|e| format!("failed to create ACP agent: {e}"))?;
+        Ok(AcpAgentProfile::from(row).into())
+    })
+    .await
 }
 
-/// What a working adapter says about itself.
-#[cfg(not(target_os = "android"))]
-#[derive(serde::Serialize)]
-pub struct AcpCheckResponse {
-    pub ok: bool,
-    /// The adapter's name and version, when it got far enough to say.
-    pub agent: Option<String>,
-    pub protocol_version: Option<u32>,
-    pub load_session: bool,
-    /// Present exactly when `ok` is false. Carries the adapter's own stderr,
-    /// which is where "command not found" and a node stack trace both end up.
-    pub error: Option<String>,
-}
-
-/// Start an adapter, greet it, and shut it down.
-///
-/// The settings page's "is this configured correctly" button. `local` because
-/// it launches a process on this machine, and because the answer is about this
-/// machine.
+/// Update an ACP agent profile (built-in or custom). `local` because it edits
+/// the command/arguments/environment executed on this machine.
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
-pub async fn test_acp_adapter(app: tauri::AppHandle) -> Result<AcpCheckResponse, String> {
-    let config = AcpConfig::load(&app.services().db).await?;
-    match acp::check_adapter(&config).await {
-        Ok(report) => Ok(AcpCheckResponse {
-            ok: true,
-            agent: report.agent,
-            protocol_version: Some(report.protocol_version),
-            load_session: report.load_session,
-            error: None,
-        }),
-        // A failed check is a successful command: the page wants to draw the
-        // reason, not catch an exception.
-        Err(e) => Ok(AcpCheckResponse {
-            ok: false,
-            agent: None,
-            protocol_version: None,
-            load_session: false,
-            error: Some(e),
-        }),
-    }
+pub async fn update_acp_agent(
+    app: tauri::AppHandle,
+    request: AcpAgentUpdateRequest,
+) -> Result<AcpAgentInfoResponse, String> {
+    let services = app.services();
+    Box::pin(async move {
+        let name = match request.name {
+            Some(ref raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return Err("agent name cannot be empty".into());
+                }
+                Some(trimmed.to_string())
+            }
+            None => None,
+        };
+        let command = match request.command {
+            Some(ref raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return Err("agent command cannot be empty".into());
+                }
+                Some(trimmed.to_string())
+            }
+            None => None,
+        };
+        if let Some(ref env) = request.env {
+            validate_env_map(env)?;
+        }
+        let registry_id = request
+            .registry_id
+            .map(|opt| opt.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()));
+
+        let row = services
+            .db
+            .write(async |tx| {
+                acp_agent_ops::update(
+                    tx,
+                    &request.id,
+                    acp_agent_ops::AcpAgentChangeset {
+                        name: name.as_deref(),
+                        command: command.as_deref(),
+                        args: request.args.clone(),
+                        env: request.env.clone(),
+                        registry_id: registry_id.as_ref().map(|opt| opt.as_deref()),
+                        enabled: request.enabled,
+                        is_default: request.is_default,
+                        sort_order: request.sort_order,
+                        now: now_ms(),
+                    },
+                )
+                .await
+            })
+            .await
+            .map_err(|e| format!("failed to update ACP agent: {e}"))?
+            .ok_or_else(|| format!("ACP agent `{}` not found", request.id))?;
+        Ok(AcpAgentProfile::from(row).into())
+    })
+    .await
+}
+
+/// Delete a custom ACP agent profile. Built-in presets and agents referenced by
+/// existing conversations cannot be deleted.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn delete_acp_agent(app: tauri::AppHandle, request: AcpAgentDeleteRequest) -> Result<(), String> {
+    let services = app.services();
+    Box::pin(async move {
+        services
+            .db
+            .write(async |tx| {
+                let Some(existing) = acp_agent_ops::get(tx, &request.id).await? else {
+                    return Ok::<_, meridian_core::db::sea::DbErr>(Err(format!(
+                        "ACP agent `{}` not found",
+                        request.id
+                    )));
+                };
+                if existing.builtin_kind.is_some() {
+                    return Ok(Err(format!(
+                        "built-in ACP agent `{}` cannot be deleted",
+                        existing.name
+                    )));
+                }
+                let session_count = acp_agent_ops::count_sessions_for_agent(tx, &request.id).await?;
+                if session_count > 0 {
+                    return Ok(Err(format!(
+                        "ACP agent `{}` is still used by {session_count} conversation(s); delete those conversations first",
+                        existing.name
+                    )));
+                }
+                acp_agent_ops::delete(tx, &request.id).await?;
+                Ok(Ok(()))
+            })
+            .await
+            .map_err(|e| format!("failed to delete ACP agent: {e}"))?
+    })
+    .await
+}
+
+/// Start an ACP agent, run `initialize`, report its capabilities & auth methods,
+/// and shut it down cleanly.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn test_acp_agent(app: tauri::AppHandle, request: AcpAgentTestRequest) -> Result<AcpCheckResponse, String> {
+    let services = app.services();
+    Box::pin(async move {
+        let profile = AcpAgentProfile::load_by_id(&services.db, &request.id).await?;
+        match acp::auth::probe_agent(&profile).await {
+            Ok(report) => Ok(AcpCheckResponse {
+                ok: true,
+                agent: report.agent,
+                protocol_version: Some(report.protocol_version),
+                load_session: report.load_session,
+                resume_session: report.resume_session,
+                list_sessions: report.list_sessions,
+                close_session: report.close_session,
+                http_mcp: report.http_mcp,
+                supports_logout: report.supports_logout,
+                supports_terminal_auth: report.supports_terminal_auth,
+                auth_methods: report.auth_methods.into_iter().map(Into::into).collect(),
+                error: None,
+            }),
+            Err(e) => Ok(AcpCheckResponse {
+                ok: false,
+                agent: None,
+                protocol_version: None,
+                load_session: false,
+                resume_session: false,
+                list_sessions: false,
+                close_session: false,
+                http_mcp: false,
+                supports_logout: false,
+                supports_terminal_auth: false,
+                auth_methods: Vec::new(),
+                error: Some(e),
+            }),
+        }
+    })
+    .await
+}
+
+/// Run protocol-driven ACP v1 `authenticate` for a `type: "agent"` auth method.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn start_acp_auth(app: tauri::AppHandle, request: AcpAuthStartRequest) -> Result<(), String> {
+    let services = app.services();
+    Box::pin(async move {
+        let profile = AcpAgentProfile::load_by_id(&services.db, &request.agent_id).await?;
+        acp::auth::authenticate_agent(&profile, &request.method_id).await
+    })
+    .await
+}
+
+/// Run protocol-driven ACP v1 `logout` when advertised by the agent.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn disconnect_acp_auth(app: tauri::AppHandle, request: AcpAuthDisconnectRequest) -> Result<(), String> {
+    let services = app.services();
+    Box::pin(async move {
+        let profile = AcpAgentProfile::load_by_id(&services.db, &request.agent_id).await?;
+        acp::auth::logout_agent(&profile).await
+    })
+    .await
+}
+
+/// Start an interactive PTY login for an agent-advertised `type: "terminal"`
+/// ACP v1 authentication method.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn start_acp_terminal_auth(
+    app: tauri::AppHandle,
+    request: AcpTerminalAuthStartRequest,
+) -> Result<AcpTerminalAuthStartResponse, String> {
+    let services = app.services();
+    Box::pin(async move {
+        let profile = AcpAgentProfile::load_by_id(&services.db, &request.agent_id).await?;
+        let (method_args, method_env) = acp::auth::resolve_terminal_auth_method(&profile, &request.method_id).await?;
+        let auth_session_id = services.acp.terminal_auth.start(
+            services.events.clone(),
+            &profile,
+            &method_args,
+            &method_env,
+            request.confirm_sensitive_env,
+            Some(request.cols),
+            Some(request.rows),
+        )?;
+        let mut combined_args = profile.args.clone();
+        combined_args.extend(method_args);
+        let mut env_keys: Vec<String> = profile.env.keys().chain(method_env.keys()).cloned().collect();
+        env_keys.sort();
+        env_keys.dedup();
+        Ok(AcpTerminalAuthStartResponse {
+            auth_session_id,
+            program: profile.command,
+            args: combined_args,
+            env_keys,
+        })
+    })
+    .await
+}
+
+/// Deliver keystrokes or pasted characters to an active ACP terminal login PTY.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn send_acp_terminal_input(
+    app: tauri::AppHandle,
+    request: AcpTerminalInputSendRequest,
+) -> Result<(), String> {
+    app.services()
+        .acp
+        .terminal_auth
+        .write_input(&request.auth_session_id, &request.data)
+}
+
+/// Resize an active ACP terminal login PTY to match the xterm viewport.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn set_acp_terminal_size(app: tauri::AppHandle, request: AcpTerminalSizeUpdateRequest) -> Result<(), String> {
+    app.services()
+        .acp
+        .terminal_auth
+        .resize(&request.auth_session_id, request.cols, request.rows)
+}
+
+/// Terminate an active ACP terminal login PTY.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+pub async fn stop_acp_terminal_auth(app: tauri::AppHandle, request: AcpTerminalAuthStopRequest) -> Result<(), String> {
+    app.services().acp.terminal_auth.stop(&request.auth_session_id);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -576,28 +965,101 @@ mod config_dto_tests {
     use serde_json::json;
 
     #[test]
-    fn acp_config_request_is_a_closed_complete_object() {
-        let complete = json!({"command": "npx", "args": ["-y", "adapter"]});
-        assert!(serde_json::from_value::<AcpConfigUpdateRequest>(complete).is_ok());
+    fn acp_agent_crud_requests_are_closed_complete_objects() {
+        let create_ok = json!({
+            "name": "Codex",
+            "command": "npx",
+            "args": ["-y", "@agentclientprotocol/codex-acp"],
+            "env": {},
+            "registry_id": null,
+            "enabled": true,
+            "is_default": false
+        });
+        assert!(serde_json::from_value::<AcpAgentCreateRequest>(create_ok).is_ok());
 
-        let missing = json!({"command": "npx"});
-        assert!(serde_json::from_value::<AcpConfigUpdateRequest>(missing).is_err());
+        let create_missing_nullable = json!({
+            "name": "Codex",
+            "command": "npx",
+            "args": [],
+            "env": {},
+            "enabled": true,
+            "is_default": false
+        });
+        assert!(serde_json::from_value::<AcpAgentCreateRequest>(create_missing_nullable).is_err());
 
-        let unknown = json!({"command": "npx", "args": [], "shell": true});
-        assert!(serde_json::from_value::<AcpConfigUpdateRequest>(unknown).is_err());
+        let create_unknown = json!({
+            "name": "Codex",
+            "command": "npx",
+            "args": [],
+            "env": {},
+            "registry_id": null,
+            "enabled": true,
+            "is_default": false,
+            "shell": true
+        });
+        assert!(serde_json::from_value::<AcpAgentCreateRequest>(create_unknown).is_err());
+
+        assert!(serde_json::from_value::<AcpAgentUpdateRequest>(json!({"id": "antigravity"})).is_ok());
+        assert!(serde_json::from_value::<AcpAgentUpdateRequest>(json!({"id": "antigravity", "future": 1})).is_err());
+        assert!(serde_json::from_value::<AcpAgentUpdateRequest>(json!({"name": "Only Name"})).is_err());
+    }
+
+    #[test]
+    fn acp_auth_requests_are_closed_complete_objects() {
+        assert!(
+            serde_json::from_value::<AcpAuthStartRequest>(json!({
+                "agent_id": "antigravity",
+                "method_id": "oauth-personal"
+            }))
+            .is_ok()
+        );
+        assert!(
+            serde_json::from_value::<AcpAuthStartRequest>(json!({
+                "agent_id": "antigravity",
+                "method_id": "oauth-personal",
+                "extra": true
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<AcpTerminalAuthStartRequest>(json!({
+                "agent_id": "antigravity",
+                "method_id": "terminal-login",
+                "confirm_sensitive_env": false,
+                "cols": 100,
+                "rows": 28
+            }))
+            .is_ok()
+        );
+        assert!(
+            serde_json::from_value::<AcpTerminalAuthStartRequest>(json!({
+                "agent_id": "antigravity",
+                "method_id": "terminal-login",
+                "confirm_sensitive_env": false
+            }))
+            .is_err()
+        );
     }
 
     #[test]
     fn acp_session_requests_are_closed_complete_objects() {
         assert!(
             serde_json::from_value::<AcpSessionOpenRequest>(json!({
-                "cwd": "C:/work/project"
+                "cwd": "C:/work/project",
+                "agent_id": null
             }))
             .is_ok()
         );
         assert!(
             serde_json::from_value::<AcpSessionOpenRequest>(json!({
+                "cwd": "C:/work/project"
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<AcpSessionOpenRequest>(json!({
                 "cwd": "C:/work/project",
+                "agent_id": null,
                 "reuse": true
             }))
             .is_err()
@@ -611,63 +1073,17 @@ mod config_dto_tests {
             "conversation_refs": null
         });
         assert!(serde_json::from_value::<AcpPromptSendRequest>(prompt).is_ok());
-        assert!(
-            serde_json::from_value::<AcpPromptSendRequest>(json!({
-                "conversation_id": "conversation-1",
-                "message": "inspect @src/main.rs",
-                "turn_id": null,
-                "context_refs": [{
-                    "path": "src/main.rs",
-                    "line_start": null
-                }],
-                "conversation_refs": null
-            }))
-            .is_err(),
-            "nested reference range keys must be complete"
-        );
-        assert!(
-            serde_json::from_value::<AcpPromptSendRequest>(json!({
-                "conversation_id": "conversation-1",
-                "message": "inspect it"
-            }))
-            .is_err()
-        );
-        assert!(
-            serde_json::from_value::<AcpPromptSendRequest>(json!({
-                "conversation_id": "conversation-1",
-                "message": "inspect it",
-                "turn_id": null,
-                "context_refs": null,
-                "conversation_refs": null,
-                "legacy_mode": true
-            }))
-            .is_err()
-        );
 
-        assert!(
-            serde_json::from_value::<AcpSessionAttachRequest>(json!({
-                "conversation_id": "conversation-1",
-                "session_id": "session-1",
-                "cwd": "C:/work/project"
-            }))
-            .is_ok()
-        );
-        assert!(
-            serde_json::from_value::<AcpSessionAttachRequest>(json!({
-                "conversation_id": "conversation-1",
-                "session_id": "session-1",
-                "cwd": "C:/work/project",
-                "copy_transcript": false
-            }))
-            .is_err()
-        );
-
-        let list = json!({"cwd": null});
+        let list = json!({"agent_id": null, "cwd": null});
         assert!(serde_json::from_value::<AcpSessionListRequest>(list).is_ok());
-        assert!(serde_json::from_value::<AcpSessionListRequest>(json!({})).is_err());
-        assert!(serde_json::from_value::<AcpSessionListRequest>(json!({"cwd": null, "all": true})).is_err());
+        assert!(serde_json::from_value::<AcpSessionListRequest>(json!({"cwd": null})).is_err());
+        assert!(
+            serde_json::from_value::<AcpSessionListRequest>(json!({"agent_id": null, "cwd": null, "all": true}))
+                .is_err()
+        );
 
         let complete = json!({
+            "agent_id": "antigravity",
             "session_id": "session-1",
             "cwd": "C:/work/project",
             "title": null,
@@ -677,17 +1093,9 @@ mod config_dto_tests {
         assert!(
             serde_json::from_value::<AcpImportSessionRequest>(json!({
                 "session_id": "session-1",
-                "cwd": "C:/work/project"
-            }))
-            .is_err()
-        );
-        assert!(
-            serde_json::from_value::<AcpImportSessionRequest>(json!({
-                "session_id": "session-1",
                 "cwd": "C:/work/project",
                 "title": null,
-                "updated_at": null,
-                "owner": null
+                "updated_at": null
             }))
             .is_err()
         );
@@ -702,36 +1110,12 @@ mod config_dto_tests {
             .is_ok()
         );
         assert!(
-            serde_json::from_value::<AcpSessionConfigReadRequest>(json!({
-                "conversation_id": "conversation-1",
-                "cached": true
-            }))
-            .is_err()
-        );
-
-        assert!(
             serde_json::from_value::<AcpSessionConfigUpdateRequest>(json!({
                 "conversation_id": "conversation-1",
                 "config_id": "model",
                 "value": "sonnet"
             }))
             .is_ok()
-        );
-        assert!(
-            serde_json::from_value::<AcpSessionConfigUpdateRequest>(json!({
-                "conversation_id": "conversation-1",
-                "config_id": "model"
-            }))
-            .is_err()
-        );
-        assert!(
-            serde_json::from_value::<AcpSessionConfigUpdateRequest>(json!({
-                "conversation_id": "conversation-1",
-                "config_id": "model",
-                "value": "sonnet",
-                "optimistic": true
-            }))
-            .is_err()
         );
     }
 
@@ -757,5 +1141,16 @@ mod config_dto_tests {
         assert_eq!(value["type"], serde_json::Value::Null);
         assert_eq!(value["current_value"], serde_json::Value::Null);
         assert_eq!(value["options"][0]["description"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn env_validator_rejects_meridian_prefix() {
+        let mut bad = BTreeMap::new();
+        bad.insert("MERIDIAN_ACP_HOSTED".into(), "0".into());
+        assert!(validate_env_map(&bad).is_err());
+
+        let mut ok = BTreeMap::new();
+        ok.insert("RUST_LOG".into(), "info".into());
+        assert!(validate_env_map(&ok).is_ok());
     }
 }

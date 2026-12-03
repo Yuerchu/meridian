@@ -149,7 +149,36 @@ function askQuestionsFrom(json: string): AskQuestion[] {
   try {
     const parsed = JSON.parse(json)
     const questions = Array.isArray(parsed?.questions) ? parsed.questions : []
-    return questions.map((q: AskQuestion, i: number) => (q?.id ? q : { ...q, id: `question_${i}` }))
+    return questions.map((raw: Record<string, unknown>, i: number) => {
+      const id = typeof raw?.id === 'string' && raw.id ? raw.id : `question_${i}`
+      const question = typeof raw?.question === 'string' ? raw.question : ''
+      const multiSelect =
+        typeof raw?.multi_select === 'boolean'
+          ? raw.multi_select
+          : typeof raw?.is_multi_select === 'boolean'
+            ? raw.is_multi_select
+            : undefined
+      const options: AskOption[] | undefined = Array.isArray(raw?.options)
+        ? raw.options
+            .map((opt: unknown): AskOption | null => {
+              if (typeof opt === 'string') return { label: opt }
+              if (typeof opt === 'object' && opt !== null && typeof (opt as { label?: unknown }).label === 'string') {
+                const o = opt as { label: string; description?: unknown }
+                return { label: o.label, description: typeof o.description === 'string' ? o.description : undefined }
+              }
+              return null
+            })
+            .filter((opt): opt is AskOption => opt !== null)
+        : undefined
+      return {
+        id,
+        question,
+        options,
+        multi_select: multiSelect,
+        required: typeof raw?.required === 'boolean' ? raw.required : undefined,
+        accepts_text: typeof raw?.accepts_text === 'boolean' ? raw.accepts_text : undefined,
+      }
+    })
   } catch {
     return []
   }
@@ -647,6 +676,33 @@ export function AskUserBlock({
           </div>
         </div>
       )}
+
+      {data.status === 'completed' && !data.result && questions.length > 0 && (
+        <div data-slot="ask-user-result" data-in-card={inCard || undefined} className="m-tool-call-block__ask-result">
+          <div data-slot="ask-user-result-scroll" className="m-tool-call-block__ask-result-scroll">
+            <dl
+              data-slot="ask-user-answers"
+              className={joinClasses(
+                'm-tool-call-block__ask-answers',
+                inCard ? 'm-tool-call-block__card-section' : 'm-tool-call-block__bubble-result',
+              )}
+            >
+              {questions.map((q) => (
+                <div key={q.id} data-slot="ask-user-answer" className="m-tool-call-block__ask-answer">
+                  <dt data-slot="ask-user-answer-question" className="m-tool-call-block__ask-question">
+                    {q.question}
+                  </dt>
+                  {q.options && q.options.length > 0 && (
+                    <dd data-slot="ask-user-answer-value" className="m-tool-call-block__ask-value">
+                      {q.options.map((opt) => opt.label).join(' · ')}
+                    </dd>
+                  )}
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+      )}
     </>
   )
 
@@ -669,7 +725,12 @@ export function AskUserBlock({
   }
 
   if (presentation === 'bubble') {
-    const answerSummary = data.status === 'completed' && data.result ? summarizeAskAnswers(data.result) : null
+    const answerSummary =
+      data.status === 'completed'
+        ? data.result
+          ? summarizeAskAnswers(data.result)
+          : questions[0]?.question?.trim() || null
+        : null
     return (
       <ChatTool state={mapChatToolState(data.status)} {...expansion}>
         <ChatToolTrigger
@@ -711,10 +772,18 @@ export function AskUserBlock({
 // and a hosted Claude Code's Write / Edit, which carry the same arguments) ----
 // The card itself lives in file-diff-card.tsx, shared with the workspace panel.
 
+function firstString(args: Record<string, unknown>, ...keys: string[]): string | null {
+  for (const key of keys) {
+    const value = args[key]
+    if (typeof value === 'string') return value
+  }
+  return null
+}
+
 function writeFileDiff(args: Record<string, unknown>): FileDiff[] | null {
-  // `path` is write_file's; `file_path` is where a hosted `Write` keeps it.
-  const path = typeof args.path === 'string' ? args.path : typeof args.file_path === 'string' ? args.file_path : null
-  const content = typeof args.content === 'string' ? args.content : null
+  // `path` is native write_file; `file_path` is Claude Code `Write`; `Path`/`TargetFile` are Antigravity.
+  const path = firstString(args, 'path', 'file_path', 'Path', 'TargetFile')
+  const content = firstString(args, 'content', 'Content', 'CodeContent')
   if (path === null || content === null) return null
   return [
     {
@@ -725,24 +794,57 @@ function writeFileDiff(args: Record<string, unknown>): FileDiff[] | null {
   ]
 }
 
-function editFileDiff(args: Record<string, unknown>): FileDiff[] | null {
-  const path = typeof args.file_path === 'string' ? args.file_path : null
-  const oldStr = typeof args.old_string === 'string' ? args.old_string : null
-  const newStr = typeof args.new_string === 'string' ? args.new_string : null
-  if (path === null || oldStr === null || newStr === null) return null
-  const lines: DiffLine[] = []
+function appendLineDiff(lines: DiffLine[], oldStr: string, newStr: string) {
   for (const change of diffLines(oldStr, newStr)) {
     const kind: DiffLineKind = change.added ? 'add' : change.removed ? 'remove' : 'context'
     for (const text of splitDiffText(change.value)) lines.push({ kind, text })
   }
-  return [
-    {
-      path,
-      op: 'modify',
-      replaceAll: args.replace_all === true,
-      lines,
-    },
-  ]
+}
+
+function editFileDiff(args: Record<string, unknown>): FileDiff[] | null {
+  const path = firstString(args, 'file_path', 'Path', 'TargetFile')
+  if (path === null) return null
+
+  const oldStr = firstString(args, 'old_string', 'Target', 'TargetContent')
+  const newStr = firstString(args, 'new_string', 'Replacement', 'ReplacementContent')
+  if (oldStr !== null && newStr !== null) {
+    const lines: DiffLine[] = []
+    appendLineDiff(lines, oldStr, newStr)
+    return [
+      {
+        path,
+        op: 'modify',
+        replaceAll: args.replace_all === true || args.AllowMultiple === true,
+        lines,
+      },
+    ]
+  }
+
+  // Antigravity multi-edit calls (`edit_file` with `Edits` or `multi_replace_file_content` with `ReplacementChunks`).
+  const batch = Array.isArray(args.Edits)
+    ? args.Edits
+    : Array.isArray(args.ReplacementChunks)
+      ? args.ReplacementChunks
+      : null
+  if (batch && batch.length > 0) {
+    const lines: DiffLine[] = []
+    let matched = 0
+    for (const item of batch) {
+      if (typeof item !== 'object' || item === null) continue
+      const entry = item as Record<string, unknown>
+      const target = firstString(entry, 'Target', 'TargetContent')
+      const replacement = firstString(entry, 'Replacement', 'ReplacementContent')
+      if (target === null || replacement === null) continue
+      if (matched > 0) lines.push({ kind: 'hunk', text: '@@' })
+      appendLineDiff(lines, target, replacement)
+      matched++
+    }
+    if (matched > 0) {
+      return [{ path, op: 'modify', lines }]
+    }
+  }
+
+  return null
 }
 
 function applyPatchDiff(args: Record<string, unknown>): FileDiff[] | null {
@@ -831,16 +933,16 @@ function headOf(text: string, limit: number): string {
  * argument, so what came back starts at the file's first line and the gutter
  * can say so; a reader can name a line to the model by its number.
  */
-function ReadFileResult({ result, path }: { result: string; path: string }) {
+function ReadFileResult({ result, path, startLine }: { result: string; path: string; startLine?: number }) {
   const { t } = useTranslation()
-  const { content, truncated: capped } = useMemo(() => parseReadFileOutput(result), [result])
+  const { content, truncated: capped, startLine: parsedStart } = useMemo(() => parseReadFileOutput(result), [result])
   const [expanded, setExpanded] = useState(false)
   const long = content.length > 2000
   const body = long && !expanded ? headOf(content, 2000) : content
   return (
     <div data-slot="read-file-result" className="m-tool-call-block__read-file">
       <div data-slot="read-file-scroll" className="m-tool-call-block__scroll-lg">
-        <NumberedCode code={body} language={pathExtension(path)} />
+        <NumberedCode code={body} language={pathExtension(path)} startLine={parsedStart ?? startLine ?? 1} />
       </div>
       {content !== '' && <CopyButton text={content} className="m-tool-call-block__read-copy" />}
       {long && <ResultToggle expanded={expanded} onToggle={() => setExpanded((current) => !current)} />}
@@ -1023,8 +1125,21 @@ function ToolResult({
   // Which view is decided per tool in `lib/tool-catalog.ts`, where the gate
   // holds every tool to having decided.
   switch (rendererFor(toolName).result) {
-    case 'read-file':
-      return <ReadFileResult result={result} path={String(args.path ?? args.file_path ?? '')} />
+    case 'read-file': {
+      const startLine =
+        typeof args.StartLine === 'number' && Number.isInteger(args.StartLine) && args.StartLine > 0
+          ? args.StartLine
+          : typeof args.offset === 'number' && Number.isInteger(args.offset) && args.offset > 0
+            ? args.offset
+            : undefined
+      return (
+        <ReadFileResult
+          result={result}
+          path={String(args.path ?? args.file_path ?? args.Path ?? args.AbsolutePath ?? args.File ?? '')}
+          startLine={startLine}
+        />
+      )
+    }
     case 'search':
       return <SearchResult result={result} />
     case 'glob':
@@ -1386,22 +1501,29 @@ function providerWebToolTitle(t: ReturnType<typeof useTranslation>['t'], toolNam
 function WebSearchBlock({ data }: { data: ToolCallDisplay }) {
   const { t } = useTranslation()
 
-  const query = useMemo(() => {
+  const { query, domain } = useMemo(() => {
     try {
       const args = JSON.parse(data.arguments)
-      if (typeof args?.query === 'string') return args.query
-      if (Array.isArray(args?.queries))
-        return args.queries.filter((value: unknown) => typeof value === 'string').join(', ')
-      if (Array.isArray(args?.urls)) return args.urls.filter((value: unknown) => typeof value === 'string').join(', ')
-      return ''
+      const domain = typeof args?.domain === 'string' && args.domain.trim() ? args.domain.trim() : ''
+      if (typeof args?.query === 'string') return { query: args.query, domain }
+      if (Array.isArray(args?.queries)) {
+        return { query: args.queries.filter((value: unknown) => typeof value === 'string').join(', '), domain }
+      }
+      if (Array.isArray(args?.urls)) {
+        return { query: args.urls.filter((value: unknown) => typeof value === 'string').join(', '), domain }
+      }
+      return { query: '', domain }
     } catch {
-      return ''
+      return { query: '', domain: '' }
     }
   }, [data.arguments])
 
   const parsed = useMemo(() => (data.result ? parseWebSearchResult(data.result) : null), [data.result])
   const sources = parsed?.sources ?? null
   const summary = parsed?.summary
+  // Some ACP servers (e.g. `agy acp`) replay completed `search_web` calls without
+  // embedding result links/text; treat an empty completed result as completed rather than failed.
+  const emptyReplay = data.status === 'completed' && (!data.result || data.result.trim() === '')
   const openSource = useCallback((url: string) => {
     void openExternalUrl(url)
   }, [])
@@ -1419,7 +1541,7 @@ function WebSearchBlock({ data }: { data: ToolCallDisplay }) {
   // below draws each state as its own thing, which was right for a card in a
   // column and wrong for a key in a row.
   if (presentation === 'bubble') {
-    const failed = data.status === 'error' || (data.status === 'completed' && sources === null)
+    const failed = data.status === 'error' || (data.status === 'completed' && !emptyReplay && sources === null)
     const state: ChatToolState = failed ? 'output-error' : mapChatToolState(data.status)
     return (
       <ChatTool state={state} {...expansion}>
@@ -1428,6 +1550,10 @@ function WebSearchBlock({ data }: { data: ToolCallDisplay }) {
             sources && sources.length > 0 ? (
               <span data-slot="web-search-count" className="m-tool-call-block__tabular">
                 {t('chat.tool.webSearch.sources', { count: sources.length })}
+              </span>
+            ) : domain ? (
+              <span data-slot="web-search-domain" className="m-tool-call-block__trigger-meta">
+                {domain}
               </span>
             ) : null
           }
@@ -1464,6 +1590,12 @@ function WebSearchBlock({ data }: { data: ToolCallDisplay }) {
               </div>
               {data.result && <ToolErrorResult result={data.result} />}
             </>
+          )}
+          {emptyReplay && (
+            <div data-slot="web-search-completed" className="m-tool-call-block__inline-status">
+              <Globe className="m-tool-call-block__icon-sm" />
+              <span data-slot="web-search-completed-text">{domain ? `${query} (${domain})` : query}</span>
+            </div>
           )}
           {sources && sources.length === 0 && (
             <div data-slot="web-search-empty" className="m-tool-call-block__inline-status">
@@ -1575,6 +1707,24 @@ function WebSearchBlock({ data }: { data: ToolCallDisplay }) {
       <div data-slot="web-search-denied" className="m-tool-call-block__card-status-row">
         <Globe className="m-tool-call-block__icon-sm" />
         <X data-tone="danger" className="m-tool-call-block__icon-sm" />
+      </div>
+    )
+  }
+
+  if (emptyReplay) {
+    return (
+      <div data-slot="web-search-completed" className="m-tool-call-block__card-status-row">
+        <Globe className="m-tool-call-block__icon-sm" />
+        <span data-slot="web-search-title">{providerWebToolTitle(t, data.tool_name)}</span>
+        {query && (
+          <span
+            data-slot="web-search-query"
+            onPointerEnter={titleIfTruncated}
+            className="m-tool-call-block__card-query"
+          >
+            {domain ? `${query} (${domain})` : query}
+          </span>
+        )}
       </div>
     )
   }
@@ -1911,13 +2061,35 @@ function ExitPlanBlock({ data, plan }: { data: ToolCallDisplay; plan: string }) 
   )
 }
 
-function hostedTodos(value: unknown): unknown {
+function hostedTodos(value: unknown, t: TFunction): unknown {
   if (!Array.isArray(value)) return value
-  return value.map((item) =>
-    typeof item === 'object' && item !== null && 'activeForm' in item
-      ? { ...item, active_form: (item as { activeForm: unknown }).activeForm }
-      : item,
-  )
+  return value.map((item) => {
+    if (typeof item !== 'object' || item === null) return item
+    const record = item as Record<string, unknown>
+    // Claude Code `TodoWrite`: `{ content, activeForm, status }`
+    if ('activeForm' in record) {
+      return { ...record, active_form: record.activeForm }
+    }
+    // Antigravity `update_steps`: `{ title, status: 'pending' | 'in_progress' | 'done' | 'skipped' | 'failed' }`
+    if (typeof record.title === 'string' && typeof record.status === 'string') {
+      const rawStatus = record.status
+      const status =
+        rawStatus === 'done' || rawStatus === 'completed' || rawStatus === 'skipped'
+          ? 'completed'
+          : rawStatus === 'in_progress'
+            ? 'in_progress'
+            : 'pending'
+      const suffix =
+        rawStatus === 'skipped'
+          ? ` (${t('chat.todo.stepSkipped')})`
+          : rawStatus === 'failed'
+            ? ` (${t('chat.todo.stepFailed')})`
+            : ''
+      const content = `${record.title}${suffix}`
+      return { content, active_form: content, status }
+    }
+    return item
+  })
 }
 
 function TodoListBlock({ data, title, todos }: { data: ToolCallDisplay; title: string; todos: TodoDraft[] }) {
@@ -2018,10 +2190,14 @@ export function toolLabel(t: TFunction, toolName: string): string {
  * `subtitle` for where this goes instead.
  */
 export function toolDescription(args: Record<string, unknown>): string | null {
-  const value = args.description
-  if (typeof value !== 'string') return null
-  const trimmed = value.trim()
-  return trimmed === '' ? null : trimmed
+  for (const key of ['description', 'Description', 'toolSummary', 'toolAction']) {
+    const value = args[key]
+    if (typeof value === 'string') {
+      const trimmed = value.trim()
+      if (trimmed !== '') return trimmed
+    }
+  }
+  return null
 }
 
 /**
@@ -2080,7 +2256,14 @@ function panelTitleArg(toolName: string, args: Record<string, unknown>): Identif
   if (known !== null) return known
   // Short ones only: a patch or a prompt is a body, not a name.
   const first = Object.entries(args).find(
-    ([key, value]) => key !== 'description' && typeof value === 'string' && value.trim() !== '' && !isLongArg(value),
+    ([key, value]) =>
+      key !== 'description' &&
+      key !== 'Description' &&
+      key !== 'toolSummary' &&
+      key !== 'toolAction' &&
+      typeof value === 'string' &&
+      value.trim() !== '' &&
+      !isLongArg(value),
   )
   return first ? { kind: 'text', value: first[1] as string, key: first[0] } : null
 }
@@ -2445,8 +2628,8 @@ export function ToolCallBlock({
   const isEdit = agentDiffs === null && diffKind === 'edit'
   const editLine = useEditLocation(
     data,
-    isEdit && typeof parsedArgs.file_path === 'string' ? parsedArgs.file_path : null,
-    isEdit && typeof parsedArgs.old_string === 'string' ? parsedArgs.old_string : null,
+    isEdit ? firstString(parsedArgs, 'file_path', 'Path', 'TargetFile') : null,
+    isEdit ? firstString(parsedArgs, 'old_string', 'Target', 'TargetContent') : null,
   )
 
   // Numbers where somebody knows them. A whole-file write starts at one; a
@@ -2517,10 +2700,13 @@ export function ToolCallBlock({
     }
   }
 
-  // Claude Code's checklist: the same list under its own spelling
-  // (`activeForm`) and with no title of its own.
+  // Hosted checklists: Claude Code's `TodoWrite` (`todos` with `activeForm`)
+  // and Antigravity's `update_steps` (`steps` with `title` / `done`).
   if (block === 'hosted-todos') {
-    const todoArgs = parseTodoArgs({ title: toolLabel(t, 'TodoWrite'), todos: hostedTodos(parsedArgs.todos) })
+    const todoArgs = parseTodoArgs({
+      title: toolLabel(t, data.tool_name),
+      todos: hostedTodos(parsedArgs.todos ?? parsedArgs.steps, t),
+    })
     if (todoArgs) {
       return <TodoListBlock data={data} title={todoArgs.title} todos={todoArgs.todos} />
     }
@@ -2629,11 +2815,33 @@ export function ToolCallBlock({
   const headerDescription = compact && !isCommand ? description : null
   // Exclude arguments already rendered by the trigger, panel heading, diff, or
   // command block so neither bubble nor card mode repeats them as meta fields.
-  const shownKeys = new Set<string>(['description'])
+  const shownKeys = new Set<string>(['description', 'Description', 'toolSummary', 'toolAction'])
   if (arg?.key) shownKeys.add(arg.key)
   if (titleArg?.key) shownKeys.add(titleArg.key)
-  if (isCommand) shownKeys.add('command')
-  if (fileDiffs) for (const key of ['content', 'old_string', 'new_string', 'patch', 'replace_all']) shownKeys.add(key)
+  if (isCommand) {
+    shownKeys.add('command')
+    shownKeys.add('CommandLine')
+  }
+  if (fileDiffs) {
+    for (const key of [
+      'content',
+      'Content',
+      'CodeContent',
+      'old_string',
+      'new_string',
+      'Target',
+      'Replacement',
+      'Edits',
+      'TargetContent',
+      'ReplacementContent',
+      'ReplacementChunks',
+      'patch',
+      'replace_all',
+      'AllowMultiple',
+    ]) {
+      shownKeys.add(key)
+    }
+  }
   const restArgs = Object.entries(parsedArgs).filter(
     ([key, value]) =>
       !shownKeys.has(key) &&

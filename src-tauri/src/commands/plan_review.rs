@@ -1011,7 +1011,8 @@ fn spawn_acp_clear_context_implementation(
             .db
             .write(async |tx| {
                 if let Some(row) = db::sea::ops::acp_session::get(tx, &conversation_id).await? {
-                    db::sea::ops::acp_session::upsert(tx, &conversation_id, None, &row.cwd, now_ms()).await?;
+                    db::sea::ops::acp_session::upsert(tx, &conversation_id, &row.agent_id, None, &row.cwd, now_ms())
+                        .await?;
                 }
                 Ok::<_, db::sea::DbErr>(())
             })

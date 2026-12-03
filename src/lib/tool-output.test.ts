@@ -160,4 +160,16 @@ describe('the listing tools', () => {
     expect(parseDirectoryListing('(empty directory)')).toEqual([])
     expect(parseDirectoryListing('Error: nope')).toBeNull()
   })
+
+  it('strips Antigravity Showing lines headers and preserves the starting line number', () => {
+    const out = parseReadFileOutput('Showing lines 70-72 of 100\n70: fn a() {}\n71: fn b() {}\n72: fn c() {}\n')
+    expect(out).toEqual({
+      content: 'fn a() {}\nfn b() {}\nfn c() {}\n',
+      truncated: null,
+      startLine: 70,
+    })
+    // A regular file whose first line happens to say "Showing lines ..." without numbered rows stays verbatim.
+    const plain = parseReadFileOutput('Showing lines 1-2 of 2\nnot numbered\n')
+    expect(plain).toEqual({ content: 'Showing lines 1-2 of 2\nnot numbered\n', truncated: null })
+  })
 })

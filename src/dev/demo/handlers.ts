@@ -780,6 +780,7 @@ const board: Record<string, DemoHandler> = {
       stage: req.stage,
       position: columnOf(state, req.stage, '').length,
       agent_kind: null,
+      acp_agent_id: null,
       worktree_path: null,
       created_at: now,
       updated_at: now,
@@ -814,6 +815,7 @@ const board: Record<string, DemoHandler> = {
     ) as ConversationInfoResponse
     card.conversation_id = conversation.id
     card.agent_kind = req.agent_kind
+    card.acp_agent_id = req.agent_kind === 'acp' ? (req.acp_agent_id ?? 'claude_code') : null
     card.worktree_path = `${project.path}.worktrees/${card.id.replace(/[^a-z0-9]/gi, '').slice(0, 8)}`
     moveCard(state, card, 'running', columnOf(state, 'running', card.id).length)
     return { task: card, conversation }
@@ -1755,7 +1757,36 @@ const integrations: Record<string, DemoHandler> = {
     count: 12,
     path: `${IME_STATUS.data_dir}\\context\\memory-hints.json`,
   }),
-  get_acp_config: () => ({ command: 'npx', args: ['-y', '@agentclientprotocol/claude-agent-acp@0.84.0'] }),
+  list_acp_agents: () => [
+    {
+      id: 'claude_code',
+      name: 'Claude Code',
+      builtin_kind: 'claude_code',
+      command: 'npx',
+      args: ['-y', '@agentclientprotocol/claude-agent-acp@0.84.0'],
+      env: {},
+      registry_id: 'claude-acp',
+      enabled: true,
+      is_default: true,
+      sort_order: 0,
+      created_at: 0,
+      updated_at: 0,
+    },
+    {
+      id: 'antigravity',
+      name: 'Antigravity',
+      builtin_kind: 'antigravity',
+      command: 'agy',
+      args: ['acp', '--process-per-session'],
+      env: {},
+      registry_id: null,
+      enabled: true,
+      is_default: false,
+      sort_order: 1,
+      created_at: 0,
+      updated_at: 0,
+    },
+  ],
 }
 
 const media: Record<string, DemoHandler> = {

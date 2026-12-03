@@ -1,4 +1,75 @@
 @layer components {
+  .m-acp__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .m-acp__agent-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-subtle);
+    text-align: left;
+    cursor: pointer;
+    width: 100%;
+    transition:
+      border-color 120ms ease,
+      background-color 120ms ease;
+  }
+
+  .m-acp__agent-card:hover {
+    border-color: var(--border-default);
+  }
+
+  .m-acp__agent-card[data-selected='true'] {
+    border-color: var(--accent-solid);
+    background: var(--surface-elevated);
+  }
+
+  .m-acp__agent-main {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .m-acp__agent-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .m-acp__agent-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .m-acp__agent-cmd {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .m-acp__badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
+  }
+
   .m-acp__actions {
     display: flex;
     flex-wrap: wrap;

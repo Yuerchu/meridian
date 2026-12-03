@@ -536,7 +536,7 @@ export type ProjectSource = 'local' | 'channel_direct' | 'channel_group'
 // makes its worktree and its conversation.
 export type BoardSource = 'local'
 export type BoardStage = 'backlog' | 'running' | 'review' | 'done'
-export type BoardAgentKind = 'native' | 'claude_code'
+export type BoardAgentKind = 'native' | 'acp'
 
 export interface BoardTaskInfoResponse {
   id: string
@@ -548,6 +548,7 @@ export interface BoardTaskInfoResponse {
   stage: BoardStage
   position: number
   agent_kind: BoardAgentKind | null
+  acp_agent_id: string | null
   worktree_path: string | null
   created_at: number
   updated_at: number
@@ -583,6 +584,7 @@ export interface BoardTaskUpdateRequest {
 export interface BoardTaskStartRequest {
   id: string
   agent_kind: BoardAgentKind
+  acp_agent_id: string | null
 }
 
 export interface BoardTaskWorktreeDeleteRequest {
@@ -1112,20 +1114,107 @@ export interface ConversationSearchHitInfoResponse {
 
 export type TranscriptRole = 'user' | 'assistant'
 
-/** Stored ACP adapter settings returned by the host. */
-export interface AcpConfigInfoResponse {
+export type AcpBuiltinKind = 'claude_code' | 'antigravity'
+
+export interface AcpAgentInfoResponse {
+  id: string
+  name: string
+  builtin_kind: AcpBuiltinKind | null
   command: string
   args: string[]
+  env: Record<string, string>
+  registry_id: string | null
+  enabled: boolean
+  is_default: boolean
+  sort_order: number
+  created_at: number
+  updated_at: number
 }
 
-/** Complete ACP adapter settings accepted by the host. */
-export interface AcpConfigUpdateRequest {
+export type AcpAgentListResponse = AcpAgentInfoResponse[]
+
+export interface AcpAgentCreateRequest {
+  name: string
   command: string
   args: string[]
+  env: Record<string, string>
+  registry_id: string | null
+  enabled: boolean
+  is_default: boolean
+}
+
+export interface AcpAgentUpdateRequest {
+  id: string
+  name?: string
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  registry_id?: string | null
+  enabled?: boolean
+  is_default?: boolean
+  sort_order?: number
+}
+
+export interface AcpAgentDeleteRequest {
+  id: string
+}
+
+export interface AcpAgentTestRequest {
+  id: string
+}
+
+export interface AcpAuthMethodInfoResponse {
+  id: string
+  name: string
+  description: string | null
+  method_type: 'agent' | 'terminal'
+  args: string[]
+  env: Record<string, string>
+  sensitive_env_keys: string[]
+}
+
+export interface AcpAuthStartRequest {
+  agent_id: string
+  method_id: string
+}
+
+export interface AcpAuthDisconnectRequest {
+  agent_id: string
+}
+
+export interface AcpTerminalAuthStartRequest {
+  agent_id: string
+  method_id: string
+  confirm_sensitive_env: boolean
+  cols: number
+  rows: number
+}
+
+export interface AcpTerminalAuthStartResponse {
+  auth_session_id: string
+  program: string
+  args: string[]
+  env_keys: string[]
+}
+
+export interface AcpTerminalInputSendRequest {
+  auth_session_id: string
+  data: string
+}
+
+export interface AcpTerminalSizeUpdateRequest {
+  auth_session_id: string
+  cols: number
+  rows: number
+}
+
+export interface AcpTerminalAuthStopRequest {
+  auth_session_id: string
 }
 
 export interface AcpSessionOpenRequest {
   cwd: string
+  agent_id: string | null
 }
 
 export interface AcpPromptSendRequest {
@@ -1207,13 +1296,15 @@ export interface AcpDiscoveredSessionInfoResponse {
 
 export type AcpDiscoveredSessionListResponse = AcpDiscoveredSessionInfoResponse[]
 
-/** Complete discovery scope. `cwd: null` means every project. */
+/** Complete discovery scope. `agent_id: null` uses default; `cwd: null` means every project. */
 export interface AcpSessionListRequest {
+  agent_id: string | null
   cwd: string | null
 }
 
 /** Complete description of the discovered session selected for import. */
 export interface AcpImportSessionRequest {
+  agent_id: string | null
   session_id: string
   cwd: string
   title: string | null
@@ -1237,6 +1328,7 @@ export interface AcpImportSessionResponse {
 
 /** Which agent session a hosted conversation follows, and where it works. */
 export interface AcpConversationSessionInfoResponse {
+  agent_id: string
   cwd: string
   /** `null` for a conversation from before the session table existed, which is
    *  exactly the one worth attaching to something. */
@@ -1304,8 +1396,8 @@ export interface QueuedPromptInfoResponse {
 }
 
 /** Whose background task it is: this app's own `run_command`, or a hosted
- *  Claude Code session's. */
-export type BackgroundRunner = 'native' | 'claude_code'
+ *  ACP session's. */
+export type BackgroundRunner = 'native' | 'acp'
 export type BackgroundKind = 'command' | 'agent'
 /** `lost` was running when the process watching it died; how it ended is
  *  unknown. */
@@ -1417,6 +1509,13 @@ export interface AcpCheckResponse {
   agent: string | null
   protocol_version: number | null
   load_session: boolean
+  resume_session: boolean
+  list_sessions: boolean
+  close_session: boolean
+  http_mcp: boolean
+  supports_logout: boolean
+  supports_terminal_auth: boolean
+  auth_methods: AcpAuthMethodInfoResponse[]
   error: string | null
 }
 
@@ -1455,7 +1554,7 @@ export interface MessageDeleteRequest {
 export type ChatMode = 'work' | 'plan'
 
 /** Persisted and wire-visible kinds for a conversation snapshot. */
-export type ConversationAgentKind = 'explore' | 'agent' | 'claude_code' | 'remote_agent' | 'plan_review' | 'impl_review'
+export type ConversationAgentKind = 'explore' | 'agent' | 'acp' | 'remote_agent' | 'plan_review' | 'impl_review'
 
 /** The only two kinds a `run_agent` delegated run can create. */
 export type SubAgentKind = 'explore' | 'agent'
@@ -3133,15 +3232,7 @@ export interface UsageCacheMissInfoResponse {
 }
 
 export type TurnOrigin =
-  | 'desktop'
-  | 'channel'
-  | 'sub_agent'
-  | 'plan_review'
-  | 'impl_review'
-  | 'claude_code'
-  | 'remote_agent'
-  | 'user_shell'
-  | 'dream'
+  'desktop' | 'channel' | 'sub_agent' | 'plan_review' | 'impl_review' | 'acp' | 'remote_agent' | 'user_shell' | 'dream'
 
 export type ServiceKey = 'tavily' | 'zhipu_search' | 'fish_audio'
 

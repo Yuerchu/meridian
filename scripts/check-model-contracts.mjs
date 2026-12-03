@@ -591,7 +591,16 @@ const rustNamedCommandRequests = [
   ['src-tauri/src/commands/acp.rs', 'attach_acp_session', 'AcpSessionAttachRequest'],
   ['src-tauri/src/commands/acp.rs', 'get_acp_session_config', 'AcpSessionConfigReadRequest'],
   ['src-tauri/src/commands/acp.rs', 'set_acp_session_config', 'AcpSessionConfigUpdateRequest'],
-  ['src-tauri/src/commands/acp.rs', 'set_acp_config', 'AcpConfigUpdateRequest'],
+  ['src-tauri/src/commands/acp.rs', 'create_acp_agent', 'AcpAgentCreateRequest'],
+  ['src-tauri/src/commands/acp.rs', 'update_acp_agent', 'AcpAgentUpdateRequest'],
+  ['src-tauri/src/commands/acp.rs', 'delete_acp_agent', 'AcpAgentDeleteRequest'],
+  ['src-tauri/src/commands/acp.rs', 'test_acp_agent', 'AcpAgentTestRequest'],
+  ['src-tauri/src/commands/acp.rs', 'start_acp_auth', 'AcpAuthStartRequest'],
+  ['src-tauri/src/commands/acp.rs', 'disconnect_acp_auth', 'AcpAuthDisconnectRequest'],
+  ['src-tauri/src/commands/acp.rs', 'start_acp_terminal_auth', 'AcpTerminalAuthStartRequest'],
+  ['src-tauri/src/commands/acp.rs', 'send_acp_terminal_input', 'AcpTerminalInputSendRequest'],
+  ['src-tauri/src/commands/acp.rs', 'set_acp_terminal_size', 'AcpTerminalSizeUpdateRequest'],
+  ['src-tauri/src/commands/acp.rs', 'stop_acp_terminal_auth', 'AcpTerminalAuthStopRequest'],
   ['src-tauri/src/commands/tool_system.rs', 'set_service_key', 'ServiceKeyUpdateRequest'],
   ['src-tauri/src/commands/dev.rs', 'test_voice_echo', 'VoiceProbeEchoRequest'],
   ['src-tauri/src/commands/conversation.rs', 'list_conversations', 'ConversationListRequest'],
@@ -976,6 +985,7 @@ const acpCommandFile = 'src-tauri/src/commands/acp.rs'
 const acpCommandSource = readAt(acpCommandFile)
 requireRustFields(acpCommandFile, 'AcpSessionOpenRequest', {
   cwd: /^String$/,
+  agent_id: /^RequiredNullable<String>$/,
 })
 requireRustFields(acpCommandFile, 'AcpPromptSendRequest', {
   conversation_id: /^String$/,
@@ -989,9 +999,11 @@ requireRustFields(acpCommandFile, 'AcpSessionAttachRequest', {
   cwd: /^String$/,
 })
 requireRustFields(acpCommandFile, 'AcpSessionListRequest', {
+  agent_id: /^RequiredNullable<String>$/,
   cwd: /^RequiredNullable<String>$/,
 })
 requireRustFields(acpCommandFile, 'AcpImportSessionRequest', {
+  agent_id: /^RequiredNullable<String>$/,
   session_id: /^String$/,
   cwd: /^String$/,
   title: /^RequiredNullable<String>$/,
@@ -1016,10 +1028,12 @@ requireRustFields(acpCommandFile, 'AcpConfigOptionValueInfoResponse', {
   description: /^Option<String>$/,
 })
 requireTypescriptFields('src/types.ts', 'AcpSessionListRequest', {
+  agent_id: /^string \| null$/,
   cwd: /^string \| null$/,
 })
 requireTypescriptFields('src/types.ts', 'AcpSessionOpenRequest', {
   cwd: /^string$/,
+  agent_id: /^string \| null$/,
 })
 requireTypescriptFields('src/types.ts', 'AcpPromptSendRequest', {
   conversation_id: /^string$/,
@@ -2633,13 +2647,13 @@ if (/body\.ok\s+as\s+T\b/.test(transportSource ?? '') || /return\s+body\.ok\b/.t
   add(transportFile, 'invoke response 禁止 generic cast / unknown passthrough')
 }
 if (
-  !/pub\(crate\) const API_REV:\s*u32\s*=\s*7;/.test(remoteHttp ?? '') ||
-  !/pub\(crate\) const MIN_CLIENT_REV:\s*u32\s*=\s*7;/.test(remoteHttp ?? '')
+  !/pub\(crate\) const API_REV:\s*u32\s*=\s*8;/.test(remoteHttp ?? '') ||
+  !/pub\(crate\) const MIN_CLIENT_REV:\s*u32\s*=\s*8;/.test(remoteHttp ?? '')
 ) {
-  add(remoteHttpFile, 'Rust API_REV 与 MIN_CLIENT_REV 必须共同锁定为 7')
+  add(remoteHttpFile, 'Rust API_REV 与 MIN_CLIENT_REV 必须共同锁定为 8')
 }
-if (!/export const CLIENT_API_REV\s*=\s*7\b/.test(transportSource ?? '')) {
-  add(transportFile, 'TypeScript CLIENT_API_REV 必须与 Rust API_REV 共同锁定为 7')
+if (!/export const CLIENT_API_REV\s*=\s*8\b/.test(transportSource ?? '')) {
+  add(transportFile, 'TypeScript CLIENT_API_REV 必须与 Rust API_REV 共同锁定为 8')
 }
 
 // IPC standardization gate (`.claude/rules/ipc.md`):

@@ -86,6 +86,7 @@ pub struct BoardTaskUpdateRequest {
 pub struct BoardTaskStartRequest {
     id: String,
     agent_kind: BoardAgentKind,
+    acp_agent_id: RequiredNullable<String>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -222,11 +223,13 @@ pub async fn start_board_task(
 fn started<'a>(
     conversation_id: &'a str,
     agent_kind: BoardAgentKind,
+    acp_agent_id: Option<&'a str>,
     dir: &'a str,
 ) -> board_task::BoardTaskStartChangeset<'a> {
     board_task::BoardTaskStartChangeset {
         conversation_id,
         agent_kind,
+        acp_agent_id,
         worktree_path: dir,
         now: now_ms(),
     }
@@ -260,7 +263,12 @@ async fn claim_native(
         now_ms(),
     )
     .await?;
-    let rows = board_task::set_started(tx, &task.id, &started(conversation_id, BoardAgentKind::Native, dir)).await?;
+    let rows = board_task::set_started(
+        tx,
+        &task.id,
+        &started(conversation_id, BoardAgentKind::Native, None, dir),
+    )
+    .await?;
     started_once(rows)
 }
 
@@ -314,12 +322,23 @@ pub(crate) async fn start(
             }
             id
         }
-        // A hosted session is opened in the worktree, so its directory is the
+        // A hosted ACP session is opened in the worktree, so its directory is the
         // session's own record; the card's claim follows, and a failure there
         // takes the session, its conversation and the worktree back.
-        BoardAgentKind::ClaudeCode => {
+        BoardAgentKind::Acp => {
+            let resolved_agent =
+                match meridian_core::acp::AcpAgentProfile::resolve(&services.db, request.acp_agent_id.0.as_deref())
+                    .await
+                {
+                    Ok(profile) => profile,
+                    Err(e) => {
+                        undo_worktree().await;
+                        return Err(e);
+                    }
+                };
             let opening = SessionOpening {
                 cwd: &dir,
+                agent_id: Some(&resolved_agent.id),
                 project: ProjectChoice::Explicit(Some(&task.project_id)),
                 title: Some(&task.title),
             };
@@ -333,8 +352,12 @@ pub(crate) async fn start(
             let claimed = services
                 .db
                 .write(async |tx| {
-                    let rows =
-                        board_task::set_started(tx, &task.id, &started(&id, BoardAgentKind::ClaudeCode, &dir)).await?;
+                    let rows = board_task::set_started(
+                        tx,
+                        &task.id,
+                        &started(&id, BoardAgentKind::Acp, Some(&resolved_agent.id), &dir),
+                    )
+                    .await?;
                     started_once(rows)
                 })
                 .await;

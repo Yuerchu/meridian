@@ -100,7 +100,7 @@ function ChatViewInner({
   const conversationAgentKind = useConversationStore(
     (s) => s.conversations.find((c) => c.id === conversationId)?.agent_kind ?? null,
   )
-  const isAcpAgent = conversationAgentKind === 'claude_code'
+  const isAcpAgent = conversationAgentKind === 'acp'
   const isRemoteAgent = conversationAgentKind === 'remote_agent'
   const isHostedAgent = isAcpAgent || isRemoteAgent
 

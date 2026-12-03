@@ -129,7 +129,7 @@ export function useSendMessage(conversationId: string, opts: SendOptions): SendM
   const conversationAgentKind = useConversationStore(
     (s) => s.conversations.find((c) => c.id === conversationId)?.agent_kind ?? null,
   )
-  const isAcpHosted = conversationAgentKind === 'claude_code'
+  const isAcpHosted = conversationAgentKind === 'acp'
   const isRemoteAgent = conversationAgentKind === 'remote_agent'
   const isHosted = isAcpHosted || isRemoteAgent
 

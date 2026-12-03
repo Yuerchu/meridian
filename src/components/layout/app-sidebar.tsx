@@ -18,7 +18,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { Kbd } from '@/components/yuerchu-ui/components/kbd/kbd'
-import { Menu, MenuItem, MenuTrigger } from '@/components/yuerchu-ui/components/menu/menu'
+import { Menu, MenuItem, MenuTrigger, SubmenuTrigger } from '@/components/yuerchu-ui/components/menu/menu'
 import {
   NavCollapsedContext,
   NavGroup,
@@ -28,6 +28,8 @@ import {
   NavSection,
 } from '@/components/yuerchu-ui/components/nav-list/nav-list'
 import { Popover } from '@/components/yuerchu-ui/components/popover/popover'
+import { Select } from '@/components/yuerchu-ui/components/select/select'
+import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
 import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
 import { Tooltip, TooltipTrigger } from '@/components/yuerchu-ui/components/tooltip/tooltip'
 import {
@@ -48,14 +50,14 @@ import {
   Terminal,
   X,
 } from '@keyline-icons/react/two-tone'
-import { ConversationIcon } from '@/components/ui/agent-icon'
+import { ConversationIcon, HostedAgentGlyph } from '@/components/ui/agent-icon'
 import { ClaudeSessionPicker } from './claude-session-picker'
 import { RemoteSessionPicker } from './remote-session-picker'
 
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
 import { isRemote } from '@/lib/transport'
-import type { ConversationInfoResponse, ProjectInfoResponse } from '@/types'
+import type { AcpAgentInfoResponse, ConversationInfoResponse, ProjectInfoResponse } from '@/types'
 import type { Page } from './shell-props'
 // Not from the settings barrel: this is a value import, and the barrel would
 // pull the whole lazily-loaded settings chunk into the main bundle.
@@ -103,9 +105,9 @@ interface AppSidebarProps {
   onCreateProject: (name: string, path: string) => void | Promise<void>
   onDeleteProject: (id: string) => Promise<void>
   onRenameProject: (id: string, newName: string) => Promise<void>
-  /** Start a hosted Claude Code session in `cwd`. Resolves to the reason it
+  /** Start a hosted ACP session in `cwd`. Resolves to the reason it
    *  failed, or `null`. Desktop only. */
-  onCreateHostedSession: (cwd: string) => Promise<string | null>
+  onCreateHostedSession: (cwd: string, agentId?: string | null) => Promise<string | null>
   /** Whether the desktop sidebar is collapsed to an icon rail. */
   isCollapsed?: boolean
   /** Called when the desktop sidebar collapse state changes. */
@@ -297,12 +299,18 @@ function NewProjectForm({
 function NewHostedSessionForm({
   draft,
   launch,
+  agents,
+  agentId,
+  onAgentChange,
   onSubmit,
   onCancel,
 }: {
   draft: ReturnType<typeof useDraft>
   launch: ReturnType<typeof useHostedLaunch>
-  onSubmit: (cwd: string) => Promise<string | null>
+  agents: AcpAgentInfoResponse[]
+  agentId: string | null
+  onAgentChange: (id: string) => void
+  onSubmit: (cwd: string, agentId: string | null) => Promise<string | null>
   onCancel: () => void
 }) {
   const { t } = useTranslation()
@@ -320,13 +328,29 @@ function NewHostedSessionForm({
     if (!cwd || starting) return
     setStarting(true)
     setError(null)
-    const failure = await onSubmit(cwd)
+    const failure = await onSubmit(cwd, agentId)
     setStarting(false)
     if (failure) setError(failure)
   }
 
   return (
     <div data-slot="hosted-session-form" className="m-sidebar__form">
+      {agents.length > 1 && (
+        <Select
+          size="sm"
+          aria-label={t('sidebar.hostedSessionAgent')}
+          selectedKey={agentId}
+          onSelectionChange={(key) => {
+            if (typeof key === 'string') onAgentChange(key)
+          }}
+        >
+          {agents.map((agent) => (
+            <ListBoxItem key={agent.id} id={agent.id} textValue={agent.name}>
+              {agent.name}
+            </ListBoxItem>
+          ))}
+        </Select>
+      )}
       {can.browseForDirectory ? (
         <Button
           icon={<FolderOpen />}
@@ -684,11 +708,50 @@ export function AppSidebar({
   const canHostSessions = platform !== 'android' || isRemote
   const [showNewProject, setShowNewProject] = useState(false)
   const [showNewHosted, setShowNewHosted] = useState(false)
+  const [acpAgents, setAcpAgents] = useState<AcpAgentInfoResponse[]>([])
+  const [hostedAgentId, setHostedAgentId] = useState<string | null>(null)
   const projectDraft = useDraft()
   const projectCreation = useProjectCreation()
   const hostedDraft = useDraft()
   const hostedLaunch = useHostedLaunch()
-  const [picker, setPicker] = useState<{ mode: 'import' | 'attach'; conversationId?: string } | null>(null)
+  const [picker, setPicker] = useState<{
+    mode: 'import' | 'attach'
+    conversationId?: string
+    initialAgentId?: string | null
+    initialFolder?: string | null
+  } | null>(null)
+
+  const refreshAcpAgents = useCallback(() => {
+    if (!canHostSessions) return
+    void api.acp
+      .listAgents()
+      .then((listed) => {
+        const enabled = listed.filter((a) => a.enabled)
+        setAcpAgents(enabled)
+        const def = enabled.find((a) => a.is_default) ?? enabled[0] ?? null
+        setHostedAgentId((current) => (current && enabled.some((a) => a.id === current) ? current : (def?.id ?? null)))
+      })
+      .catch(() => {})
+  }, [canHostSessions])
+
+  useEffect(() => {
+    refreshAcpAgents()
+  }, [refreshAcpAgents])
+
+  const activeLocalProjectPath = useMemo(() => {
+    const project = activeProjectId ? projects.find((p) => p.id === activeProjectId) : undefined
+    return project?.source_type === 'local' ? project.path : null
+  }, [activeProjectId, projects])
+
+  const openHostedForm = useCallback(
+    (agentId?: string | null, folder?: string | null) => {
+      if (agentId !== undefined) setHostedAgentId(agentId)
+      const targetPath = folder ?? activeLocalProjectPath
+      if (targetPath) hostedDraft.setPath(targetPath)
+      setShowNewHosted(true)
+    },
+    [activeLocalProjectPath, hostedDraft],
+  )
   const [remotePickerOpen, setRemotePickerOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<{ type: 'conversation' | 'project'; id: string } | null>(null)
   const [moveTarget, setMoveTarget] = useState<string | null>(null)
@@ -899,6 +962,22 @@ export function AppSidebar({
       if (await confirm({ description: t('confirm.deleteProject'), confirmLabel: t('common.delete'), tone: 'danger' }))
         reportFailure('sidebar.deleteProjectFailed', onDeleteProject(id))
     },
+    onRequestNewAcpSession: canHostSessions
+      ? (project) => {
+          openHostedForm(undefined, project.path)
+        }
+      : undefined,
+    onRequestImportAcpSessions: canHostSessions
+      ? (project) => {
+          dismissing(() =>
+            setPicker({
+              mode: 'import',
+              initialAgentId: hostedAgentId,
+              initialFolder: project.path,
+            }),
+          )()
+        }
+      : undefined,
   })
 
   const hitConversation =
@@ -971,7 +1050,11 @@ export function AppSidebar({
             icon={<Plus />}
             onPress={() => createConversation()}
             actions={
-              <MenuTrigger>
+              <MenuTrigger
+                onOpenChange={(open) => {
+                  if (open) refreshAcpAgents()
+                }}
+              >
                 <TooltipTrigger>
                   <Button
                     variant="ghost"
@@ -983,20 +1066,69 @@ export function AppSidebar({
                   <Tooltip>{t('sidebar.newChatMore')}</Tooltip>
                 </TooltipTrigger>
                 <Menu placement="bottom end" aria-label={t('sidebar.newChatMore')}>
-                  {canHostSessions && (
-                    <MenuItem id="new-hosted" icon={<Terminal />} onAction={() => setShowNewHosted((open) => !open)}>
-                      {t('sidebar.newHostedSession')}
-                    </MenuItem>
-                  )}
-                  {canHostSessions && (
-                    <MenuItem
-                      id="import-hosted"
-                      icon={<ArrowInDownDashedPanel />}
-                      onAction={dismissing(() => setPicker({ mode: 'import' }))}
-                    >
-                      {t('sidebar.importHostedSession')}
-                    </MenuItem>
-                  )}
+                  {canHostSessions &&
+                    (acpAgents.length > 0 ? (
+                      <SubmenuTrigger>
+                        <MenuItem id="new-hosted" icon={<Terminal />}>
+                          {t('sidebar.newHostedSession')}
+                        </MenuItem>
+                        <Menu aria-label={t('sidebar.newHostedSession')}>
+                          {acpAgents.map((agent) => (
+                            <MenuItem
+                              key={agent.id}
+                              id={`new-hosted-${agent.id}`}
+                              icon={<HostedAgentGlyph size={15} builtinKind={agent.builtin_kind} />}
+                              onAction={() => openHostedForm(agent.id)}
+                            >
+                              {agent.name}
+                            </MenuItem>
+                          ))}
+                        </Menu>
+                      </SubmenuTrigger>
+                    ) : (
+                      <MenuItem id="new-hosted" icon={<Terminal />} onAction={() => openHostedForm()}>
+                        {t('sidebar.newHostedSession')}
+                      </MenuItem>
+                    ))}
+                  {canHostSessions &&
+                    (acpAgents.length > 0 ? (
+                      <SubmenuTrigger>
+                        <MenuItem id="import-hosted" icon={<ArrowInDownDashedPanel />}>
+                          {t('sidebar.importHostedSession')}
+                        </MenuItem>
+                        <Menu aria-label={t('sidebar.importHostedSession')}>
+                          {acpAgents.map((agent) => (
+                            <MenuItem
+                              key={agent.id}
+                              id={`import-hosted-${agent.id}`}
+                              icon={<HostedAgentGlyph size={15} builtinKind={agent.builtin_kind} />}
+                              onAction={dismissing(() =>
+                                setPicker({
+                                  mode: 'import',
+                                  initialAgentId: agent.id,
+                                  initialFolder: activeLocalProjectPath,
+                                }),
+                              )}
+                            >
+                              {agent.name}
+                            </MenuItem>
+                          ))}
+                        </Menu>
+                      </SubmenuTrigger>
+                    ) : (
+                      <MenuItem
+                        id="import-hosted"
+                        icon={<ArrowInDownDashedPanel />}
+                        onAction={dismissing(() =>
+                          setPicker({
+                            mode: 'import',
+                            initialFolder: activeLocalProjectPath,
+                          }),
+                        )}
+                      >
+                        {t('sidebar.importHostedSession')}
+                      </MenuItem>
+                    ))}
                   <MenuItem
                     id="new-remote-agent"
                     icon={<Cloud />}
@@ -1026,8 +1158,11 @@ export function AppSidebar({
           <NewHostedSessionForm
             draft={hostedDraft}
             launch={hostedLaunch}
-            onSubmit={async (cwd) => {
-              const failure = await onCreateHostedSession(cwd)
+            agents={acpAgents}
+            agentId={hostedAgentId}
+            onAgentChange={setHostedAgentId}
+            onSubmit={async (cwd, agentId) => {
+              const failure = await onCreateHostedSession(cwd, agentId)
               if (!failure) {
                 setShowNewHosted(false)
                 hostedDraft.reset()
@@ -1239,6 +1374,9 @@ export function AppSidebar({
           }}
           mode={picker.mode}
           conversationId={picker.conversationId}
+          initialAgentId={picker.initialAgentId}
+          initialFolder={picker.initialFolder}
+          projects={projects}
           onOpenConversation={selectConversation}
         />
       )}

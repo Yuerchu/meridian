@@ -43,8 +43,8 @@ export interface ShellProps {
   onMoveToProject: (id: string, projectId: string | null) => Promise<string | null>
   onSelectProject: (id: string | null) => void
   onCreateProject: (name: string, path: string) => void | Promise<void>
-  /** Start a hosted Claude Code session. Resolves to why it failed, or `null`. */
-  onCreateHostedSession: (cwd: string) => Promise<string | null>
+  /** Start a hosted ACP session. Resolves to why it failed, or `null`. */
+  onCreateHostedSession: (cwd: string, agentId?: string | null) => Promise<string | null>
   onDeleteProject: (id: string) => Promise<void>
   onRenameProject: (id: string, newName: string) => Promise<void>
   onOpenSettings: () => void

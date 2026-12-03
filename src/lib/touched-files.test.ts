@@ -171,6 +171,21 @@ describe('touchedFiles', () => {
       { path: 'src/old.ts', op: 'delete', count: 1 },
     ])
   })
+
+  it('tracks Antigravity file writes and edits under PascalCase argument keys', () => {
+    const messages = [
+      msg(call('write_file', { Path: 'src/a.ts', Content: 'export const a = 1' })),
+      msg(call('edit_file', { Path: 'src/b.ts', Target: 'old', Replacement: 'new' })),
+      msg(call('write_to_file', { TargetFile: 'src/c.ts', CodeContent: 'x' })),
+      msg(call('replace_file_content', { TargetFile: 'src/d.ts', TargetContent: 'a', ReplacementContent: 'b' })),
+    ]
+    expect(touchedFiles(messages)).toEqual([
+      { path: 'src/a.ts', op: 'modify', count: 1 },
+      { path: 'src/b.ts', op: 'modify', count: 1 },
+      { path: 'src/c.ts', op: 'modify', count: 1 },
+      { path: 'src/d.ts', op: 'modify', count: 1 },
+    ])
+  })
 })
 
 describe('buildFileTree', () => {

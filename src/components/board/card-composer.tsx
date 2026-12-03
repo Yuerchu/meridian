@@ -12,7 +12,7 @@
 // A failed or stopped turn holds its queue; sending a new turn does not
 // release it — what was queued behind a failure is the transcript's to decide.
 import './card-composer.css'
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextArea as AriaTextArea } from 'react-aria-components'
 import { ArrowUp } from '@keyline-icons/react/two-tone'
@@ -20,12 +20,14 @@ import { Stop } from '@keyline-icons/react/fill'
 
 import { api } from '@/api'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
+import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
+import { Select } from '@/components/yuerchu-ui/components/select/select'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { useTurnSettings } from '@/hooks/use-turn-settings'
 import { useBoardStore } from '@/stores/board-store'
 import { useConversationStore } from '@/stores/conversation-store'
-import type { BoardTaskInfoResponse } from '@/types'
+import type { AcpAgentInfoResponse, BoardTaskInfoResponse } from '@/types'
 import type { AgentState } from './agent-state'
 
 const STOP_AFTER_SEND_MS = 500
@@ -140,10 +142,37 @@ export function StartComposer({ task, onError }: { task: BoardTaskInfoResponse; 
   const setComposerText = useBoardStore((s) => s.setComposerText)
   const agentKind = useBoardStore((s) => s.agentKind)
   const setAgentKind = useBoardStore((s) => s.setAgentKind)
+  const acpAgentId = useBoardStore((s) => s.acpAgentId)
+  const setAcpAgentId = useBoardStore((s) => s.setAcpAgentId)
+  const [acpAgents, setAcpAgents] = useState<AcpAgentInfoResponse[]>([])
+
+  useEffect(() => {
+    if (agentKind !== 'acp') return
+    let cancelled = false
+    api.acp
+      .listAgents()
+      .then((listed) => {
+        if (cancelled) return
+        const enabled = listed.filter((a) => a.enabled)
+        setAcpAgents(enabled)
+        if (enabled.length > 0 && (!acpAgentId || !enabled.some((a) => a.id === acpAgentId))) {
+          const def = enabled.find((a) => a.is_default) ?? enabled[0]
+          if (def) setAcpAgentId(def.id)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [agentKind, acpAgentId, setAcpAgentId])
 
   const start = async (text: string) => {
     try {
-      const started = await api.board.startTask({ id: task.id, agent_kind: agentKind })
+      const started = await api.board.startTask({
+        id: task.id,
+        agent_kind: agentKind,
+        acp_agent_id: agentKind === 'acp' ? acpAgentId : null,
+      })
       // The first message is what was asked, and the board's note about the
       // worktree: detached, the branch and its base the agent's to choose.
       const asked = text || task.request || task.title
@@ -169,12 +198,28 @@ export function StartComposer({ task, onError }: { task: BoardTaskInfoResponse; 
           size="sm"
           selectedKey={agentKind}
           onSelectionChange={(next) => {
-            if (next === 'native' || next === 'claude_code') setAgentKind(next)
+            if (next === 'native' || next === 'acp') setAgentKind(next)
           }}
         >
           <Segment id="native">{t('board.agent.native')}</Segment>
-          <Segment id="claude_code">{t('board.agent.claudeCode')}</Segment>
+          <Segment id="acp">{t('board.agent.acp')}</Segment>
         </SegmentedControl>
+        {agentKind === 'acp' && acpAgents.length > 1 && (
+          <Select
+            size="sm"
+            aria-label={t('sidebar.hostedSessionAgent')}
+            selectedKey={acpAgentId}
+            onSelectionChange={(key) => {
+              if (typeof key === 'string') setAcpAgentId(key)
+            }}
+          >
+            {acpAgents.map((agent) => (
+              <ListBoxItem key={agent.id} id={agent.id} textValue={agent.name}>
+                {agent.name}
+              </ListBoxItem>
+            ))}
+          </Select>
+        )}
       </div>
       <ComposerField
         value={value}
@@ -258,7 +303,7 @@ export function ConversationComposer({
 
   const stop = () => {
     const failed = (err: unknown) => onError(t('board.error.send', { error: String(err) }))
-    if (task.agent_kind === 'claude_code') {
+    if (task.agent_kind === 'acp') {
       api.acp.stopTurn({ conversation_id: conversationId }).catch(failed)
       return
     }
