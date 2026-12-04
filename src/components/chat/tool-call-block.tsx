@@ -1793,19 +1793,25 @@ function EnterPlanBlock({ data, reason }: { data: ToolCallDisplay; reason: strin
   const { t } = useTranslation()
   const [sent, setSent] = useState(false)
   const markOrphaned = useConversationStore((s) => s.markApprovalOrphaned)
+  const retireAnswered = useConversationStore((s) => s.retireAnsweredApproval)
   const declined = data.status === 'denied'
   const approvalId = data.approval_id
 
   const decide = useCallback(
     (send: () => Promise<void>) => {
       setSent(true)
-      send().catch((err: unknown) => {
-        // eslint-disable-next-line meridian-ui/no-default-on-load-failure -- rolls back an optimistic "sent" flag, not loaded data
-        setSent(false)
-        if (approvalId) markOrphaned(approvalId, errorMessage(err))
-      })
+      send().then(
+        () => {
+          if (approvalId) retireAnswered(approvalId)
+        },
+        (err: unknown) => {
+          // eslint-disable-next-line meridian-ui/no-default-on-load-failure -- rolls back an optimistic "sent" flag, not loaded data
+          setSent(false)
+          if (approvalId) markOrphaned(approvalId, errorMessage(err))
+        },
+      )
     },
-    [approvalId, markOrphaned],
+    [approvalId, markOrphaned, retireAnswered],
   )
 
   const presentation = useContext(ChatToolPresentationContext)
@@ -1907,6 +1913,7 @@ function ExitPlanBlock({ data, plan }: { data: ToolCallDisplay; plan: string }) 
   const [ui, setUi] = useState<'idle' | 'feedback' | 'sent'>('idle')
   const [feedback, setFeedback] = useState('')
   const markOrphaned = useConversationStore((s) => s.markApprovalOrphaned)
+  const retireAnswered = useConversationStore((s) => s.retireAnsweredApproval)
   const wasRejected = data.status === 'denied'
   const approvalId = data.approval_id
 
@@ -1917,12 +1924,17 @@ function ExitPlanBlock({ data, plan }: { data: ToolCallDisplay; plan: string }) 
   const decide = useCallback(
     (send: () => Promise<void>) => {
       setUi('sent')
-      send().catch((err: unknown) => {
-        setUi('idle')
-        if (approvalId) markOrphaned(approvalId, errorMessage(err))
-      })
+      send().then(
+        () => {
+          if (approvalId) retireAnswered(approvalId)
+        },
+        (err: unknown) => {
+          setUi('idle')
+          if (approvalId) markOrphaned(approvalId, errorMessage(err))
+        },
+      )
     },
-    [approvalId, markOrphaned],
+    [approvalId, markOrphaned, retireAnswered],
   )
 
   const sendBack = useCallback(() => {

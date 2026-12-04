@@ -187,26 +187,47 @@ describe('approval notifications', () => {
     expect(shownIds()).toEqual(['b'])
   })
 
-  it('retires an answered question from the queue', async () => {
+  it('retires an answered question from the queue and advances the open transcript card', async () => {
+    const s = useConversationStore.getState()
+    s.ensureSession('c1')
+    s.handleMessageStart('c1', 'm1')
+    s.handleToolCall('c1', 'm1', 'call-a', 'read_file', '{"path":"src/a.ts"}')
+    s.handleToolApproval('c1', 'm1', 'a', 'call-a', 'read_file', '{"path":"src/a.ts"}', 1_000)
     seed([approval('a', 'c1'), approval('b', 'c2')])
     render(<ApprovalNotifications onSelect={async () => true} />)
     await userEvent.click(within(card('a')).getByRole('button', { name: i18n.t('chat.tool.allow') }))
     expect(mocks.approve).toHaveBeenCalledWith('a')
     expect(useConversationStore.getState().attentionOrder).toEqual(['b'])
     await waitFor(() => expect(shownIds()).toEqual(['b']))
+    await waitFor(() => {
+      const block = (useConversationStore.getState().sessions.c1?.messages[0]?._blocks ?? []).find(
+        (b) => b.type === 'tool_call',
+      )
+      expect(block?.type === 'tool_call' && block.data.status).toBe('approved')
+      expect(block?.type === 'tool_call' && block.data.approval_id).toBeUndefined()
+    })
   })
 
-  it('marks the question orphaned when the backend refuses the answer', async () => {
-    const markApprovalOrphaned = vi.fn()
+  it('marks the open transcript card orphaned with the backend reason when the notification answer fails', async () => {
+    const s = useConversationStore.getState()
+    s.ensureSession('c1')
+    s.handleMessageStart('c1', 'm1')
+    s.handleToolCall('c1', 'm1', 'call-a', 'read_file', '{"path":"src/a.ts"}')
+    s.handleToolApproval('c1', 'm1', 'a', 'call-a', 'read_file', '{"path":"src/a.ts"}', 1_000)
     seed([approval('a', 'c1')])
-    useConversationStore.setState({ markApprovalOrphaned })
     mocks.deny.mockRejectedValue(new Error('turn gone'))
     render(<ApprovalNotifications onSelect={async () => true} />)
     await userEvent.click(within(card('a')).getByRole('button', { name: i18n.t('chat.tool.deny') }))
     expect(mocks.deny).toHaveBeenCalledWith({ approvalId: 'a', reason: null })
-    // With the backend's reason, which the card then shows: the notification
-    // that was pressed is already gone, so the card is the only place left.
-    await waitFor(() => expect(markApprovalOrphaned).toHaveBeenCalledWith('a', 'turn gone'))
+    // Dismissing the toast optimistically kept `approval_id` on the transcript
+    // card until the backend replied, so the rejection still lands on the card.
+    await waitFor(() => {
+      const block = (useConversationStore.getState().sessions.c1?.messages[0]?._blocks ?? []).find(
+        (b) => b.type === 'tool_call',
+      )
+      expect(block?.type === 'tool_call' && block.data.status).toBe('orphaned')
+      expect(block?.type === 'tool_call' && block.data.answer_error).toBe('turn gone')
+    })
   })
 
   it('opens the conversation and defers the question when viewed', async () => {
