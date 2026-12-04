@@ -25,17 +25,18 @@
     <DirectoryRef Id="INSTALLDIR">
       <Directory Id="IMEDIR" Name="ime">
         <Component Id="IMEHost" Guid="*" Win64="yes">
-          <File Id="IMEHostExe" Source="$(var.IMESourceDir)\meridian-ime-host.exe" KeyPath="yes" />
+          <File Id="IMEHostExe" Source="$(var.IMESourceDir)\fastime-host.exe" KeyPath="yes" />
           <!-- Stray versioned DLLs an NSIS install of the same directory may
                have left; the MSI's own are in the File table already. -->
-          <RemoveFile Id="IMEStaleDlls" Name="meridian_ime_tsf*.dll" On="uninstall" />
+          <RemoveFile Id="IMEStaleDlls" Name="fastime_tsf*.dll" On="uninstall" />
+          <RemoveFile Id="IMEStaleLegacyDlls" Name="meridian_ime_tsf*.dll" On="uninstall" />
           <RemoveFolder Id="IMEDIR" On="uninstall" />
         </Component>
         <Component Id="IMEIconFile" Guid="*" Win64="yes">
-          <File Id="IMEIconFile" Source="$(var.IMESourceDir)\meridian-ime.ico" KeyPath="yes" />
+          <File Id="IMEIconFile" Source="$(var.IMESourceDir)\fastime.ico" KeyPath="yes" />
         </Component>
         <Component Id="IMETsf64" Guid="*" Win64="yes">
-          <File Id="IMETsf64Dll" Source="$(var.IMESourceDir)\meridian_ime_tsf-$(var.IMEVersion).dll" KeyPath="yes" SelfRegCost="1" />
+          <File Id="IMETsf64Dll" Source="$(var.IMESourceDir)\fastime_tsf-$(var.IMEVersion).dll" KeyPath="yes" SelfRegCost="1" />
         </Component>
       </Directory>
     </DirectoryRef>
@@ -53,12 +54,12 @@
         <Directory Id="INSTALLDIR32" Name="Meridian">
           <Directory Id="IMEDIR32" Name="ime">
             <Component Id="IMETsf32" Guid="*" Win64="no">
-              <File Id="IMETsf32Dll" Source="$(var.IMESourceDir)\meridian_ime_tsf32-$(var.IMEVersion).dll" KeyPath="yes" SelfRegCost="1" />
+              <File Id="IMETsf32Dll" Source="$(var.IMESourceDir)\fastime_tsf32-$(var.IMEVersion).dll" KeyPath="yes" SelfRegCost="1" />
               <RemoveFolder Id="IMEDIR32" On="uninstall" />
               <RemoveFolder Id="RemoveINSTALLDIR32" Directory="INSTALLDIR32" On="uninstall" />
             </Component>
             <Component Id="IMEIconFile32" Guid="*" Win64="no">
-              <File Id="IMEIconFile32" Source="$(var.IMESourceDir)\meridian-ime.ico" KeyPath="yes" />
+              <File Id="IMEIconFile32" Source="$(var.IMESourceDir)\fastime.ico" KeyPath="yes" />
             </Component>
           </Directory>
         </Directory>
@@ -73,15 +74,15 @@
     <DirectoryRef Id="TARGETDIR">
       <Directory Id="StartupFolder" Name="Startup">
         <Component Id="IMEStartupShortcut" Guid="*">
-          <Shortcut Id="IMEStartupLnk" Name="Meridian IME" Description="Meridian input method host"
-                    Target="[IMEDIR]meridian-ime-host.exe" WorkingDirectory="IMEDIR" Icon="MeridianIME.ico" />
+          <Shortcut Id="IMEStartupLnk" Name="Meridian IME" Description="FastIME input method host"
+                    Target="[IMEDIR]fastime-host.exe" WorkingDirectory="IMEDIR" Icon="MeridianIME.ico" />
           <!-- The key the template's own shortcuts use: Software\<manufacturer>\<product>,
                spelled out because a fragment is not rendered. -->
           <RegistryValue Root="HKCU" Key="Software\yuxiaoqiu\Meridian" Name="IME Startup Shortcut" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
     </DirectoryRef>
-    <Icon Id="MeridianIME.ico" SourceFile="$(var.IMESourceDir)\meridian-ime.ico" />
+    <Icon Id="MeridianIME.ico" SourceFile="$(var.IMESourceDir)\fastime.ico" />
 
     <!-- Level 1: selected by default, and a row of its own in the feature
          tree (CustomizeDlg) where it can be unticked; msiexec REMOVE=IME or
@@ -100,7 +101,7 @@
     <!-- The host keeps its name across versions, so the running copy is the
          one about to be overwritten. Killed rather than asked to close: it
          has no window to receive the message. -->
-    <util:CloseApplication Id="IMECloseHost" Target="meridian-ime-host.exe"
+    <util:CloseApplication Id="IMECloseHost" Target="fastime-host.exe"
                            CloseMessage="no" TerminateProcess="0" RebootPrompt="no" />
 
     <!-- AppContainer processes (UWP apps, the Store builds of things) load the

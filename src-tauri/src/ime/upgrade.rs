@@ -15,8 +15,8 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-use meridian_ime_config::ImeDirs;
-use meridian_ime_dict::{Catalog, DictError, DictFile, SyllableTable, Upgrade, upgrade_in_place};
+use fastime_config::ImeDirs;
+use fastime_dict::{Catalog, DictError, DictFile, SyllableTable, Upgrade, upgrade_in_place};
 
 use crate::commands::system_notice::{
     ImeDictionaryUpgradeFailureInfoResponse, ImeDictionaryUpgradeState, SystemNoticeDetail,
@@ -135,7 +135,7 @@ pub fn run(
 mod tests {
     use std::sync::Arc;
 
-    use meridian_ime_dict::CatalogEntry;
+    use fastime_dict::CatalogEntry;
 
     use super::*;
     use crate::commands::system_notice::SystemNoticeEvent;

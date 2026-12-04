@@ -6,7 +6,7 @@
 //! process change through `ITfInputProcessorProfiles::EnableLanguageProfile`
 //! — which is how "turn it on for me" works without a prompt.
 
-use meridian_ime_proto::ids;
+use fastime_proto::ids;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };

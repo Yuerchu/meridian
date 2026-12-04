@@ -37,8 +37,8 @@ pub(crate) mod upgrade;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use fastime_config::ImeDirs;
 use meridian_core::services::Services;
-use meridian_ime_config::ImeDirs;
 use tauri::Manager;
 use tokio::sync::Mutex;
 
@@ -58,7 +58,7 @@ pub struct ImeBridge {
 }
 
 fn ime_dirs(services: &Services) -> ImeDirs {
-    ImeDirs::new(services.paths.data_dir.join(meridian_ime_config::IME_DIR_NAME))
+    ImeDirs::new(services.paths.data_dir.join(fastime_config::IME_DIR_NAME))
 }
 
 impl ImeBridge {
@@ -86,7 +86,7 @@ impl ImeBridge {
                         return Some(p);
                     }
                 }
-                // Versioned DLLs: any `meridian_ime_tsf-*.dll` in the directory.
+                // Versioned DLLs: any `fastime_tsf-*.dll` in the directory.
                 if let Ok(rd) = std::fs::read_dir(dir) {
                     let mut found: Vec<PathBuf> = rd
                         .flatten()
@@ -114,16 +114,13 @@ impl ImeBridge {
             host_exe: std::env::var_os("MERIDIAN_IME_HOST")
                 .map(PathBuf::from)
                 .filter(|p| p.exists())
-                .or_else(|| find(&[meridian_ime_proto::ids::HOST_EXE_NAME.to_string()])),
+                .or_else(|| find(&[fastime_proto::ids::HOST_EXE_NAME.to_string()])),
             dll_x64: find(&[
-                format!("meridian_ime_tsf-{version}.dll"),
-                "meridian_ime_tsf.dll".into(),
-                "meridian_ime_tsf-*".into(),
+                format!("fastime_tsf-{version}.dll"),
+                "fastime_tsf.dll".into(),
+                "fastime_tsf-*".into(),
             ]),
-            dll_x86: find(&[
-                format!("meridian_ime_tsf32-{version}.dll"),
-                "meridian_ime_tsf32-*".into(),
-            ]),
+            dll_x86: find(&[format!("fastime_tsf32-{version}.dll"), "fastime_tsf32-*".into()]),
             dirs,
         }
     }
@@ -156,7 +153,7 @@ pub(crate) async fn maybe_start(services: Services, app: tauri::AppHandle) -> Ap
     if let Err(e) = bridge.dirs.ensure() {
         tracing::warn!(error = %e, dir = %bridge.dirs.root.display(), "cannot create the input method's data directory");
     } else if !bridge.dirs.config_file().exists()
-        && let Err(e) = meridian_ime_config::save(&bridge.dirs.root, &meridian_ime_config::HostConfig::default())
+        && let Err(e) = fastime_config::save(&bridge.dirs.root, &fastime_config::HostConfig::default())
     {
         tracing::warn!(error = %e, "cannot write the default host.json");
     }

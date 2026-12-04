@@ -15,7 +15,7 @@ import kotlinx.serialization.builtins.ListSerializer
  */
 internal object EngineBridge {
   init {
-    System.loadLibrary("meridian_ime")
+    System.loadLibrary("fastime")
   }
 
   @JvmStatic external fun nativeCreate(dataDir: String): Long

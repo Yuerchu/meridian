@@ -70,8 +70,8 @@ fn stage_ime_artifacts() {
     }
     println!("cargo:rerun-if-changed={}", stamp.display());
 
-    let dll64 = format!("meridian_ime_tsf-{version}.dll");
-    let dll32 = format!("meridian_ime_tsf32-{version}.dll");
+    let dll64 = format!("fastime_tsf-{version}.dll");
+    let dll32 = format!("fastime_tsf32-{version}.dll");
 
     // Earlier versions' DLLs go first: the bundle resource is a glob over this
     // directory, and a stale versioned DLL left here would ship inside the new
@@ -80,7 +80,7 @@ fn stage_ime_artifacts() {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            if name.starts_with("meridian_ime_tsf")
+            if (name.starts_with("fastime_tsf") || name.starts_with("meridian_ime_tsf"))
                 && name.ends_with(".dll")
                 && name != dll64
                 && name != dll32
@@ -91,35 +91,19 @@ fn stage_ime_artifacts() {
         }
     }
 
-    // Under `target/ime/`, its own target directory (`pnpm ime:build` and the
-    // release workflow pass `--target-dir`), and not beside the app: the MSI
-    // bundler ships every `*.dll` it finds next to the main binary, so an
-    // unversioned `meridian_ime_tsf.dll` in `target/release` would land in the
-    // installer a second time, in the root, registered by nothing.
-    //
-    // Both spellings of the x64 output, because the two builders disagree:
-    // `pnpm ime:build` writes to `target/ime/release`, the release workflow
-    // passes `--target` and gets `target/ime/x86_64-pc-windows-msvc/release`.
-    // The newest wins where both exist, so a rebuild on one path cannot be
-    // shadowed by an older artifact on the other.
     let ime = root.join("ime");
     let x64 = [ime.join("x86_64-pc-windows-msvc").join("release"), ime.join("release")];
     let x86 = [ime.join("i686-pc-windows-msvc").join("release")];
 
-    stage_artifact(&x64, "meridian_ime_tsf.dll", &staged.join(&dll64), required);
-    stage_artifact(&x86, "meridian_ime_tsf.dll", &staged.join(&dll32), required);
-    stage_artifact(
-        &x64,
-        "meridian-ime-host.exe",
-        &staged.join("meridian-ime-host.exe"),
-        required,
-    );
+    stage_artifact(&x64, "fastime_tsf.dll", &staged.join(&dll64), required);
+    stage_artifact(&x86, "fastime_tsf.dll", &staged.join(&dll32), required);
+    stage_artifact(&x64, "fastime-host.exe", &staged.join("fastime-host.exe"), required);
     // `DllRegisterServer` uses this file for the language-bar icon when it
     // finds it beside the DLL; the app's own icon, under the name it looks for.
     stage_artifact(
         &[manifest_dir.join("icons")],
         "icon.ico",
-        &staged.join("meridian-ime.ico"),
+        &staged.join("fastime.ico"),
         required,
     );
     write_ime_wxi(&manifest_dir, &staged, &version);

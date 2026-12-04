@@ -13,10 +13,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use meridian_ime_config::{
+use fastime_config::{
     ForgetRequest, ImeDirs, MergeKind, pending_forgets, pending_merges, request_forget, request_merge,
 };
-use meridian_ime_engine::{FileLearner, Learner, MemoryLearner};
+use fastime_engine::{FileLearner, Learner, MemoryLearner};
 
 use super::archive;
 use super::learn_zip;
@@ -173,7 +173,7 @@ pub fn import(dirs: &ImeDirs, path: &Path, kind: MergeKind) -> Result<(), String
 
 #[cfg(test)]
 mod tests {
-    use meridian_ime_engine::Context;
+    use fastime_engine::Context;
 
     use super::*;
 

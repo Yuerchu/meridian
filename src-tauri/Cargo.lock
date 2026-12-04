@@ -2035,6 +2035,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "fastime-config"
+version = "0.1.0"
+dependencies = [
+ "dirs 6.0.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "fastime-dict"
+version = "0.1.0"
+dependencies = [
+ "fst",
+ "memmap2",
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml 0.8.2",
+ "tracing",
+]
+
+[[package]]
+name = "fastime-engine"
+version = "0.1.0"
+dependencies = [
+ "fastime-dict",
+ "fastime-proto",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "fastime-lm"
+version = "0.1.0"
+dependencies = [
+ "fastime-dict",
+ "fastime-engine",
+ "ort",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "fastime-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3827,17 +3888,17 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "fastime-config",
+ "fastime-dict",
+ "fastime-engine",
+ "fastime-lm",
+ "fastime-proto",
  "futures",
  "futures-util",
  "jni",
  "litert-lm",
  "meridian-core",
  "meridian-foxline",
- "meridian-ime-config",
- "meridian-ime-dict",
- "meridian-ime-engine",
- "meridian-ime-lm",
- "meridian-ime-proto",
  "mime_guess",
  "ndk-context",
  "reqwest 0.12.28",
@@ -3965,141 +4026,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
-]
-
-[[package]]
-name = "meridian-ime-android"
-version = "0.1.0"
-dependencies = [
- "jni",
- "meridian-ime-config",
- "meridian-ime-dict",
- "meridian-ime-engine",
- "meridian-ime-host",
- "meridian-ime-lm",
- "meridian-ime-proto",
- "meridian-ime-session",
- "serde",
- "serde_json",
- "tempfile",
- "tracing",
-]
-
-[[package]]
-name = "meridian-ime-cli"
-version = "0.1.0"
-dependencies = [
- "meridian-ime-config",
- "meridian-ime-dict",
- "meridian-ime-engine",
- "meridian-ime-lm",
- "meridian-ime-proto",
- "meridian-ime-session",
- "serde_json",
-]
-
-[[package]]
-name = "meridian-ime-config"
-version = "0.1.0"
-dependencies = [
- "dirs 6.0.0",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "meridian-ime-dict"
-version = "0.1.0"
-dependencies = [
- "fst",
- "memmap2",
- "serde",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "toml 0.8.2",
- "tracing",
-]
-
-[[package]]
-name = "meridian-ime-engine"
-version = "0.1.0"
-dependencies = [
- "meridian-ime-dict",
- "meridian-ime-proto",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "meridian-ime-host"
-version = "0.1.0"
-dependencies = [
- "meridian-ime-config",
- "meridian-ime-dict",
- "meridian-ime-engine",
- "meridian-ime-lm",
- "meridian-ime-proto",
- "meridian-ime-session",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
- "windows 0.62.2",
- "windows-core 0.62.2",
-]
-
-[[package]]
-name = "meridian-ime-lm"
-version = "0.1.0"
-dependencies = [
- "meridian-ime-dict",
- "meridian-ime-engine",
- "ort",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "meridian-ime-proto"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "meridian-ime-session"
-version = "0.1.0"
-dependencies = [
- "meridian-ime-config",
- "meridian-ime-dict",
- "meridian-ime-engine",
- "meridian-ime-proto",
- "serde",
- "serde_json",
- "tempfile",
- "tracing",
-]
-
-[[package]]
-name = "meridian-ime-tsf"
-version = "0.1.0"
-dependencies = [
- "meridian-ime-proto",
- "windows 0.62.2",
- "windows-core 0.62.2",
- "windows-registry",
 ]
 
 [[package]]

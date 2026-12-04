@@ -221,13 +221,13 @@ jobs:
       # a second target in the same run.
       - name: Build IME (x64)
         if: matrix.os == 'windows-latest'
-        working-directory: src-tauri
-        run: cargo build --release --target-dir target/ime --target ${{ matrix.target }} -p meridian-ime-tsf -p meridian-ime-host
+        working-directory: src-tauri/ime
+        run: cargo build --release --target-dir ../target/ime --target ${{ matrix.target }} -p fastime-tsf -p fastime-host
 
       - name: Build IME TSF (x86)
         if: matrix.os == 'windows-latest'
-        working-directory: src-tauri
-        run: cargo build --release --target-dir target/ime --target i686-pc-windows-msvc -p meridian-ime-tsf
+        working-directory: src-tauri/ime
+        run: cargo build --release --target-dir ../target/ime --target i686-pc-windows-msvc -p fastime-tsf
 
       - uses: tauri-apps/tauri-action@v0
         env:

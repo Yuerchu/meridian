@@ -6,10 +6,10 @@
 
 use std::path::Path;
 
-use meridian_ime_config::ImeDirs;
-use meridian_ime_dict::catalog::{Catalog, CatalogEntry};
-use meridian_ime_dict::rime::{ImportOptions, ImportReport};
-use meridian_ime_dict::{DictError, DictFile, SyllableTable};
+use fastime_config::ImeDirs;
+use fastime_dict::catalog::{Catalog, CatalogEntry};
+use fastime_dict::rime::{ImportOptions, ImportReport};
+use fastime_dict::{DictError, DictFile, SyllableTable};
 
 use super::upgrade::UpgradeProgress;
 
@@ -116,7 +116,7 @@ pub fn import(
             attribution: None,
             name,
         };
-        meridian_ime_dict::rime::import(source, &dicts, &opts, &table).map_err(|e| e.to_string())?
+        fastime_dict::rime::import(source, &dicts, &opts, &table).map_err(|e| e.to_string())?
     };
     let file = DictFile::open(&report.output).map_err(|e| e.to_string())?;
     let mut catalog = Catalog::load(&dicts).map_err(|e| e.to_string())?;
@@ -185,7 +185,7 @@ fn install_prebuilt_mdict(source: &Path, dicts_dir: &Path, table: &SyllableTable
         files: Vec::new(),
         accepted: meta.entries,
         duplicates: 0,
-        skipped: meridian_ime_dict::SkipCounts::default(),
+        skipped: fastime_dict::SkipCounts::default(),
         output: dest,
         cache_hit: false,
         cache_key: meta.cache_key,

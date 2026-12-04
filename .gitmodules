@@ -1,3 +1,6 @@
 [submodule "src-tauri/crates"]
 	path = src-tauri/crates
 	url = https://github.com/Yuerchu/meridian-core.git
+[submodule "src-tauri/ime"]
+	path = src-tauri/ime
+	url = https://github.com/Yuerchu/fastime.git

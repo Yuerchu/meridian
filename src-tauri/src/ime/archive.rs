@@ -17,7 +17,7 @@ use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use meridian_ime_dict::rime::split_header;
+use fastime_dict::rime::split_header;
 
 const SUFFIX: &str = ".dict.yaml";
 const MDICT_SUFFIX: &str = ".mdict";
@@ -77,14 +77,14 @@ pub fn take_staged(slot: &mut Option<Staged>, id: &str) -> Option<Staged> {
 }
 
 /// Where a picked dictionary is unpacked while the person chooses its roots.
-pub fn scratch_root(dirs: &meridian_ime_config::ImeDirs) -> PathBuf {
+pub fn scratch_root(dirs: &fastime_config::ImeDirs) -> PathBuf {
     dirs.root.join("import-staging")
 }
 
 /// Empties the scratch space. At start, when nothing can be staged yet: a
 /// pick left staged when the app closed (a chooser cancelled, the window
 /// shut) is otherwise nobody's to delete, at up to a gigabyte each.
-pub fn sweep_scratch(dirs: &meridian_ime_config::ImeDirs) {
+pub fn sweep_scratch(dirs: &fastime_config::ImeDirs) {
     let root = scratch_root(dirs);
     if root.exists()
         && let Err(e) = std::fs::remove_dir_all(&root)
@@ -107,7 +107,7 @@ pub fn is_mdict(path: &Path) -> std::io::Result<bool> {
     let mut magic = [0u8; 8];
     let mut f = std::fs::File::open(path)?;
     let n = f.read(&mut magic)?;
-    Ok(n == 8 && magic == *meridian_ime_dict::format::layout::MAGIC)
+    Ok(n == 8 && magic == *fastime_dict::format::layout::MAGIC)
 }
 
 /// Unpacks the `.dict.yaml` and `.mdict` files of `zip` into `dest` and nothing else.
@@ -152,7 +152,7 @@ pub fn unpack(zip: &Path, dest: &Path) -> Result<usize, String> {
     Ok(count)
 }
 
-fn header_of(path: &Path) -> Option<meridian_ime_dict::rime::Header> {
+fn header_of(path: &Path) -> Option<fastime_dict::rime::Header> {
     let mut buf = Vec::new();
     std::fs::File::open(path)
         .ok()?
@@ -198,7 +198,7 @@ pub fn find_roots(base: &Path) -> Result<Vec<Root>, String> {
     let mut yaml_files = Vec::new();
     for file in files {
         if file.to_string_lossy().ends_with(MDICT_SUFFIX) {
-            let name = meridian_ime_dict::DictFile::metadata_of(&file)
+            let name = fastime_dict::DictFile::metadata_of(&file)
                 .ok()
                 .map(|(_, m)| m.name)
                 .filter(|n| !n.is_empty());
@@ -261,7 +261,7 @@ pub fn stage(picked: &Path, scratch_root: &Path, id: String) -> Result<Staged, S
         }
     } else if is_mdict(picked).map_err(|e| e.to_string())? {
         let base = picked.parent().map(Path::to_path_buf).unwrap_or_default();
-        let (_, meta) = meridian_ime_dict::DictFile::metadata_of(picked).map_err(|e| e.to_string())?;
+        let (_, meta) = fastime_dict::DictFile::metadata_of(picked).map_err(|e| e.to_string())?;
         Ok(Staged {
             id,
             base: base.clone(),
@@ -509,7 +509,7 @@ mod tests {
     #[test]
     fn the_staging_area_is_emptied_at_start() {
         let tmp = tempfile::tempdir().unwrap();
-        let dirs = meridian_ime_config::ImeDirs::new(tmp.path());
+        let dirs = fastime_config::ImeDirs::new(tmp.path());
         let left = scratch_root(&dirs).join("stage-1");
         std::fs::create_dir_all(&left).unwrap();
         std::fs::write(left.join("rime_ice.dict.yaml"), "---").unwrap();
