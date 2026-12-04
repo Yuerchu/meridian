@@ -1569,49 +1569,53 @@ function WebSearchBlock({ data }: { data: ToolCallDisplay }) {
           )}
         </ChatToolTrigger>
         <ChatToolContent>
-          {data.status === 'pending' && data.approval_id && (
-            <PendingApproval key={data.approval_id} approvalId={data.approval_id} retry={data.retry} />
-          )}
-          {data.status === 'orphaned' && <OrphanedNotice reason={data.answer_error} />}
-          {!settled && data.status !== 'pending' && (
-            <div data-slot="web-search-searching" className="m-tool-call-block__inline-status">
-              <span aria-hidden>
-                <Spinner size="sm" />
-              </span>
-              <span data-slot="web-search-searching-text">{t('chat.tool.webSearch.searching')}</span>
-            </div>
-          )}
-          {data.status === 'denied' && <CardOutcome status="denied" detail={data.result} />}
-          {failed && (
+          {() => (
             <>
-              <div data-slot="web-search-failed" data-tone="danger" className="m-tool-call-block__inline-status">
-                <Globe data-tone="danger" className="m-tool-call-block__icon-sm" />
-                <span data-slot="web-search-failed-text">{t('chat.tool.webSearch.failed')}</span>
-              </div>
-              {data.result && <ToolErrorResult result={data.result} />}
+              {data.status === 'pending' && data.approval_id && (
+                <PendingApproval key={data.approval_id} approvalId={data.approval_id} retry={data.retry} />
+              )}
+              {data.status === 'orphaned' && <OrphanedNotice reason={data.answer_error} />}
+              {!settled && data.status !== 'pending' && (
+                <div data-slot="web-search-searching" className="m-tool-call-block__inline-status">
+                  <span aria-hidden>
+                    <Spinner size="sm" />
+                  </span>
+                  <span data-slot="web-search-searching-text">{t('chat.tool.webSearch.searching')}</span>
+                </div>
+              )}
+              {data.status === 'denied' && <CardOutcome status="denied" detail={data.result} />}
+              {failed && (
+                <>
+                  <div data-slot="web-search-failed" data-tone="danger" className="m-tool-call-block__inline-status">
+                    <Globe data-tone="danger" className="m-tool-call-block__icon-sm" />
+                    <span data-slot="web-search-failed-text">{t('chat.tool.webSearch.failed')}</span>
+                  </div>
+                  {data.result && <ToolErrorResult result={data.result} />}
+                </>
+              )}
+              {emptyReplay && (
+                <div data-slot="web-search-completed" className="m-tool-call-block__inline-status">
+                  <Globe className="m-tool-call-block__icon-sm" />
+                  <span data-slot="web-search-completed-text">{domain ? `${query} (${domain})` : query}</span>
+                </div>
+              )}
+              {sources && sources.length === 0 && (
+                <div data-slot="web-search-empty" className="m-tool-call-block__inline-status">
+                  <Globe className="m-tool-call-block__icon-sm" />
+                  <span data-slot="web-search-empty-text">{t('chat.tool.webSearch.noResults')}</span>
+                </div>
+              )}
+              {sources && sources.length > 0 && (
+                <div data-slot="web-search-sources">
+                  <ToolWebSources sources={sources} onOpen={openSource} externalHref="#meridian-external" />
+                </div>
+              )}
+              {summary && (
+                <div data-slot="web-search-summary" className="m-tool-call-block__markdown-result">
+                  <CollapsibleMarkdown content={summary} blockId={`${data.call_id}:summary`} />
+                </div>
+              )}
             </>
-          )}
-          {emptyReplay && (
-            <div data-slot="web-search-completed" className="m-tool-call-block__inline-status">
-              <Globe className="m-tool-call-block__icon-sm" />
-              <span data-slot="web-search-completed-text">{domain ? `${query} (${domain})` : query}</span>
-            </div>
-          )}
-          {sources && sources.length === 0 && (
-            <div data-slot="web-search-empty" className="m-tool-call-block__inline-status">
-              <Globe className="m-tool-call-block__icon-sm" />
-              <span data-slot="web-search-empty-text">{t('chat.tool.webSearch.noResults')}</span>
-            </div>
-          )}
-          {sources && sources.length > 0 && (
-            <div data-slot="web-search-sources">
-              <ToolWebSources sources={sources} onOpen={openSource} externalHref="#meridian-external" />
-            </div>
-          )}
-          {summary && (
-            <div data-slot="web-search-summary" className="m-tool-call-block__markdown-result">
-              <CollapsibleMarkdown content={summary} blockId={`${data.call_id}:summary`} />
-            </div>
           )}
         </ChatToolContent>
       </ChatTool>
@@ -2124,13 +2128,17 @@ function TodoListBlock({ data, title, todos }: { data: ToolCallDisplay; title: s
         </span>
       </ChatToolTrigger>
       <ChatToolContent>
-        <ChatToolPanelBody>
-          <TodoItemList todos={todos} className="m-tool-call-block__todo-list" />
-        </ChatToolPanelBody>
-        {data.status === 'error' && data.result && (
-          <ChatToolPanelFooter>
-            <ChatToolError>{data.result}</ChatToolError>
-          </ChatToolPanelFooter>
+        {() => (
+          <>
+            <ChatToolPanelBody>
+              <TodoItemList todos={todos} className="m-tool-call-block__todo-list" />
+            </ChatToolPanelBody>
+            {data.status === 'error' && data.result && (
+              <ChatToolPanelFooter>
+                <ChatToolError>{data.result}</ChatToolError>
+              </ChatToolPanelFooter>
+            )}
+          </>
         )}
       </ChatToolContent>
     </ChatTool>
@@ -2607,16 +2615,6 @@ export function ToolCallBlock({
     return {}
   }, [data.arguments])
 
-  // What the agent said it changed wins over what the arguments imply: it has
-  // the file's pre-overwrite text and each hunk's line, neither of which the
-  // arguments carry. Absent — every native call, and a hosted one before it
-  // ran — the diff is derived from the arguments as before.
-  const agentDiffs = data.diffs !== undefined && data.diffs.length > 0 ? data.diffs : null
-  const fileDiffs = useMemo(
-    () => (agentDiffs !== null ? agentFileDiffs(agentDiffs) : toolFileDiffs(data.tool_name, parsedArgs)),
-    [agentDiffs, data.tool_name, parsedArgs],
-  )
-
   // Open while it works or waits, shut once it has an outcome — unless the
   // reader said otherwise. Called before the specialised cards return, because
   // hooks are; the ones that draw their own chrome keep an expansion of their
@@ -2632,6 +2630,38 @@ export function ToolCallBlock({
     data.status === 'pending' || answerFailed,
   )
   const presentation = useContext(ChatToolPresentationContext)
+
+  // What the agent said it changed wins over what the arguments imply: it has
+  // the file's pre-overwrite text and each hunk's line, neither of which the
+  // arguments carry. Absent — every native call, and a hosted one before it
+  // ran — the diff is derived from the arguments as before.
+  //
+  // While the panel is collapsed, only keep lightweight `+N -M` counts for the
+  // trigger instead of retaining full `DiffLine[]` arrays in every closed card.
+  const agentDiffs = data.diffs !== undefined && data.diffs.length > 0 ? data.diffs : null
+  const fileDiffs = useMemo(
+    () =>
+      expansion.isExpanded
+        ? agentDiffs !== null
+          ? agentFileDiffs(agentDiffs)
+          : toolFileDiffs(data.tool_name, parsedArgs)
+        : null,
+    [expansion.isExpanded, agentDiffs, data.tool_name, parsedArgs],
+  )
+  const diffStats = useMemo(() => {
+    const source =
+      fileDiffs ?? (agentDiffs !== null ? agentFileDiffs(agentDiffs) : toolFileDiffs(data.tool_name, parsedArgs))
+    if (!source || source.length === 0) return null
+    let added = 0
+    let removed = 0
+    for (const diff of source) {
+      for (const line of diff.lines) {
+        if (line.kind === 'add') added++
+        else if (line.kind === 'remove') removed++
+      }
+    }
+    return added > 0 || removed > 0 ? { added, removed } : null
+  }, [fileDiffs, agentDiffs, data.tool_name, parsedArgs])
 
   // Where an edit lands. Asked here, ahead of the early returns, because it is
   // a hook; it asks nothing unless the call is an edit that has not run yet.
@@ -2748,40 +2778,12 @@ export function ToolCallBlock({
   // whole value. See `ToolArgsSummary`.
   const compact = presentation === 'bubble' && state !== 'requires-action'
 
-  // A confirmation — "Successfully wrote 312 bytes to …", "Saved memory …" —
-  // is one sentence about the outcome and goes in the footer as such. What a
-  // reading tool returns is the reading, however short, and stays in the body;
-  // so does a command's one line of output. A one-line JSON document is not a
-  // sentence: printed in the footer it was JSON source again.
-  const sentence =
-    output !== null &&
-    !isCommand &&
-    // A reading tool's result is what it read, and belongs in the body whatever
-    // its length — never folded into a footer sentence.
-    toolUi(data.tool_name)?.reading !== true &&
-    isOneLiner(output.body) &&
-    parseStructured(output.body) === null
-      ? output.body.trim()
-      : null
-
-  const singleDiff = numberedDiffs !== null && numberedDiffs.length === 1 ? numberedDiffs[0] : null
-
   // Lightweight outcome metadata lives on the trigger row so collapsed blocks
   // communicate diff stats, non-zero exit codes, and match/file counts at a
   // glance without duplicating them on a second row inside the panel.
   const triggerEnd: React.ReactNode[] = []
-  if (numberedDiffs && numberedDiffs.length > 0) {
-    let added = 0
-    let removed = 0
-    for (const diff of numberedDiffs) {
-      for (const line of diff.lines) {
-        if (line.kind === 'add') added++
-        else if (line.kind === 'remove') removed++
-      }
-    }
-    if (added > 0 || removed > 0) {
-      triggerEnd.push(<ToolDiffStats key="stats" added={added} removed={removed} />)
-    }
+  if (diffStats) {
+    triggerEnd.push(<ToolDiffStats key="stats" added={diffStats.added} removed={diffStats.removed} />)
   }
   if (command) triggerEnd.push(...commandChips(t, command))
   if (data.status === 'completed' && output !== null) {
@@ -2801,78 +2803,6 @@ export function ToolCallBlock({
       </Hint>,
     )
   }
-
-  // Only show a panel heading when it adds information the trigger did not
-  // already display in full:
-  // - Commands already show their full code in `<CommandCode>`, so only a
-  //   human `description` hidden in the bubble trigger's tooltip belongs here.
-  // - Known identifying args only repeat when long enough to truncate in a
-  //   compact single-line bubble trigger.
-  // - Unknown tools (MCP / custom) have no trigger arg, so the first short arg
-  //   headlines the expanded panel.
-  const unknownTitleArg = arg === null ? panelTitleArg(data.tool_name, parsedArgs) : null
-  const showExpandedLongArg = !isCommand && arg !== null && compact && arg.value.length > 36
-  const titleArg = isCommand ? null : showExpandedLongArg ? arg : unknownTitleArg
-  const title = isCommand ? (
-    compact && description !== null ? (
-      description
-    ) : null
-  ) : titleArg === null ? null : titleArg.kind === 'path' ? (
-    <PathLabel path={titleArg.value} wrap />
-  ) : (
-    <span data-slot="tool-panel-title-text" className="m-tool-call-block__panel-title-mono">
-      {titleArg.value}
-    </span>
-  )
-  const headerDescription = compact && !isCommand ? description : null
-  // Exclude arguments already rendered by the trigger, panel heading, diff, or
-  // command block so neither bubble nor card mode repeats them as meta fields.
-  const shownKeys = new Set<string>(['description', 'Description', 'toolSummary', 'toolAction'])
-  if (arg?.key) shownKeys.add(arg.key)
-  if (titleArg?.key) shownKeys.add(titleArg.key)
-  if (isCommand) {
-    shownKeys.add('command')
-    shownKeys.add('CommandLine')
-  }
-  if (fileDiffs) {
-    for (const key of [
-      'content',
-      'Content',
-      'CodeContent',
-      'old_string',
-      'new_string',
-      'Target',
-      'Replacement',
-      'Edits',
-      'TargetContent',
-      'ReplacementContent',
-      'ReplacementChunks',
-      'patch',
-      'replace_all',
-      'AllowMultiple',
-    ]) {
-      shownKeys.add(key)
-    }
-  }
-  const restArgs = Object.entries(parsedArgs).filter(
-    ([key, value]) =>
-      !shownKeys.has(key) &&
-      !(
-        diffKind === 'patch' &&
-        key === 'base_path' &&
-        typeof value === 'string' &&
-        (value.trim() === '.' || value.trim() === './')
-      ),
-  )
-  const metaArgs = restArgs.filter(([, value]) => !isLongArg(value))
-  const longArgs = restArgs.filter(([, value]) => isLongArg(value))
-
-  const pendingRow = data.status === 'pending' && data.approval_id !== undefined
-  // Only the ends nothing else on the panel shows: a refusal, a turn that
-  // died, a question parked on another card. Running has the key's spinner
-  // and queued has the key's label.
-  const outcome = data.status === 'denied' || data.status === 'orphaned' || data.status === 'awaiting_parent'
-  const hasFooter = pendingRow || outcome || data.auto_review !== undefined || sentence !== null
 
   return (
     <ChatTool state={state} {...expansion} className={className}>
@@ -2910,73 +2840,179 @@ export function ToolCallBlock({
         )}
       </ChatToolTrigger>
       <ChatToolContent>
-        {(title !== null || headerDescription !== null || metaArgs.length > 0) && (
-          <ChatToolPanelHeader
-            heading={title}
-            description={
-              headerDescription !== null || metaArgs.length > 0 ? (
-                <>
-                  {headerDescription !== null && (
-                    <span data-slot="tool-panel-description" className="m-tool-call-block__panel-description-line">
-                      {headerDescription}
-                    </span>
-                  )}
-                  {metaArgs.length > 0 && <ArgsMeta entries={metaArgs} />}
-                </>
-              ) : null
-            }
-          />
-        )}
-        <ChatToolPanelBody>
-          {singleDiff ? (
-            // The panel header already names the file; a second header would
-            // name it again an inch lower.
-            <FileDiffCard diff={singleDiff} header={false} />
-          ) : numberedDiffs ? (
-            numberedDiffs.map((d, i) => <FileDiffCard key={i} diff={d} />)
-          ) : isCommand ? (
-            <CommandCode command={arg.value} />
-          ) : (
-            parsedOk && longArgs.length > 0 && <ArgsList entries={longArgs} />
-          )}
+        {() => {
+          // A confirmation — "Successfully wrote 312 bytes to …", "Saved memory …" —
+          // is one sentence about the outcome and goes in the footer as such. What a
+          // reading tool returns is the reading, however short, and stays in the body;
+          // so does a command's one line of output. A one-line JSON document is not a
+          // sentence: printed in the footer it was JSON source again.
+          const sentence =
+            output !== null &&
+            !isCommand &&
+            // A reading tool's result is what it read, and belongs in the body whatever
+            // its length — never folded into a footer sentence.
+            toolUi(data.tool_name)?.reading !== true &&
+            isOneLiner(output.body) &&
+            parseStructured(output.body) === null
+              ? output.body.trim()
+              : null
 
-          {data.status === 'error' && data.result !== undefined && (
-            <div data-slot="tool-error" className="m-tool-call-block__panel-divider">
-              <ToolErrorResult result={data.result} />
-            </div>
-          )}
-          {data.status !== 'error' && output !== null && sentence === null && (
-            <div data-slot="tool-result" className="m-tool-call-block__panel-divider">
-              {command ? (
-                <CommandOutputView output={command} />
-              ) : (
-                <ToolResult toolName={data.tool_name} result={output.body} args={parsedArgs} callId={data.call_id} />
+          const singleDiff = numberedDiffs !== null && numberedDiffs.length === 1 ? numberedDiffs[0] : null
+
+          // Only show a panel heading when it adds information the trigger did not
+          // already display in full:
+          // - Commands already show their full code in `<CommandCode>`, so only a
+          //   human `description` hidden in the bubble trigger's tooltip belongs here.
+          // - Known identifying args only repeat when long enough to truncate in a
+          //   compact single-line bubble trigger.
+          // - Unknown tools (MCP / custom) have no trigger arg, so the first short arg
+          //   headlines the expanded panel.
+          const unknownTitleArg = arg === null ? panelTitleArg(data.tool_name, parsedArgs) : null
+          const showExpandedLongArg = !isCommand && arg !== null && compact && arg.value.length > 36
+          const titleArg = isCommand ? null : showExpandedLongArg ? arg : unknownTitleArg
+          const title = isCommand ? (
+            compact && description !== null ? (
+              description
+            ) : null
+          ) : titleArg === null ? null : titleArg.kind === 'path' ? (
+            <PathLabel path={titleArg.value} wrap />
+          ) : (
+            <span data-slot="tool-panel-title-text" className="m-tool-call-block__panel-title-mono">
+              {titleArg.value}
+            </span>
+          )
+          const headerDescription = compact && !isCommand ? description : null
+          // Exclude arguments already rendered by the trigger, panel heading, diff, or
+          // command block so neither bubble nor card mode repeats them as meta fields.
+          const shownKeys = new Set<string>(['description', 'Description', 'toolSummary', 'toolAction'])
+          if (arg?.key) shownKeys.add(arg.key)
+          if (titleArg?.key) shownKeys.add(titleArg.key)
+          if (isCommand) {
+            shownKeys.add('command')
+            shownKeys.add('CommandLine')
+          }
+          if (fileDiffs) {
+            for (const key of [
+              'content',
+              'Content',
+              'CodeContent',
+              'old_string',
+              'new_string',
+              'Target',
+              'Replacement',
+              'Edits',
+              'TargetContent',
+              'ReplacementContent',
+              'ReplacementChunks',
+              'patch',
+              'replace_all',
+              'AllowMultiple',
+            ]) {
+              shownKeys.add(key)
+            }
+          }
+          const restArgs = Object.entries(parsedArgs).filter(
+            ([key, value]) =>
+              !shownKeys.has(key) &&
+              !(
+                diffKind === 'patch' &&
+                key === 'base_path' &&
+                typeof value === 'string' &&
+                (value.trim() === '.' || value.trim() === './')
+              ),
+          )
+          const metaArgs = restArgs.filter(([, value]) => !isLongArg(value))
+          const longArgs = restArgs.filter(([, value]) => isLongArg(value))
+
+          const pendingRow = data.status === 'pending' && data.approval_id !== undefined
+          // Only the ends nothing else on the panel shows: a refusal, a turn that
+          // died, a question parked on another card. Running has the key's spinner
+          // and queued has the key's label.
+          const outcome = data.status === 'denied' || data.status === 'orphaned' || data.status === 'awaiting_parent'
+          const hasFooter = pendingRow || outcome || data.auto_review !== undefined || sentence !== null
+
+          return (
+            <>
+              {(title !== null || headerDescription !== null || metaArgs.length > 0) && (
+                <ChatToolPanelHeader
+                  heading={title}
+                  description={
+                    headerDescription !== null || metaArgs.length > 0 ? (
+                      <>
+                        {headerDescription !== null && (
+                          <span
+                            data-slot="tool-panel-description"
+                            className="m-tool-call-block__panel-description-line"
+                          >
+                            {headerDescription}
+                          </span>
+                        )}
+                        {metaArgs.length > 0 && <ArgsMeta entries={metaArgs} />}
+                      </>
+                    ) : null
+                  }
+                />
               )}
-            </div>
-          )}
-          {/* Beside the text, whatever view drew it: media never travels
-              inside `result`, so no result view could have drawn it. */}
-          {media.length > 0 && (
-            <div data-slot="tool-media" className="m-tool-call-block__panel-divider">
-              <MediaResult media={media} />
-            </div>
-          )}
-        </ChatToolPanelBody>
-        {hasFooter && (
-          <ChatToolPanelFooter>
-            {/* Above the buttons rather than below: when a review came back
-                unreadable there *are* buttons under this, and what it says is
-                why the user is being asked at all. */}
-            {data.auto_review && <AutoReviewNotice verdict={data.auto_review} />}
-            {pendingRow && <PendingApproval key={data.approval_id} approvalId={data.approval_id!} retry={data.retry} />}
-            <CardOutcome
-              status={data.status}
-              reason={data.answer_error}
-              detail={data.status === 'denied' ? data.result : undefined}
-              sentence={sentence ?? undefined}
-            />
-          </ChatToolPanelFooter>
-        )}
+              <ChatToolPanelBody>
+                {singleDiff ? (
+                  // The panel header already names the file; a second header would
+                  // name it again an inch lower.
+                  <FileDiffCard diff={singleDiff} header={false} />
+                ) : numberedDiffs ? (
+                  numberedDiffs.map((d, i) => <FileDiffCard key={i} diff={d} />)
+                ) : isCommand ? (
+                  <CommandCode command={arg.value} />
+                ) : (
+                  parsedOk && longArgs.length > 0 && <ArgsList entries={longArgs} />
+                )}
+
+                {data.status === 'error' && data.result !== undefined && (
+                  <div data-slot="tool-error" className="m-tool-call-block__panel-divider">
+                    <ToolErrorResult result={data.result} />
+                  </div>
+                )}
+                {data.status !== 'error' && output !== null && sentence === null && (
+                  <div data-slot="tool-result" className="m-tool-call-block__panel-divider">
+                    {command ? (
+                      <CommandOutputView output={command} />
+                    ) : (
+                      <ToolResult
+                        toolName={data.tool_name}
+                        result={output.body}
+                        args={parsedArgs}
+                        callId={data.call_id}
+                      />
+                    )}
+                  </div>
+                )}
+                {/* Beside the text, whatever view drew it: media never travels
+                    inside `result`, so no result view could have drawn it. */}
+                {media.length > 0 && (
+                  <div data-slot="tool-media" className="m-tool-call-block__panel-divider">
+                    <MediaResult media={media} />
+                  </div>
+                )}
+              </ChatToolPanelBody>
+              {hasFooter && (
+                <ChatToolPanelFooter>
+                  {/* Above the buttons rather than below: when a review came back
+                      unreadable there *are* buttons under this, and what it says is
+                      why the user is being asked at all. */}
+                  {data.auto_review && <AutoReviewNotice verdict={data.auto_review} />}
+                  {pendingRow && (
+                    <PendingApproval key={data.approval_id} approvalId={data.approval_id!} retry={data.retry} />
+                  )}
+                  <CardOutcome
+                    status={data.status}
+                    reason={data.answer_error}
+                    detail={data.status === 'denied' ? data.result : undefined}
+                    sentence={sentence ?? undefined}
+                  />
+                </ChatToolPanelFooter>
+              )}
+            </>
+          )
+        }}
       </ChatToolContent>
     </ChatTool>
   )

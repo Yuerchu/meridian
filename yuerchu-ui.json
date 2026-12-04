@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/Yuerchu/ui",
     "path": "packages/ui/src",
-    "commit": "6b8a5048c7ec22d3ec0cc397e3a3dca0f343b264"
+    "commit": "43d2a4060bd6ce78097aa0522b2bad9ce746b484"
   },
   "entries": [
     "blocks/file-details/file-details.tsx",
@@ -110,7 +110,7 @@
     "components/chat-bubble/chat-bubble.tsx": "6e5da92dd0b9c803eb5a44ab2e50cd380ae4eb2a62de3eb0821b3b593348dc29",
     "components/chat-tool/chat-tool.css": "17b77a7b0092113008c4d1d3d7bb9bd937c09bf199a6720a168e16ae2747eadb",
     "components/chat-tool/chat-tool.strings.ts": "2400571c53044942db81d436690dc5909590091877c185efbe0babb6085b383d",
-    "components/chat-tool/chat-tool.tsx": "1dc30eebc72aac0dceca732e4198edb9a195bcf8a294e8f8fa8d386fed9c33d5",
+    "components/chat-tool/chat-tool.tsx": "407f5b062afe3c3d5ecc340ff7df8dad47c2b9a5988bb7808c715c0e7bf8ed09",
     "components/checkbox/checkbox.css": "e0d376e374dd90b2619980ed7bb3689094ed498c6806a7a4efdce1e49973f8d5",
     "components/checkbox/checkbox.tsx": "ffa95b15c155165f91c25d3b65a2c7524929951410f5a84ff393e6a1ff19a4b4",
     "components/citation/citation.css": "6cb65dbcf3a55d3b2a3e5138e5381a73d44b8b92120645d6ec278a721aa50311",
@@ -268,7 +268,7 @@
     "components/text-field/text-field.tsx": "b2c691a35f4051cee52dedca293e3e1c1fa150391fa29d7f532a2bcdce8c5426",
     "components/thinking-state/thinking-state.css": "6e82146eea704c19a9335018a8f03263276d30cd6363c40a0cf5c2de85c35f36",
     "components/thinking-state/thinking-state.strings.ts": "b504f0431b4164f61c84ac0357c657e5c604e35184829dd399125d52cfd1460d",
-    "components/thinking-state/thinking-state.tsx": "5f311cab54fcd4eb787c11d6b5b3ffb4deff0e2b18743be750164c823e9c2a0a",
+    "components/thinking-state/thinking-state.tsx": "94d97a450d005ca636fe43b871717a0bfbbb494c482cb06ca9776612884956ff",
     "components/timeline/timeline.css": "74d87ca2e1e632cab679489d5806f372820ed0545d9b7697d03478c43478d1cc",
     "components/timeline/timeline.strings.ts": "1705eca3ed486d2c6bab3a74b26e4aeb4d40bf64a6717cc36f083365457fa3c6",
     "components/timeline/timeline.tsx": "e8ec9e0b3ca9818f828a16da6358297ceec4c455aea11d3f6e06ffb67c2873fb",
@@ -277,7 +277,7 @@
     "components/toast/toast.tsx": "1a0293e8d73cbb8dd1e53ed6e8df2d174b6e0b440517251b1a0843674a08d5c3",
     "components/tool-views/tool-views.css": "c592ffdd973b15d389d902a8b42f2c4c29dfe164938cb14f922763a18193c8d6",
     "components/tool-views/tool-views.strings.ts": "207d79cc35da32084671905213f8c9a26060f1da6a81434d8b5e4ea98b2f2eb2",
-    "components/tool-views/tool-views.tsx": "09eac07544d28b41920db72be1550dfa00b38da498bb5ff923042efc11b83a33",
+    "components/tool-views/tool-views.tsx": "e2e4986847a4033dec8cb9c4769bbbcdff281d0adba3812f3f7a241622f9208d",
     "components/tooltip/tooltip.css": "07b6fca933fa35a20416f53f712497a22e1da81e8d24e7e4607d60835c034dbd",
     "components/tooltip/tooltip.tsx": "5fb04fba98632547b63ad190b6e370fc12c17cca8fc16d21620e1752007f381d",
     "components/tray/tray.css": "693e5bebd298f2cda563389e989bc3f7b5dffc0bb80528ae8befaa592e0858bf",

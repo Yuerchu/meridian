@@ -76,7 +76,19 @@ function storedAcpAgentId(): string | null {
   return typeof localStorage === 'undefined' ? null : localStorage.getItem(ACP_AGENT_ID_KEY)
 }
 
-export const useBoardStore = create<BoardState>((set) => ({
+function preloadStageTasks(tasks: readonly BoardTaskInfoResponse[], stages: readonly BoardStage[]) {
+  const openSet = new Set(stages)
+  const conversations = useConversationStore.getState()
+  for (const task of tasks) {
+    if (task.conversation_id === null || !openSet.has(task.stage)) continue
+    const existing = conversations.sessions[task.conversation_id]
+    if (!existing || (existing.messages.length === 0 && existing.turns.length === 0 && !existing.streaming)) {
+      void conversations.loadMessages(task.conversation_id)
+    }
+  }
+}
+
+export const useBoardStore = create<BoardState>((set, get) => ({
   tasks: [],
   reviews: [],
   locks: [],
@@ -97,12 +109,8 @@ export const useBoardStore = create<BoardState>((set) => ({
       return
     }
     set({ tasks, reviews, locks, loaded: true, error: null })
+    preloadStageTasks(tasks, get().openColumns)
     const conversations = useConversationStore.getState()
-    for (const task of tasks) {
-      if (task.conversation_id !== null && !conversations.sessions[task.conversation_id]) {
-        void conversations.loadMessages(task.conversation_id)
-      }
-    }
     for (const rev of reviews) {
       if ((rev.status === 'running' || rev.status === 'blocked') && !conversations.sessions[rev.conversation_id]) {
         void conversations.loadMessages(rev.conversation_id)
@@ -111,11 +119,16 @@ export const useBoardStore = create<BoardState>((set) => ({
   },
 
   openColumns: ['running'],
-  setColumnOpen: (stage, open) =>
+  setColumnOpen: (stage, open) => {
     set(({ openColumns }) => ({
       openColumns: open ? [...new Set([...openColumns, stage])] : openColumns.filter((s) => s !== stage),
-    })),
-  setOpenColumns: (openColumns) => set({ openColumns }),
+    }))
+    if (open) preloadStageTasks(get().tasks, [stage])
+  },
+  setOpenColumns: (openColumns) => {
+    set({ openColumns })
+    preloadStageTasks(get().tasks, openColumns)
+  },
   expanded: [],
   setExpanded: (id, open) =>
     set(({ expanded }) => ({

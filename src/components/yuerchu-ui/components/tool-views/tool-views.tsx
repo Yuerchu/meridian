@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps, ReactNode, Ref } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link as AriaLink } from "react-aria-components";
 import { useStrings } from "../../lib/i18n";
 import { ArrowUpRightIcon, CircleCheckIcon, CircleDashedIcon, CircleDotIcon, LinkIcon } from "../../lib/icons";
@@ -156,6 +156,59 @@ export interface ToolDiffViewProps {
   className?: string;
 }
 
+interface ToolDiffLinesProps {
+  shown: readonly ToolDiffLine[];
+  numbered: boolean;
+  hasOldNo: boolean;
+  hasNewNo: boolean;
+  highlighted: boolean;
+  renderLine?: (text: string, line: ToolDiffLine) => ReactNode;
+}
+
+const ToolDiffLines = memo(function ToolDiffLines({
+  shown,
+  numbered,
+  hasOldNo,
+  hasNewNo,
+  highlighted,
+  renderLine,
+}: ToolDiffLinesProps) {
+  return (
+    <>
+      {shown.map((line, i) => (
+        <div
+          key={i}
+          data-slot="file-diff-line"
+          data-kind={line.kind}
+          data-highlighted={highlighted || undefined}
+          className="ui-tool-diff__line"
+        >
+          {numbered ? (
+            <span aria-hidden="true" data-slot="file-diff-gutter" className="ui-tool-diff__gutter">
+              {hasOldNo ? (
+                <span data-slot="file-diff-old-no" className="ui-tool-diff__old-no">
+                  {line.oldNo ?? ""}
+                </span>
+              ) : null}
+              {hasNewNo ? (
+                <span data-slot="file-diff-new-no" className="ui-tool-diff__new-no">
+                  {line.newNo ?? ""}
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+          <span data-slot="file-diff-sign" className="ui-tool-diff__sign">
+            {diffLinePrefix(line.kind)}
+          </span>
+          <span data-slot="file-diff-text" className="ui-tool-diff__text">
+            {renderLine ? renderLine(line.text, line) : line.text || " "}
+          </span>
+        </div>
+      ))}
+    </>
+  );
+});
+
 /** 嵌入工具调用面板的文件差异视图，支持双列行号、重命名展示、增删统计与超长行折叠。 */
 export function ToolDiffView({
   path,
@@ -190,13 +243,21 @@ export function ToolDiffView({
     return () => observer.disconnect();
   }, [syncOverflow, lines, expanded]);
 
-  const shown = expanded ? lines : lines.slice(0, maxLines);
+  const shown = useMemo(() => (expanded ? lines : lines.slice(0, maxLines)), [expanded, lines, maxLines]);
   const hidden = lines.length - shown.length;
-  const hasOldNo = lines.some((line) => line.oldNo !== undefined);
-  const hasNewNo = lines.some((line) => line.newNo !== undefined);
-  const numbered = hasOldNo || hasNewNo;
-  const added = lines.filter((line) => line.kind === "add").length;
-  const removed = lines.filter((line) => line.kind === "remove").length;
+  const { hasOldNo, hasNewNo, numbered, added, removed } = useMemo(() => {
+    let oldNo = false;
+    let newNo = false;
+    let addCount = 0;
+    let removeCount = 0;
+    for (const line of lines) {
+      if (line.oldNo !== undefined) oldNo = true;
+      if (line.newNo !== undefined) newNo = true;
+      if (line.kind === "add") addCount += 1;
+      else if (line.kind === "remove") removeCount += 1;
+    }
+    return { hasOldNo: oldNo, hasNewNo: newNo, numbered: oldNo || newNo, added: addCount, removed: removeCount };
+  }, [lines]);
 
   return (
     <div
@@ -248,36 +309,14 @@ export function ToolDiffView({
           className="ui-tool-diff__content"
         >
           <div data-slot="file-diff-lines" className="ui-tool-diff__lines">
-            {shown.map((line, i) => (
-              <div
-                key={i}
-                data-slot="file-diff-line"
-                data-kind={line.kind}
-                data-highlighted={highlighted || undefined}
-                className="ui-tool-diff__line"
-              >
-                {numbered ? (
-                  <span aria-hidden="true" data-slot="file-diff-gutter" className="ui-tool-diff__gutter">
-                    {hasOldNo ? (
-                      <span data-slot="file-diff-old-no" className="ui-tool-diff__old-no">
-                        {line.oldNo ?? ""}
-                      </span>
-                    ) : null}
-                    {hasNewNo ? (
-                      <span data-slot="file-diff-new-no" className="ui-tool-diff__new-no">
-                        {line.newNo ?? ""}
-                      </span>
-                    ) : null}
-                  </span>
-                ) : null}
-                <span data-slot="file-diff-sign" className="ui-tool-diff__sign">
-                  {diffLinePrefix(line.kind)}
-                </span>
-                <span data-slot="file-diff-text" className="ui-tool-diff__text">
-                  {renderLine ? renderLine(line.text, line) : line.text || " "}
-                </span>
-              </div>
-            ))}
+            <ToolDiffLines
+              shown={shown}
+              numbered={numbered}
+              hasOldNo={hasOldNo}
+              hasNewNo={hasNewNo}
+              highlighted={highlighted}
+              renderLine={renderLine}
+            />
             {lines.length > maxLines ? (
               <div data-slot="file-diff-more" className="ui-tool-diff__more">
                 {!expanded ? (

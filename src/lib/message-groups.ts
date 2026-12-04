@@ -595,3 +595,106 @@ export function turnCopyText(turn: Turn, groups: AssistantGroup[]): string {
   }
   return ''
 }
+
+function sameArray<T>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function sameFolded(a: readonly FoldedCalls[], b: readonly FoldedCalls[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].kind !== b[i].kind || a[i].key !== b[i].key || a[i].count !== b[i].count) return false
+    if (!sameArray(a[i].tools, b[i].tools)) return false
+  }
+  return true
+}
+
+function sameBubble(a: BubbleModel, b: BubbleModel): boolean {
+  if (a === b) return true
+  if (
+    a.kind !== b.kind ||
+    a.key !== b.key ||
+    a.messageId !== b.messageId ||
+    a.createdAt !== b.createdAt ||
+    a.position !== b.position ||
+    a.isStreaming !== b.isStreaming
+  ) {
+    return false
+  }
+  switch (a.kind) {
+    case 'text': {
+      const bb = b as Extract<BubbleModel, { kind: 'text' }>
+      return (
+        a.text === bb.text &&
+        sameArray(a.thinking, bb.thinking) &&
+        sameArray(a.tools, bb.tools) &&
+        sameArray(a.queued, bb.queued) &&
+        sameFolded(a.folded, bb.folded)
+      )
+    }
+    case 'tools-only': {
+      const bb = b as Extract<BubbleModel, { kind: 'tools-only' }>
+      return (
+        sameArray(a.thinking, bb.thinking) &&
+        sameArray(a.tools, bb.tools) &&
+        sameArray(a.queued, bb.queued) &&
+        sameFolded(a.folded, bb.folded)
+      )
+    }
+    case 'summary': {
+      const bb = b as Extract<BubbleModel, { kind: 'summary' }>
+      return sameFolded(a.folded, bb.folded)
+    }
+    case 'sticker': {
+      const bb = b as Extract<BubbleModel, { kind: 'sticker' }>
+      return a.stickerId === bb.stickerId && a.name === bb.name
+    }
+    case 'working':
+      return true
+  }
+}
+
+/**
+ * Reuses prior `AssistantGroup` and `BubbleModel` references wherever content is
+ * unchanged, so `React.memo` on `AssistantGroupView` and `AssistantBubble` skips
+ * settled bubbles while the tail of the active turn streams every 24 ms.
+ */
+export function reconcileAssistantGroups(prev: AssistantGroup[], next: AssistantGroup[]): AssistantGroup[] {
+  if (prev.length === 0) return next
+  const prevById = new Map<string, AssistantGroup>()
+  for (const g of prev) prevById.set(g.id, g)
+
+  let allGroupsSame = prev.length === next.length
+  const out = next.map((g, gi) => {
+    const oldGroup = prevById.get(g.id)
+    if (!oldGroup) {
+      allGroupsSame = false
+      return g
+    }
+    const prevBubblesByKey = new Map<string, BubbleModel>()
+    for (const b of oldGroup.bubbles) prevBubblesByKey.set(b.key, b)
+
+    let allBubblesSame = oldGroup.bubbles.length === g.bubbles.length
+    const bubbles = g.bubbles.map((b, bi) => {
+      const oldBubble = prevBubblesByKey.get(b.key)
+      if (oldBubble && sameBubble(oldBubble, b)) {
+        if (oldGroup.bubbles[bi] !== oldBubble) allBubblesSame = false
+        return oldBubble
+      }
+      allBubblesSame = false
+      return b
+    })
+
+    if (allBubblesSame && oldGroup.modelId === g.modelId && sameArray(oldGroup.messageIds, g.messageIds)) {
+      if (prev[gi] !== oldGroup) allGroupsSame = false
+      return oldGroup
+    }
+    allGroupsSame = false
+    return { ...g, bubbles }
+  })
+  return allGroupsSame ? prev : out
+}

@@ -26,6 +26,16 @@ import type { ToolCallDisplay } from '@/types'
  * not found, the playground's transport throwing — leaves it `null`.
  */
 const cache = new Map<string, number | null>()
+const MAX_EDIT_LOCATIONS = 200
+
+function rememberEditLocation(callId: string, line: number | null) {
+  cache.delete(callId)
+  cache.set(callId, line)
+  if (cache.size > MAX_EDIT_LOCATIONS) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+}
 
 export function useEditLocation(data: ToolCallDisplay, path: string | null, oldString: string | null): number | null {
   const conversationId = useConversationStore((s) => s.activeId)
@@ -45,12 +55,12 @@ export function useEditLocation(data: ToolCallDisplay, path: string | null, oldS
         const content = preview.content.replace(/\r\n/g, '\n')
         const at = preview.truncated ? -1 : content.indexOf(oldString!.replace(/\r\n/g, '\n'))
         const found = at === -1 ? null : content.slice(0, at).split('\n').length
-        cache.set(callId, found)
+        rememberEditLocation(callId, found)
         setLine(found)
       })
       .catch(() => {
         if (cancelled) return
-        cache.set(callId, null)
+        rememberEditLocation(callId, null)
         // eslint-disable-next-line meridian-ui/no-default-on-load-failure -- null is "line unknown": the diff is drawn without a gutter
         setLine(null)
       })

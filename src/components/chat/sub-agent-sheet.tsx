@@ -34,6 +34,7 @@ function SubAgentSheet({ request, onClose }: { request: SubAgentSheetRequest; on
   const { t } = useTranslation()
   const { conversationId } = request
   const ensureSession = useConversationStore((s) => s.ensureSession)
+  const watchSession = useConversationStore((s) => s.watchSession)
   const loadMessages = useConversationStore((s) => s.loadMessages)
   const session = useConversationStore((s) => s.sessions[conversationId])
   const [load, setLoad] = React.useState<'loading' | 'loaded' | 'failed'>('loading')
@@ -41,6 +42,8 @@ function SubAgentSheet({ request, onClose }: { request: SubAgentSheetRequest; on
 
   // The library's Drawer does not know about the back gesture.
   useHistoryLevel(true, onClose)
+
+  React.useEffect(() => watchSession(conversationId), [conversationId, watchSession])
 
   React.useEffect(() => {
     let cancelled = false

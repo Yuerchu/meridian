@@ -193,6 +193,7 @@ function App() {
         await api.conversations.delete({ id })
       }
       await refreshConversations()
+      useConversationStore.getState().removeSession(id)
       // The open conversation now, not when the delete was asked for: an undo
       // offer sends this seconds later, by when the reader may have opened
       // something else.

@@ -1,5 +1,5 @@
 import './turn-item.css'
-import React, { useCallback, useMemo } from 'react'
+import React, { useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { AssistantGroupView, UserMessage } from './message-item'
@@ -13,7 +13,14 @@ import { useHeightCompensation } from '@/hooks/use-height-compensation'
 import { isDifferentDay, useDateLabel } from '@/hooks/use-clock-time'
 import { useConversationStore } from '@/stores/conversation-store'
 import { answerAnchorId, turnStartedAt, type Turn } from '@/lib/turns'
-import { awaitingModel, buildAssistantGroups, turnCopyText, type BubblePosition } from '@/lib/message-groups'
+import {
+  awaitingModel,
+  buildAssistantGroups,
+  reconcileAssistantGroups,
+  turnCopyText,
+  type AssistantGroup,
+  type BubblePosition,
+} from '@/lib/message-groups'
 import type { SenderNames } from '@/hooks/use-sender-names'
 import type { MessageRating } from '@/types'
 
@@ -83,10 +90,13 @@ export const TurnItem = React.memo(function TurnItem({
   const { t } = useTranslation()
   const dateLabel = useDateLabel()
   const assistants = turn.assistantMessages
-  const renderError = (
-    <div data-slot="turn-render-error" role="alert" className="m-turn__render-error">
-      {t('chat.renderError')}
-    </div>
+  const renderError = useMemo(
+    () => (
+      <div data-slot="turn-render-error" role="alert" className="m-turn__render-error">
+        {t('chat.renderError')}
+      </div>
+    ),
+    [t],
   )
 
   // The turn's actions belong to whichever row carries its conclusion. A turn
@@ -160,7 +170,12 @@ export const TurnItem = React.memo(function TurnItem({
   // one — the same turn `buildTurns` gave the streaming status to.
   const retry = useConversationStore((s) => s.sessions[conversationId]?.retry ?? null)
 
-  const groups = useMemo(() => buildAssistantGroups(turn, { channel: isChannel }), [turn, isChannel])
+  const prevGroupsRef = useRef<AssistantGroup[]>([])
+  const groups = useMemo(() => {
+    const next = reconcileAssistantGroups(prevGroupsRef.current, buildAssistantGroups(turn, { channel: isChannel }))
+    prevGroupsRef.current = next
+    return next
+  }, [turn, isChannel])
   const footerCopyText = useMemo(() => turnCopyText(turn, groups), [turn, groups])
 
   // Panels close on their own as their tools finish. In a turn the reader has

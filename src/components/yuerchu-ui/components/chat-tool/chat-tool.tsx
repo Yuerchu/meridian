@@ -271,13 +271,22 @@ function useFooterOccupancy(footer: ChatToolFooterSlot | undefined) {
 export interface ChatToolContentProps extends Omit<AriaDisclosurePanelProps, "className" | "children"> {
   /** 自定义内容面板类名。 */
   className?: string;
-  /** 展开后的面板内容。 */
-  children?: ReactNode;
+  /**
+   * 折叠态是否保持面板内容挂载在 DOM 中；默认为 `false`，折叠时不挂载子节点也不分配底栏宿主。
+   * @default false
+   */
+  keepMounted?: boolean;
+  /** 展开后的面板内容；传入函数时仅在挂载面板时求值，避免折叠态构造重型子树。 */
+  children?: ReactNode | (() => ReactNode);
 }
 
-/** 工具调用展开面板；在 `bubble` 形态下支持按 `Esc` 收起并归还焦点，并托管底部的审批或操作槽。 */
-export function ChatToolContent({ className, children, ...props }: ChatToolContentProps) {
-  const presentation = useContext(ChatToolPresentationContext);
+function ChatToolBubbleBody({
+  className,
+  children,
+}: {
+  className?: string;
+  children?: ReactNode | (() => ReactNode);
+}) {
   const state = useContext(ChatToolStateContext);
   const disclosure = useContext(DisclosureStateContext);
 
@@ -309,7 +318,7 @@ export function ChatToolContent({ className, children, ...props }: ChatToolConte
 
   useEffect(() => {
     const body = bodyRef.current;
-    if (!body || presentation !== "bubble") return;
+    if (!body) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key !== "Escape" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -326,7 +335,46 @@ export function ChatToolContent({ className, children, ...props }: ChatToolConte
     };
     body.addEventListener("keydown", onKeyDown);
     return () => body.removeEventListener("keydown", onKeyDown);
-  }, [disclosure, presentation]);
+  }, [disclosure]);
+
+  return (
+    <div
+      ref={bodyRef}
+      data-slot="disclosure-body"
+      data-presentation="bubble"
+      className="ui-chat-tool__body"
+    >
+      <ChatToolFooterContext.Provider value={footer}>
+        <div
+          data-slot="chat-tool-panel"
+          data-state={state}
+          className={joinClass("ui-chat-tool__panel", className)}
+        >
+          {typeof children === "function" ? children() : children}
+          {occupants > 0 ? (
+            <div
+              data-slot="chat-tool-panel-footer"
+              data-presentation="bubble"
+              className="ui-chat-tool__panel-footer"
+            >
+              <div
+                ref={adoptFooter}
+                data-slot="chat-tool-panel-footer-slot"
+                className="ui-chat-tool__panel-footer-slot"
+              />
+            </div>
+          ) : null}
+        </div>
+      </ChatToolFooterContext.Provider>
+    </div>
+  );
+}
+
+/** 工具调用展开面板；在 `bubble` 形态下支持按 `Esc` 收起并归还焦点，并托管底部的审批或操作槽。 */
+export function ChatToolContent({ className, keepMounted = false, children, ...props }: ChatToolContentProps) {
+  const presentation = useContext(ChatToolPresentationContext);
+  const disclosure = useContext(DisclosureStateContext);
+  const mounted = keepMounted || (disclosure ? disclosure.isExpanded : true);
 
   if (presentation === "bubble") {
     return (
@@ -336,48 +384,22 @@ export function ChatToolContent({ className, children, ...props }: ChatToolConte
         className="ui-chat-tool__content"
         {...props}
       >
-        <div
-          ref={bodyRef}
-          data-slot="disclosure-body"
-          data-presentation="bubble"
-          className="ui-chat-tool__body"
-        >
-          <ChatToolFooterContext.Provider value={footer}>
-            <div
-              data-slot="chat-tool-panel"
-              data-state={state}
-              className={joinClass("ui-chat-tool__panel", className)}
-            >
-              {children}
-              {occupants > 0 ? (
-                <div
-                  data-slot="chat-tool-panel-footer"
-                  data-presentation="bubble"
-                  className="ui-chat-tool__panel-footer"
-                >
-                  <div
-                    ref={adoptFooter}
-                    data-slot="chat-tool-panel-footer-slot"
-                    className="ui-chat-tool__panel-footer-slot"
-                  />
-                </div>
-              ) : null}
-            </div>
-          </ChatToolFooterContext.Provider>
-        </div>
+        {mounted ? <ChatToolBubbleBody className={className}>{children}</ChatToolBubbleBody> : null}
       </DisclosurePanel>
     );
   }
 
   return (
     <DisclosurePanel data-slot="chat-tool-content" className="ui-chat-tool__content" {...props}>
-      <div
-        data-slot="disclosure-body"
-        data-presentation="card"
-        className={joinClass("ui-chat-tool__body", className)}
-      >
-        {children}
-      </div>
+      {mounted ? (
+        <div
+          data-slot="disclosure-body"
+          data-presentation="card"
+          className={joinClass("ui-chat-tool__body", className)}
+        >
+          {typeof children === "function" ? children() : children}
+        </div>
+      ) : null}
     </DisclosurePanel>
   );
 }

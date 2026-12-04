@@ -30,7 +30,8 @@ export function ConversationIndicator({
   const waiting = useConversationStore((s) =>
     Object.values(s.attention).some((a) => a.conversationId === conversationId),
   )
-  const session = useConversationStore((s) => s.sessions[conversationId])
+  const streaming = useConversationStore((s) => s.sessions[conversationId]?.streaming ?? false)
+  const fulfilledUnseen = useConversationStore((s) => s.sessions[conversationId]?.fulfilledUnseen ?? false)
   const running = useConversationStore((s) => s.backgroundRunning[conversationId] ?? 0)
   if (conversationId === activeId && !transcriptInert) return null
 
@@ -49,7 +50,7 @@ export function ConversationIndicator({
       </span>
     )
   }
-  if (session?.streaming) {
+  if (streaming) {
     return (
       <span data-slot="conversation-indicator" className="m-conv-indicator">
         <span
@@ -74,7 +75,7 @@ export function ConversationIndicator({
       </span>
     )
   }
-  if (session?.fulfilledUnseen) {
+  if (fulfilledUnseen) {
     return (
       <span data-slot="conversation-indicator" className="m-conv-indicator">
         <span data-slot="conversation-indicator-dot" aria-hidden className="m-conv-indicator__dot" data-tone="unseen" />

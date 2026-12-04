@@ -2510,3 +2510,93 @@ describe('hydrateBlocks with agent-reported diffs', () => {
     )
   })
 })
+
+describe('streaming batch and session memory bounds', () => {
+  const store = () => useConversationStore.getState()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useConversationStore.setState({
+      conversations: [],
+      activeId: null,
+      sessions: {},
+      watchedSessions: {},
+      attention: {},
+      attentionOrder: [],
+    })
+    vi.mocked(api.userCommands.getActive).mockResolvedValue(null)
+  })
+
+  it('batches text and reasoning chunks in one update while preserving block order', () => {
+    store().ensureSession('c-stream')
+    store().handleMessageStart('c-stream', 'a1', 't1')
+
+    let notifications = 0
+    const unsub = useConversationStore.subscribe(() => {
+      notifications += 1
+    })
+    store().handleStreamChunks([
+      { convId: 'c-stream', messageId: 'a1', type: 'reasoning', content: 'step 1 ' },
+      { convId: 'c-stream', messageId: 'a1', type: 'reasoning', content: 'step 2' },
+      { convId: 'c-stream', messageId: 'a1', type: 'text', content: 'hello ' },
+      { convId: 'c-stream', messageId: 'a1', type: 'text', content: 'world' },
+    ])
+    unsub()
+
+    expect(notifications).toBe(1)
+    const target = store().sessions['c-stream']!.messages[0]
+    expect(target.content).toBe('hello world')
+    expect(target._blocks).toEqual([
+      { type: 'thinking', text: 'step 1 step 2' },
+      { type: 'text', text: 'hello world' },
+    ])
+  })
+
+  it('evicts oldest idle session payloads past the LRU cap while protecting active and watched sessions', async () => {
+    const load = async (id: string) => {
+      vi.mocked(api.conversations.getSnapshot).mockResolvedValueOnce(
+        snapshotOf({ messages: [msg(`${id}-m1`, { conversation_id: id })], head_message_id: `${id}-m1`, branches: [] }),
+      )
+      store().setActiveId(id)
+      await store().loadMessages(id)
+    }
+
+    const releaseWatched = store().watchSession('conv-1')
+    for (let i = 1; i <= 7; i++) {
+      await load(`conv-${i}`)
+    }
+
+    // conv-1 is watched, conv-7 is active, conv-4/5/6 are the most recent idle sessions (5 total).
+    // conv-2 and conv-3 should have had their payloads evicted.
+    expect(store().sessions['conv-1']?.messages).toHaveLength(1)
+    expect(store().sessions['conv-2']?.messages).toHaveLength(0)
+    expect(store().sessions['conv-3']?.messages).toHaveLength(0)
+    expect(store().sessions['conv-7']?.messages).toHaveLength(1)
+
+    releaseWatched()
+    // Releasing the watch makes conv-1 eligible for eviction once over cap.
+    await load('conv-8')
+    expect(store().sessions['conv-1']?.messages).toHaveLength(0)
+  })
+
+  it('drops ephemeral background sub-agent sessions on stop without fetching a full snapshot', () => {
+    store().setActiveId('parent-conv')
+    store().ensureSession('parent-conv')
+
+    store().handleMessageStart('sub-conv-1', 'sub-a1', 'sub-turn-1')
+    store().handleText('sub-conv-1', 'sub-a1', 'working...')
+    expect(store().sessions['sub-conv-1']?.messages).toHaveLength(1)
+
+    store().handleStop('sub-conv-1', 'sub-turn-1')
+
+    expect(api.conversations.getSnapshot).not.toHaveBeenCalled()
+    expect(store().sessions['sub-conv-1']).toBeUndefined()
+  })
+
+  it('removes a deleted conversation session completely', () => {
+    store().ensureSession('c-del')
+    store().handleMessageStart('c-del', 'a1', 't1')
+    store().removeSession('c-del')
+    expect(store().sessions['c-del']).toBeUndefined()
+  })
+})
