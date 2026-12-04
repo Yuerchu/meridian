@@ -98,7 +98,28 @@ describe('ModelPage', () => {
     vi.clearAllMocks()
     mockApi.modelConfigs.get.mockResolvedValue(EXISTING)
     mockApi.modelConfigs.listProfiles.mockResolvedValue([])
-    mockApi.providers.getCapabilities.mockRejectedValue(new Error('none'))
+    mockApi.providers.getCapabilities.mockResolvedValue({
+      supports_tools: true,
+      supports_streaming_tools: true,
+      supports_thinking: true,
+      supports_thinking_off: true,
+      readable_mime_types: [],
+      max_context_tokens: 128_000,
+      max_output_tokens: 16_000,
+      supports_temperature: false,
+      supports_top_p: false,
+      max_temperature: null,
+      thinking_style: 'toggle_off',
+      supported_efforts: ['low', 'high', 'max'],
+      default_effort: 'high',
+      supports_fast: false,
+      supports_verbosity: false,
+      default_verbosity: null,
+      server_tools: [],
+      supported_cache_ttls: [],
+      default_cache_ttl: null,
+      default_cache_ttl_secs: null,
+    })
     mockApi.modelConfigs.set.mockResolvedValue(EXISTING)
     mockApi.modelConfigs.delete.mockResolvedValue(undefined)
     mockApi.assistants.list.mockResolvedValue([])
@@ -153,6 +174,13 @@ describe('ModelPage', () => {
 
   it('leaves the window blank and required when nothing knows it, and says so at save', async () => {
     mockApi.modelConfigs.get.mockResolvedValue(null as never)
+    mockApi.providers.getCapabilities.mockResolvedValue({
+      max_context_tokens: null,
+      max_output_tokens: null,
+      supported_efforts: [],
+      default_effort: null,
+      server_tools: [],
+    } as never)
     const user = userEvent.setup()
     renderPage()
 
@@ -266,7 +294,7 @@ describe('ModelPage', () => {
     mockApi.providers.getCapabilities.mockResolvedValueOnce({ supported_efforts: [], server_tools: [] } as never)
     mockApi.providers.getLocalModel.mockRejectedValueOnce(new Error('model file changed'))
     renderPage(vi.fn().mockResolvedValue(true), vi.fn(), 'litert_lm')
-    await screen.findByText('Error: model file changed')
+    await screen.findByText('model file changed')
     await user.type(screen.getByRole('textbox', { name: new RegExp(i18n.t('settings.model.maxOutput')) }), '32')
     await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
     expect(mockApi.modelConfigs.set).not.toHaveBeenCalled()
@@ -352,6 +380,57 @@ describe('ModelPage', () => {
           compact_threshold: 0,
         }),
       }),
+    )
+  })
+
+  it('surfaces capability errors for remote models while still hydrating saved overrides', async () => {
+    const user = userEvent.setup()
+    mockApi.modelConfigs.get.mockResolvedValue({
+      ...EXISTING,
+      profile: {
+        ...EXISTING.profile,
+        capability_overrides: { supported_efforts: ['max'] },
+      },
+    })
+    mockApi.providers.getCapabilities.mockRejectedValue(
+      new Error("capability_overrides.default_effort 'high' is not present in supported_efforts"),
+    )
+    renderPage()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "capability_overrides.default_effort 'high' is not present in supported_efforts",
+    )
+    await user.click(screen.getByRole('button', { name: i18n.t('settings.model.capabilities') }))
+    expect(screen.getByRole('checkbox', { name: i18n.t('toolbar.thinking.max') })).toBeChecked()
+  })
+
+  it('lets the user configure default_effort and warns when it is excluded from supported_efforts', async () => {
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByRole('button', { name: i18n.t('common.save') })
+    await user.click(screen.getByRole('button', { name: i18n.t('settings.model.capabilities') }))
+
+    // Unchecking catalog default ('high') warns immediately instead of staying silent.
+    await user.click(screen.getByRole('checkbox', { name: i18n.t('toolbar.thinking.high') }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      i18n.t('settings.model.defaultEffortConflict', { value: i18n.t('toolbar.thinking.high') }),
+    )
+
+    // Picking an explicit default_effort in the remaining list resolves the warning and saves it.
+    await user.click(screen.getByRole('button', { name: new RegExp(i18n.t('settings.model.defaultEffort')) }))
+    await user.click(await screen.findByRole('option', { name: i18n.t('toolbar.thinking.max') }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+    await waitFor(() =>
+      expect(mockApi.modelConfigs.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            capability_overrides: { supported_efforts: ['low', 'max'], default_effort: 'max' },
+          }),
+        }),
+      ),
     )
   })
 })

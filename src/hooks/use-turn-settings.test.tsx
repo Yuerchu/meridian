@@ -272,8 +272,23 @@ describe('useTurnSettings draft mode', () => {
     const { result } = renderHook(() => useTurnSettings(persisted.id))
     await waitFor(() => expect(result.current.assistants).toHaveLength(2))
 
-    act(() => result.current.onSelectMode('plan'))
+    await act(async () => {
+      await result.current.onSelectMode('plan')
+    })
 
     await waitFor(() => expect(mocks.setConversationMode).toHaveBeenCalledWith({ id: persisted.id, mode: 'plan' }))
+  })
+
+  it('surfaces capability load failures instead of swallowing them', async () => {
+    mocks.getProviderCapabilities.mockRejectedValue(
+      new Error("capability_overrides.default_effort 'high' is not present in supported_efforts"),
+    )
+    const { result } = renderHook(() => useTurnSettings(null))
+    await waitFor(() =>
+      expect(result.current.capabilitiesError).toBe(
+        "capability_overrides.default_effort 'high' is not present in supported_efforts",
+      ),
+    )
+    expect(result.current.capabilities).toBeNull()
   })
 })

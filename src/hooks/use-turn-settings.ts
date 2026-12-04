@@ -24,6 +24,7 @@ export interface TurnSettings {
   mode: ChatMode
   acceptEdits: boolean
   capabilities: ProviderCapabilitiesInfoResponse | null
+  capabilitiesError: string | null
   onSelectAssistant: (id: string) => void
   onSelectModel: (modelId: string, providerId: string) => void
   onSelectThinkingLevel: (level: ThinkingLevel) => void
@@ -103,6 +104,7 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
   const [mode, setMode] = useState<ChatMode>(initial?.mode ?? 'work')
   const [acceptEdits, setAcceptEdits] = useState(initial?.acceptEdits ?? false)
   const [capabilities, setCapabilities] = useState<ProviderCapabilitiesInfoResponse | null>(null)
+  const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null)
 
   useEffect(() => {
     Promise.all([api.assistants.list(), api.providers.list()]).then(([a, p]) => {
@@ -176,13 +178,26 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
       // Clearing matters: keeping the previous model's capabilities would leave
       // the toolbar offering tiers the current selection may not support.
       setCapabilities(null)
+      setCapabilitiesError(null)
       return
     }
+    let cancelled = false
+    setCapabilities(null)
+    setCapabilitiesError(null)
     api.providers
       .getCapabilities({ provider_id: selectedProviderId, model_id: selectedModelId })
-      .then(setCapabilities)
-      // eslint-disable-next-line meridian-ui/no-default-on-load-failure -- null is "unknown": clamping is skipped, nothing is written
-      .catch(() => setCapabilities(null))
+      .then((next) => {
+        if (cancelled) return
+        setCapabilities(next)
+        setCapabilitiesError(null)
+      })
+      .catch((reason: unknown) => {
+        if (cancelled) return
+        setCapabilitiesError(errorMessage(reason))
+      })
+    return () => {
+      cancelled = true
+    }
   }, [selectedProviderId, selectedModelId])
 
   // Seed from the conversation's stored preferences on switch only. Keyed on
@@ -330,6 +345,7 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
     mode,
     acceptEdits,
     capabilities,
+    capabilitiesError,
     onSelectAssistant,
     onSelectModel,
     onSelectThinkingLevel,

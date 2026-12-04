@@ -43,6 +43,9 @@ import { READABLE_MIMES } from '@/types'
 const NEW_PROFILE = '__new__'
 const AUTO_PROTOCOL = '__auto__'
 const AUTO_CACHE_TTL = '__auto__'
+const AUTO_DEFAULT_EFFORT = '__auto__'
+const NONE_DEFAULT_EFFORT = '__none__'
+type DefaultEffortSelection = typeof AUTO_DEFAULT_EFFORT | typeof NONE_DEFAULT_EFFORT | ThinkingEffort
 const EDITABLE_DOMAINS: CapabilityDomain[] = ['chat', 'image_gen', 'video_gen']
 const PROTOCOLS_BY_DOMAIN: Record<string, readonly string[]> = {
   chat: ['openai_chat', 'openai_responses', 'anthropic_messages', 'google_generate_content', 'google_interactions'],
@@ -167,9 +170,13 @@ function ModelConfigEditor({
   const [caps, setCaps] = useState<ProviderCapabilitiesInfoResponse | null>(null)
   const [localInfo, setLocalInfo] = useState<LocalModelInfoResponse | null>(null)
   const [capsError, setCapsError] = useState<string | null>(null)
+  const [capsVersion, setCapsVersion] = useState(0)
 
   useEffect(() => {
     let cancelled = false
+    setCaps(null)
+    setLocalInfo(null)
+    setCapsError(null)
     Promise.all([
       api.providers.getCapabilities({ provider_id: providerId, model_id: modelId }),
       apiFormat === 'litert_lm'
@@ -178,17 +185,19 @@ function ModelConfigEditor({
     ])
       .then(([nextCaps, nextLocal]) => {
         if (cancelled) return
-        setCaps(nextCaps)
-        setLocalInfo(nextLocal)
+        setCaps(nextCaps ?? null)
+        setLocalInfo(nextLocal ?? null)
         setCapsError(null)
       })
       .catch((reason) => {
-        if (!cancelled) setCapsError(String(reason))
+        if (!cancelled) {
+          setCapsError(reason instanceof Error ? reason.message : String(reason))
+        }
       })
     return () => {
       cancelled = true
     }
-  }, [providerId, modelId, apiFormat])
+  }, [providerId, modelId, apiFormat, capsVersion])
 
   // The window, the prices and the capability patch describe the *model*, so
   // they live on its profile and are shared by every provider reaching it.
@@ -253,6 +262,7 @@ function ModelConfigEditor({
   // A ref, not state: it is only ever read back when the patch is built on
   // save, so flipping it has nothing to redraw.
   const effortsDirty = useRef(false)
+  const [defaultEffort, setDefaultEffort] = useState<DefaultEffortSelection>(AUTO_DEFAULT_EFFORT)
   const [mimes, setMimes] = useState<ReadableMime[]>([])
   const mimesDirty = useRef(false)
   const [capThinking, setCapThinking] = useState<Tri>('auto')
@@ -349,6 +359,13 @@ function ModelConfigEditor({
         patch.supported_efforts ?? (caps ? EFFORT_LADDER.filter((e) => caps.supported_efforts.includes(e)) : []),
       )
       effortsDirty.current = patch.supported_efforts !== undefined
+      setDefaultEffort(
+        patch.default_effort === undefined
+          ? AUTO_DEFAULT_EFFORT
+          : patch.default_effort === null
+            ? NONE_DEFAULT_EFFORT
+            : patch.default_effort,
+      )
       setMimes(patch.readable_mime_types ?? [...(caps?.readable_mime_types ?? [])])
       mimesDirty.current = patch.readable_mime_types !== undefined
       setCapThinking(triFrom(patch.supports_thinking))
@@ -358,9 +375,9 @@ function ModelConfigEditor({
   )
 
   useEffect(() => {
-    if (!caps) return
+    if (!caps && !capsError) return
     showCapabilities(profile?.capability_overrides)
-  }, [caps, profile, showCapabilities])
+  }, [caps, capsError, profile, showCapabilities])
 
   const profileOptions = useMemo(
     () => [
@@ -424,6 +441,9 @@ function ModelConfigEditor({
     const next: ProviderCapabilityOverrides = { ...((chosen ?? profile)?.capability_overrides ?? {}) }
     if (effortsDirty.current) next.supported_efforts = efforts
     else delete next.supported_efforts
+    if (defaultEffort === AUTO_DEFAULT_EFFORT) delete next.default_effort
+    else if (defaultEffort === NONE_DEFAULT_EFFORT) next.default_effort = null
+    else next.default_effort = defaultEffort
     if (mimesDirty.current) next.readable_mime_types = mimes
     else delete next.readable_mime_types
     const thinking = triTo(capThinking)
@@ -438,11 +458,15 @@ function ModelConfigEditor({
   const resetOverrides = () => {
     effortsDirty.current = false
     mimesDirty.current = false
+    setDefaultEffort(AUTO_DEFAULT_EFFORT)
     setCapThinking('auto')
     setCapFast('auto')
     if (caps) {
       setEfforts(EFFORT_LADDER.filter((e) => caps.supported_efforts.includes(e)))
       setMimes([...(caps.readable_mime_types ?? [])])
+    } else {
+      setEfforts([])
+      setMimes([])
     }
     setDirty(true)
   }
@@ -704,6 +728,7 @@ function ModelConfigEditor({
       setSaving(false)
     }
     setDirty(false)
+    setCapsVersion((n) => n + 1)
     markSaved()
   }
 
@@ -727,14 +752,32 @@ function ModelConfigEditor({
     }
   }
 
+  const effectiveDefaultEffort: ThinkingEffort | null =
+    defaultEffort === AUTO_DEFAULT_EFFORT
+      ? (caps?.default_effort ?? null)
+      : defaultEffort === NONE_DEFAULT_EFFORT
+        ? null
+        : defaultEffort
+  const defaultEffortConflict =
+    effectiveDefaultEffort !== null &&
+    (effortsDirty.current || defaultEffort !== AUTO_DEFAULT_EFFORT) &&
+    !efforts.includes(effectiveDefaultEffort)
+
   // Every control in here overrides the default height down to 28px, which is
   // a deliberate density for a form of this many fields and a pointer. The
   // coarse-pointer variants put the extra height back where a finger is doing
   // the aiming and leave the desktop exactly as it was.
   const form = (
     <div data-slot="model-config-editor" className="m-model-page__editor">
-      {apiFormat === 'litert_lm' && capsError !== null && (
-        <Alert tone="danger" shouldAnnounce heading={t('settings.localModel.capabilitiesError')}>
+      {capsError !== null && (
+        <Alert
+          data-slot="model-capabilities-error"
+          tone="danger"
+          shouldAnnounce
+          heading={t(
+            apiFormat === 'litert_lm' ? 'settings.localModel.capabilitiesError' : 'settings.model.capabilitiesError',
+          )}
+        >
           {capsError}
         </Alert>
       )}
@@ -991,6 +1034,46 @@ function ModelConfigEditor({
                 </Checkbox>
               ))}
             </CheckboxGroup>
+            <SettingsRow label={t('settings.model.defaultEffort')}>
+              <SettingsSelect
+                ariaLabel={t('settings.model.defaultEffort')}
+                value={defaultEffort}
+                options={[
+                  {
+                    value: AUTO_DEFAULT_EFFORT,
+                    label:
+                      caps?.default_effort && profile?.capability_overrides?.default_effort === undefined
+                        ? t('settings.model.defaultEffortAuto', {
+                            value: t(`toolbar.thinking.${caps.default_effort}`),
+                          })
+                        : t('settings.model.defaultEffortAutoPlain'),
+                  },
+                  {
+                    value: NONE_DEFAULT_EFFORT,
+                    label: t('settings.model.defaultEffortNone'),
+                  },
+                  ...Array.from(
+                    new Set<ThinkingEffort>([
+                      ...efforts,
+                      ...(defaultEffort !== AUTO_DEFAULT_EFFORT && defaultEffort !== NONE_DEFAULT_EFFORT
+                        ? [defaultEffort]
+                        : []),
+                    ]),
+                  ).map((tier) => ({ value: tier, label: t(`toolbar.thinking.${tier}`) })),
+                ]}
+                onChange={(next) => {
+                  setDefaultEffort(next as DefaultEffortSelection)
+                  setDirty(true)
+                }}
+              />
+            </SettingsRow>
+            {defaultEffortConflict && effectiveDefaultEffort !== null && (
+              <Alert data-slot="default-effort-conflict" tone="danger" shouldAnnounce>
+                {t('settings.model.defaultEffortConflict', {
+                  value: t(`toolbar.thinking.${effectiveDefaultEffort}`),
+                })}
+              </Alert>
+            )}
             <CheckboxGroup
               data-slot="readable-mimes"
               label={t('settings.model.readableMimes')}

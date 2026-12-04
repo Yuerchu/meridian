@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EFFORT_LADDER, allowedEfforts, requireSupportedThinkingLevel } from './thinking'
+import { allowedEfforts, requireSupportedThinkingLevel } from './thinking'
 import type { ProviderCapabilitiesInfoResponse, ThinkingEffort } from '@/types'
 
 function caps(supported: ThinkingEffort[] = []): ProviderCapabilitiesInfoResponse {
@@ -29,8 +29,8 @@ function caps(supported: ThinkingEffort[] = []): ProviderCapabilitiesInfoRespons
 }
 
 describe('allowedEfforts', () => {
-  it('falls back to the full ladder when capabilities are unknown', () => {
-    expect(allowedEfforts(null)).toEqual(EFFORT_LADDER)
+  it('exposes no effort tiers when capabilities have not loaded', () => {
+    expect(allowedEfforts(null)).toEqual([])
   })
 
   it('keeps ladder order regardless of the order the backend sent', () => {
@@ -65,7 +65,8 @@ describe('requireSupportedThinkingLevel', () => {
     expect(() => requireSupportedThinkingLevel('max', caps([]))).toThrow("does not support thinking effort 'max'")
   })
 
-  it('leaves a tier alone while capabilities are still loading', () => {
-    expect(requireSupportedThinkingLevel('max', null)).toBe('max')
+  it('rejects explicit tiers when capabilities are unavailable', () => {
+    expect(requireSupportedThinkingLevel('default', null)).toBe('default')
+    expect(() => requireSupportedThinkingLevel('max', null)).toThrow('model capabilities are unavailable')
   })
 })

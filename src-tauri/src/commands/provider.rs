@@ -1235,12 +1235,10 @@ pub async fn get_provider_capabilities(
                 return Ok(Err(format!("provider {provider_id} not found")));
             };
             // The patch is the model's, not this provider's door to it: the
-            // same correction applies wherever that model is reached. A config
-            // that cannot be read patches nothing, as before.
+            // same correction applies wherever that model is reached. A DB read
+            // failure must surface rather than silently dropping overrides.
             let overrides = db::sea::ops::model_config::get_with_profile(tx, &provider_id, &model_id)
-                .await
-                .ok()
-                .flatten()
+                .await?
                 .and_then(|(config, profile)| {
                     meridian_core::agent::model_config::effective(&config, &profile).capability_overrides
                 });
