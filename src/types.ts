@@ -595,6 +595,112 @@ export interface BoardTaskDeleteRequest {
   id: string
 }
 
+export type BoardReviewKind = 'pair' | 'final_gate'
+export type BoardReviewStatus = 'running' | 'blocked' | 'resolved' | 'closed'
+
+export interface BoardTaskReviewInfoResponse {
+  id: string
+  task_id: string
+  conversation_id: string
+  kind: BoardReviewKind
+  generation: number
+  status: BoardReviewStatus
+  agent_kind: BoardAgentKind
+  acp_agent_id: string | null
+  model_id: string | null
+  worktree_path: string
+  mutation_worktree_path: string | null
+  summary: string | null
+  created_at: number
+  updated_at: number
+}
+
+export type BoardTaskReviewListResponse = BoardTaskReviewInfoResponse[]
+
+export interface BoardTaskReviewStartRequest {
+  task_id: string
+  kind: BoardReviewKind
+  summary: string
+  focus_points: string | null
+  need_mutation_worktree: boolean
+}
+
+export interface BoardTaskReviewCloseRequest {
+  review_id: string
+}
+
+export interface BoardLockInfoResponse {
+  project_id: string
+  name: string
+  holder_conversation_id: string
+  acquired_at_ms: number
+  expires_at_ms: number
+}
+
+export type BoardLockListResponse = BoardLockInfoResponse[]
+
+export interface BoardLockListRequest {
+  project_id: string | null
+}
+
+export interface BoardLockDeleteRequest {
+  project_id: string
+  name: string
+}
+
+export interface BoardReviewRunnerInfoResponse {
+  agent_kind: BoardAgentKind
+  acp_agent_id: string | null
+  model: string | null
+}
+
+export interface BoardReviewConfigRowInfoResponse {
+  id: string
+  project_id: string | null
+  pair_agent_kind: BoardAgentKind | null
+  pair_acp_agent_id: string | null
+  pair_model: string | null
+  final_agent_kind: BoardAgentKind | null
+  final_acp_agent_id: string | null
+  final_model: string | null
+  lark_notify_enabled: boolean
+  lark_notify_receive_id: string | null
+  lark_notify_after_secs: number
+  updated_at: number
+}
+
+export interface BoardReviewConfigInfoResponse {
+  project_id: string | null
+  has_override: boolean
+  own: BoardReviewConfigRowInfoResponse | null
+  pair: BoardReviewRunnerInfoResponse
+  final_gate: BoardReviewRunnerInfoResponse
+  lark_notify_enabled: boolean
+  lark_notify_receive_id: string | null
+  lark_notify_after_secs: number
+}
+
+export interface BoardReviewConfigReadRequest {
+  project_id: string | null
+}
+
+export interface BoardReviewConfigUpdateRequest {
+  project_id: string | null
+  pair_agent_kind: BoardAgentKind | null
+  pair_acp_agent_id: string | null
+  pair_model: string | null
+  final_agent_kind: BoardAgentKind | null
+  final_acp_agent_id: string | null
+  final_model: string | null
+  lark_notify_enabled: boolean
+  lark_notify_receive_id: string | null
+  lark_notify_after_secs: number
+}
+
+export interface BoardReviewConfigDeleteRequest {
+  project_id: string
+}
+
 export type PreferenceKey =
   | 'shell'
   | 'sandbox.enabled'

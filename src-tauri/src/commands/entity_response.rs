@@ -843,6 +843,143 @@ impl From<meridian_core::db::entity::board_task::Model> for BoardTaskInfoRespons
 
 pub type BoardTaskListResponse = Vec<BoardTaskInfoResponse>;
 
+/// One review track attached beneath a Kanban card (`board_task_reviews`).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BoardTaskReviewInfoResponse {
+    pub id: String,
+    pub task_id: String,
+    pub conversation_id: String,
+    pub kind: meridian_core::db::entity::board_task_review::BoardReviewKind,
+    pub generation: i32,
+    pub status: meridian_core::db::entity::board_task_review::BoardReviewStatus,
+    pub agent_kind: meridian_core::db::entity::board_task::BoardAgentKind,
+    pub acp_agent_id: Option<String>,
+    pub model_id: Option<String>,
+    pub worktree_path: String,
+    pub mutation_worktree_path: Option<String>,
+    pub summary: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl From<meridian_core::db::entity::board_task_review::Model> for BoardTaskReviewInfoResponse {
+    fn from(row: meridian_core::db::entity::board_task_review::Model) -> Self {
+        Self {
+            id: row.id,
+            task_id: row.task_id,
+            conversation_id: row.conversation_id,
+            kind: row.kind,
+            generation: row.generation,
+            status: row.status,
+            agent_kind: row.agent_kind,
+            acp_agent_id: row.acp_agent_id,
+            model_id: row.model_id,
+            worktree_path: row.worktree_path,
+            mutation_worktree_path: row.mutation_worktree_path,
+            summary: row.summary,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        }
+    }
+}
+
+pub type BoardTaskReviewListResponse = Vec<BoardTaskReviewInfoResponse>;
+
+/// Resolved runner profile for one review mode (`pair` or `final_gate`).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BoardReviewRunnerInfoResponse {
+    pub agent_kind: meridian_core::db::entity::board_task::BoardAgentKind,
+    pub acp_agent_id: Option<String>,
+    pub model: Option<String>,
+}
+
+impl From<meridian_core::db::sea::ops::board_task_review::EffectiveReviewRunner> for BoardReviewRunnerInfoResponse {
+    fn from(runner: meridian_core::db::sea::ops::board_task_review::EffectiveReviewRunner) -> Self {
+        Self {
+            agent_kind: runner.agent_kind,
+            acp_agent_id: runner.acp_agent_id,
+            model: runner.model,
+        }
+    }
+}
+
+/// Raw stored row in `board_review_configs` (either global default or a
+/// specific project override).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BoardReviewConfigRowInfoResponse {
+    pub id: String,
+    pub project_id: Option<String>,
+    pub pair_agent_kind: Option<meridian_core::db::entity::board_task::BoardAgentKind>,
+    pub pair_acp_agent_id: Option<String>,
+    pub pair_model: Option<String>,
+    pub final_agent_kind: Option<meridian_core::db::entity::board_task::BoardAgentKind>,
+    pub final_acp_agent_id: Option<String>,
+    pub final_model: Option<String>,
+    pub lark_notify_enabled: bool,
+    pub lark_notify_receive_id: Option<String>,
+    pub lark_notify_after_secs: i32,
+    pub updated_at: i64,
+}
+
+impl From<meridian_core::db::entity::board_review_config::Model> for BoardReviewConfigRowInfoResponse {
+    fn from(row: meridian_core::db::entity::board_review_config::Model) -> Self {
+        Self {
+            id: row.id,
+            project_id: row.project_id,
+            pair_agent_kind: row.pair_agent_kind,
+            pair_acp_agent_id: row.pair_acp_agent_id,
+            pair_model: row.pair_model,
+            final_agent_kind: row.final_agent_kind,
+            final_acp_agent_id: row.final_acp_agent_id,
+            final_model: row.final_model,
+            lark_notify_enabled: row.lark_notify_enabled.get(),
+            lark_notify_receive_id: row.lark_notify_receive_id,
+            lark_notify_after_secs: row.lark_notify_after_secs,
+            updated_at: row.updated_at,
+        }
+    }
+}
+
+/// Review configuration view returned for either global (`project_id = null`)
+/// or a specific project (with its own override row, if any, plus the merged
+/// effective values).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BoardReviewConfigInfoResponse {
+    pub project_id: Option<String>,
+    pub has_override: bool,
+    pub own: Option<BoardReviewConfigRowInfoResponse>,
+    pub pair: BoardReviewRunnerInfoResponse,
+    pub final_gate: BoardReviewRunnerInfoResponse,
+    pub lark_notify_enabled: bool,
+    pub lark_notify_receive_id: Option<String>,
+    pub lark_notify_after_secs: i32,
+}
+
+/// Active lease lock held by a Kanban conversation in a project.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BoardLockInfoResponse {
+    pub project_id: String,
+    pub name: String,
+    pub holder_conversation_id: String,
+    pub acquired_at_ms: i64,
+    pub expires_at_ms: i64,
+}
+
+#[cfg(not(target_os = "android"))]
+impl From<meridian_core::board_locks::BoardLockInfo> for BoardLockInfoResponse {
+    fn from(lock: meridian_core::board_locks::BoardLockInfo) -> Self {
+        Self {
+            project_id: lock.project_id,
+            name: lock.name,
+            holder_conversation_id: lock.holder_conversation_id,
+            acquired_at_ms: lock.acquired_at,
+            expires_at_ms: lock.expires_at,
+        }
+    }
+}
+
+pub type BoardLockListResponse = Vec<BoardLockInfoResponse>;
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ProviderInfoResponse {
     pub id: String,

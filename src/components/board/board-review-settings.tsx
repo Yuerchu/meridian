@@ -1,0 +1,326 @@
+import './board-review-settings.css'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { api } from '@/api'
+import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
+import { Button } from '@/components/yuerchu-ui/components/button/button'
+import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
+import { Select } from '@/components/yuerchu-ui/components/select/select'
+import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
+import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
+import { useConversationStore } from '@/stores/conversation-store'
+import type { AcpAgentInfoResponse, BoardAgentKind, BoardReviewConfigInfoResponse } from '@/types'
+
+const GLOBAL_SCOPE = '__global__'
+const INHERIT_RUNNER = '__inherit__'
+const DEFAULT_ACP = '__default__'
+
+type RunnerChoice = BoardAgentKind | typeof INHERIT_RUNNER
+
+export function BoardReviewSettings({ onClose, onError }: { onClose: () => void; onError: (error: string) => void }) {
+  const { t } = useTranslation()
+  const projects = useConversationStore((s) => s.projects)
+  const [scope, setScope] = useState<string>(GLOBAL_SCOPE)
+  const [agents, setAgents] = useState<AcpAgentInfoResponse[]>([])
+  const [agentsError, setAgentsError] = useState<string | null>(null)
+  const [configError, setConfigError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState<BoardReviewConfigInfoResponse | null>(null)
+
+  const [pairKind, setPairKind] = useState<RunnerChoice>('native')
+  const [pairAcpId, setPairAcpId] = useState<string>(DEFAULT_ACP)
+  const [pairModel, setPairModel] = useState('')
+
+  const [finalKind, setFinalKind] = useState<RunnerChoice>('native')
+  const [finalAcpId, setFinalAcpId] = useState<string>(DEFAULT_ACP)
+  const [finalModel, setFinalModel] = useState('')
+
+  const [larkEnabled, setLarkEnabled] = useState(false)
+  const [larkReceiveId, setLarkReceiveId] = useState('')
+  const [larkDelaySecs, setLarkDelaySecs] = useState('180')
+
+  const [saving, setSaving] = useState(false)
+  const [savedNotice, setSavedNotice] = useState(false)
+
+  const projectId = scope === GLOBAL_SCOPE ? null : scope
+
+  useEffect(() => {
+    let cancelled = false
+    api.acp.listAgents().then(
+      (list) => {
+        if (!cancelled) {
+          setAgents(list)
+          setAgentsError(null)
+        }
+      },
+      (err) => {
+        if (!cancelled) {
+          const message = t('board.review.error', { error: String(err) })
+          setAgentsError(message)
+          onError(message)
+        }
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [onError, t])
+
+  useEffect(() => {
+    let cancelled = false
+    setSavedNotice(false)
+    setConfigError(null)
+    api.board.getReviewConfig({ project_id: projectId }).then(
+      (cfg) => {
+        if (cancelled) return
+        setLoaded(cfg)
+        setConfigError(null)
+        const own = cfg.own
+        if (projectId === null) {
+          setPairKind(own?.pair_agent_kind ?? cfg.pair.agent_kind)
+          setPairAcpId(own?.pair_acp_agent_id ?? cfg.pair.acp_agent_id ?? DEFAULT_ACP)
+          setPairModel(own?.pair_model ?? cfg.pair.model ?? '')
+          setFinalKind(own?.final_agent_kind ?? cfg.final_gate.agent_kind)
+          setFinalAcpId(own?.final_acp_agent_id ?? cfg.final_gate.acp_agent_id ?? DEFAULT_ACP)
+          setFinalModel(own?.final_model ?? cfg.final_gate.model ?? '')
+        } else {
+          setPairKind(own?.pair_agent_kind ?? INHERIT_RUNNER)
+          setPairAcpId(own?.pair_acp_agent_id ?? DEFAULT_ACP)
+          setPairModel(own?.pair_model ?? '')
+          setFinalKind(own?.final_agent_kind ?? INHERIT_RUNNER)
+          setFinalAcpId(own?.final_acp_agent_id ?? DEFAULT_ACP)
+          setFinalModel(own?.final_model ?? '')
+        }
+        setLarkEnabled(own ? own.lark_notify_enabled : cfg.lark_notify_enabled)
+        setLarkReceiveId(own?.lark_notify_receive_id ?? cfg.lark_notify_receive_id ?? '')
+        setLarkDelaySecs(String(own ? own.lark_notify_after_secs : cfg.lark_notify_after_secs))
+      },
+      (err) => {
+        if (!cancelled) {
+          const message = t('board.review.error', { error: String(err) })
+          setConfigError(message)
+          onError(message)
+        }
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, onError, t])
+
+  const loadFailed = agentsError !== null || configError !== null
+
+  const save = async () => {
+    setSaving(true)
+    setSavedNotice(false)
+    try {
+      const parsedDelay = Number.parseInt(larkDelaySecs, 10)
+      const next = await api.board.setReviewConfig({
+        project_id: projectId,
+        pair_agent_kind: pairKind === INHERIT_RUNNER ? null : pairKind,
+        pair_acp_agent_id: pairKind === 'acp' && pairAcpId !== DEFAULT_ACP ? pairAcpId : null,
+        pair_model: pairKind === 'native' && pairModel.trim() !== '' ? pairModel.trim() : null,
+        final_agent_kind: finalKind === INHERIT_RUNNER ? null : finalKind,
+        final_acp_agent_id: finalKind === 'acp' && finalAcpId !== DEFAULT_ACP ? finalAcpId : null,
+        final_model: finalKind === 'native' && finalModel.trim() !== '' ? finalModel.trim() : null,
+        lark_notify_enabled: larkEnabled,
+        lark_notify_receive_id: larkReceiveId.trim() === '' ? null : larkReceiveId.trim(),
+        lark_notify_after_secs: Number.isFinite(parsedDelay) ? Math.max(0, parsedDelay) : 180,
+      })
+      setLoaded(next)
+      setSavedNotice(true)
+    } catch (err) {
+      onError(t('board.review.error', { error: String(err) }))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const resetProject = async () => {
+    if (projectId === null) return
+    setSaving(true)
+    setSavedNotice(false)
+    try {
+      await api.board.deleteReviewConfig({ project_id: projectId })
+      const cfg = await api.board.getReviewConfig({ project_id: projectId })
+      setLoaded(cfg)
+      setPairKind(INHERIT_RUNNER)
+      setPairAcpId(DEFAULT_ACP)
+      setPairModel('')
+      setFinalKind(INHERIT_RUNNER)
+      setFinalAcpId(DEFAULT_ACP)
+      setFinalModel('')
+      setLarkEnabled(cfg.lark_notify_enabled)
+      setLarkReceiveId(cfg.lark_notify_receive_id ?? '')
+      setLarkDelaySecs(String(cfg.lark_notify_after_secs))
+      setSavedNotice(true)
+    } catch (err) {
+      onError(t('board.review.error', { error: String(err) }))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section
+      data-slot="board-review-settings"
+      aria-label={t('board.review.settingsTitle')}
+      className="m-board-review-settings"
+    >
+      <div className="m-board-review-settings__top">
+        <div className="m-board-review-settings__title-group">
+          <h2 className="m-board-review-settings__title">{t('board.review.settingsTitle')}</h2>
+          {projectId !== null && loaded && (
+            <Badge size="sm" tone={loaded.has_override ? 'accent' : 'neutral'}>
+              {loaded.has_override ? t('board.review.scopeOverridden') : t('board.review.scopeInherited')}
+            </Badge>
+          )}
+        </div>
+        <div className="m-board-review-settings__scope">
+          <Select
+            size="sm"
+            aria-label={t('board.review.scope')}
+            selectedKey={scope}
+            onSelectionChange={(key) => {
+              if (key !== null) setScope(String(key))
+            }}
+          >
+            <ListBoxItem id={GLOBAL_SCOPE}>{t('board.review.scopeGlobal')}</ListBoxItem>
+            {projects.map((p) => (
+              <ListBoxItem key={p.id} id={p.id}>
+                {p.name}
+              </ListBoxItem>
+            ))}
+          </Select>
+          {projectId !== null && loaded?.has_override && (
+            <Button size="sm" variant="ghost" isDisabled={saving} onPress={() => void resetProject()}>
+              {t('board.review.resetToGlobal')}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onPress={onClose}>
+            {t('board.review.close')}
+          </Button>
+        </div>
+      </div>
+
+      <div className="m-board-review-settings__grid">
+        <div className="m-board-review-settings__group">
+          <h3 className="m-board-review-settings__group-title">{t('board.review.pairHeading')}</h3>
+          <Select
+            size="sm"
+            label={t('board.review.runnerKind')}
+            selectedKey={pairKind}
+            onSelectionChange={(key) => {
+              if (key !== null) setPairKind(String(key) as RunnerChoice)
+            }}
+          >
+            {projectId !== null && <ListBoxItem id={INHERIT_RUNNER}>{t('board.review.inheritGlobal')}</ListBoxItem>}
+            <ListBoxItem id="native">{t('board.agent.native')}</ListBoxItem>
+            <ListBoxItem id="acp">{t('board.agent.acp')}</ListBoxItem>
+          </Select>
+          {pairKind === 'acp' && (
+            <Select
+              size="sm"
+              label={t('board.review.acpAgent')}
+              selectedKey={pairAcpId}
+              onSelectionChange={(key) => {
+                if (key !== null) setPairAcpId(String(key))
+              }}
+            >
+              <ListBoxItem id={DEFAULT_ACP}>{t('board.review.acpDefault')}</ListBoxItem>
+              {agents.map((a) => (
+                <ListBoxItem key={a.id} id={a.id}>
+                  {a.name}
+                </ListBoxItem>
+              ))}
+            </Select>
+          )}
+          {pairKind === 'native' && (
+            <TextField
+              size="sm"
+              label={t('board.review.model')}
+              value={pairModel}
+              onChange={setPairModel}
+              placeholder="e.g. claude-sonnet-4-6"
+            />
+          )}
+        </div>
+
+        <div className="m-board-review-settings__group">
+          <h3 className="m-board-review-settings__group-title">{t('board.review.finalHeading')}</h3>
+          <Select
+            size="sm"
+            label={t('board.review.runnerKind')}
+            selectedKey={finalKind}
+            onSelectionChange={(key) => {
+              if (key !== null) setFinalKind(String(key) as RunnerChoice)
+            }}
+          >
+            {projectId !== null && <ListBoxItem id={INHERIT_RUNNER}>{t('board.review.inheritGlobal')}</ListBoxItem>}
+            <ListBoxItem id="native">{t('board.agent.native')}</ListBoxItem>
+            <ListBoxItem id="acp">{t('board.agent.acp')}</ListBoxItem>
+          </Select>
+          {finalKind === 'acp' && (
+            <Select
+              size="sm"
+              label={t('board.review.acpAgent')}
+              selectedKey={finalAcpId}
+              onSelectionChange={(key) => {
+                if (key !== null) setFinalAcpId(String(key))
+              }}
+            >
+              <ListBoxItem id={DEFAULT_ACP}>{t('board.review.acpDefault')}</ListBoxItem>
+              {agents.map((a) => (
+                <ListBoxItem key={a.id} id={a.id}>
+                  {a.name}
+                </ListBoxItem>
+              ))}
+            </Select>
+          )}
+          {finalKind === 'native' && (
+            <TextField
+              size="sm"
+              label={t('board.review.model')}
+              value={finalModel}
+              onChange={setFinalModel}
+              placeholder="e.g. gpt-5.4"
+            />
+          )}
+        </div>
+
+        <div className="m-board-review-settings__group">
+          <h3 className="m-board-review-settings__group-title">{t('board.review.larkHeading')}</h3>
+          <Switch size="sm" isSelected={larkEnabled} onChange={setLarkEnabled}>
+            {t('board.review.larkEnabled')}
+          </Switch>
+          <TextField
+            size="sm"
+            label={t('board.review.larkReceiveId')}
+            value={larkReceiveId}
+            onChange={setLarkReceiveId}
+            placeholder="ou_... / oc_..."
+          />
+          <TextField
+            size="sm"
+            label={t('board.review.larkDelaySecs')}
+            value={larkDelaySecs}
+            onChange={setLarkDelaySecs}
+            placeholder="180"
+          />
+        </div>
+      </div>
+
+      <div className="m-board-review-settings__footer">
+        {savedNotice && <span className="m-board-review-settings__saved">{t('board.review.saved')}</span>}
+        <Button
+          size="sm"
+          variant="primary"
+          isDisabled={saving || loadFailed || loaded === null}
+          onPress={() => void save()}
+        >
+          {t('board.review.save')}
+        </Button>
+      </div>
+    </section>
+  )
+}

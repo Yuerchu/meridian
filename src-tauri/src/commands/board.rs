@@ -15,13 +15,19 @@
 use serde::Serialize;
 
 use crate::ServicesExt;
-use crate::commands::entity_response::{BoardTaskInfoResponse, BoardTaskListResponse, ConversationInfoResponse};
+use crate::commands::entity_response::{
+    BoardLockListResponse, BoardReviewConfigInfoResponse, BoardTaskInfoResponse, BoardTaskListResponse,
+    BoardTaskReviewInfoResponse, BoardTaskReviewListResponse, ConversationInfoResponse,
+};
 use crate::commands::model_config::RequiredNullable;
 use meridian_core::acp::{ProjectChoice, SessionOpening};
+use meridian_core::board_collab::ReviewRequestInput;
 use meridian_core::db::entity::board_task::{BoardAgentKind, BoardSource, BoardStage};
+use meridian_core::db::entity::board_task_review::{BoardReviewKind, BoardReviewStatus};
 use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::ops::{
-    assistant as assistant_ops, board_task, conversation as conversation_ops, project as project_ops,
+    assistant as assistant_ops, board_task, board_task_review as review_ops, conversation as conversation_ops,
+    project as project_ops,
 };
 use meridian_core::services::Services;
 use meridian_core::util::{double_option, now_ms};
@@ -99,6 +105,62 @@ pub struct BoardTaskWorktreeDeleteRequest {
 #[serde(deny_unknown_fields)]
 pub struct BoardTaskDeleteRequest {
     id: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardTaskReviewStartRequest {
+    task_id: String,
+    kind: BoardReviewKind,
+    summary: String,
+    focus_points: RequiredNullable<String>,
+    need_mutation_worktree: bool,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardTaskReviewCloseRequest {
+    review_id: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardLockListRequest {
+    project_id: RequiredNullable<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardLockDeleteRequest {
+    project_id: String,
+    name: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardReviewConfigReadRequest {
+    project_id: RequiredNullable<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardReviewConfigUpdateRequest {
+    project_id: RequiredNullable<String>,
+    pair_agent_kind: RequiredNullable<BoardAgentKind>,
+    pair_acp_agent_id: RequiredNullable<String>,
+    pair_model: RequiredNullable<String>,
+    final_agent_kind: RequiredNullable<BoardAgentKind>,
+    final_acp_agent_id: RequiredNullable<String>,
+    final_model: RequiredNullable<String>,
+    lark_notify_enabled: bool,
+    lark_notify_receive_id: RequiredNullable<String>,
+    lark_notify_after_secs: i32,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardReviewConfigDeleteRequest {
+    project_id: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -415,13 +477,42 @@ pub(crate) async fn remove_worktree(services: &Services, id: &str) -> Result<Boa
         None => None,
     };
     // A hosted agent's process stands in the worktree, and Windows will not
-    // delete a directory a process is standing in.
-    if let Some(conversation_id) = task.conversation_id.as_deref() {
-        services.acp.close(conversation_id).await;
-    }
-    worktree::remove(std::path::Path::new(&path), false)
+    // delete a directory a process is standing in. Close any active reviews on
+    // this card first so hosted reviewers and mutation worktrees release it.
+    // pool-read-before-write: list review tracks before closing ACP processes
+    // and removing git worktrees, which must hold no DB write lock.
+    let reviews = review_ops::list_for_task(&services.db, id)
         .await
         .map_err(|e| e.to_string())?;
+    if let Some(coord) = services.board_collab.get() {
+        for rev in &reviews {
+            if matches!(rev.status, BoardReviewStatus::Running | BoardReviewStatus::Blocked)
+                || rev.mutation_worktree_path.is_some()
+            {
+                let _ = coord.close_review(&rev.id).await;
+            }
+        }
+    }
+    if let Some(conversation_id) = task.conversation_id.as_deref() {
+        services.acp.close(conversation_id).await;
+        services.board_locks.release_all_for_conversation(conversation_id);
+    }
+    match worktree::remove(std::path::Path::new(&path), false).await {
+        Ok(()) => {}
+        Err(worktree::WorktreeError::Missing(_)) => {
+            // The directory is already gone on disk (deleted or pruned outside
+            // Meridian). Prune any stale `.git/worktrees/*` admin entry in the
+            // project's main checkout (best-effort) so the card isn't trapped.
+            // pool-read-before-write: prune runs `git worktree prune` subprocess
+            // I/O before opening the write transaction that clears the card.
+            if let Ok(Some(project)) = project_ops::get(&services.db, &task.project_id).await
+                && let Some(project_path) = project.path.as_deref()
+            {
+                let _ = worktree::prune(std::path::Path::new(project_path)).await;
+            }
+        }
+        Err(e) => return Err(e.to_string()),
+    }
     services
         .db
         .write(async |tx| {
@@ -448,8 +539,27 @@ pub(crate) async fn delete(services: &Services, id: &str) -> Result<(), String> 
     if task.worktree_path.is_some() {
         return Err("remove the card's worktree before deleting it".into());
     }
+    // pool-read-before-write: list review tracks before closing ACP processes
+    // and deleting each review conversation tree ahead of removing the card row.
+    let reviews = review_ops::list_for_task(&services.db, id)
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(coord) = services.board_collab.get() {
+        for rev in &reviews {
+            if matches!(rev.status, BoardReviewStatus::Running | BoardReviewStatus::Blocked)
+                || rev.mutation_worktree_path.is_some()
+            {
+                let _ = coord.close_review(&rev.id).await;
+            }
+        }
+    }
+    for rev in &reviews {
+        services.board_locks.release_all_for_conversation(&rev.conversation_id);
+        let _ = crate::commands::conversation::delete_conversation_tree(services, &rev.conversation_id).await;
+    }
     let conversation_id = task.conversation_id.clone();
     if let Some(cid) = conversation_id.as_deref() {
+        services.board_locks.release_all_for_conversation(cid);
         crate::commands::conversation::delete_conversation_tree(services, cid).await?;
     }
     services
@@ -463,6 +573,198 @@ pub(crate) async fn delete(services: &Services, id: &str) -> Result<(), String> 
     if let Some(cid) = conversation_id.as_deref() {
         let _ = services.events.emit_conversation_updated(cid);
     }
+    for rev in &reviews {
+        let _ = services.events.emit_conversation_updated(&rev.conversation_id);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn list_board_task_reviews(app: tauri::AppHandle) -> Result<BoardTaskReviewListResponse, String> {
+    let rows = review_ops::list_all(&app.services().db)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+#[tauri::command]
+pub async fn start_board_task_review(
+    app: tauri::AppHandle,
+    request: BoardTaskReviewStartRequest,
+) -> Result<BoardTaskReviewInfoResponse, String> {
+    let services = app.services();
+    let coord = services
+        .board_collab
+        .get()
+        .ok_or_else(|| "board collaboration coordinator is not initialized".to_owned())?;
+    let summary = request.summary.trim();
+    if summary.is_empty() {
+        return Err("review summary cannot be empty".into());
+    }
+    let row = coord
+        .request_review(
+            &request.task_id,
+            ReviewRequestInput {
+                kind: request.kind,
+                summary: summary.to_owned(),
+                focus_points: request.focus_points.0,
+                need_mutation_worktree: request.need_mutation_worktree,
+                runner_override: None,
+            },
+        )
+        .await?;
+    Ok(row.into())
+}
+
+#[tauri::command]
+pub async fn close_board_task_review(
+    app: tauri::AppHandle,
+    request: BoardTaskReviewCloseRequest,
+) -> Result<(), String> {
+    let services = app.services();
+    let coord = services
+        .board_collab
+        .get()
+        .ok_or_else(|| "board collaboration coordinator is not initialized".to_owned())?;
+    coord.close_review(&request.review_id).await
+}
+
+#[tauri::command]
+pub async fn list_board_locks(
+    app: tauri::AppHandle,
+    request: BoardLockListRequest,
+) -> Result<BoardLockListResponse, String> {
+    let locks = app.services().board_locks.list(request.project_id.0.as_deref());
+    Ok(locks.into_iter().map(Into::into).collect())
+}
+
+#[tauri::command]
+pub async fn delete_board_lock(app: tauri::AppHandle, request: BoardLockDeleteRequest) -> Result<(), String> {
+    let services = app.services();
+    services.board_locks.force_clear(&request.project_id, &request.name)?;
+    announce(&services, None);
+    Ok(())
+}
+
+async fn build_review_config_response(
+    services: &Services,
+    project_id: Option<&str>,
+) -> Result<BoardReviewConfigInfoResponse, String> {
+    let own = review_ops::get_config(&services.db, project_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let effective = match project_id {
+        Some(pid) => review_ops::resolve_effective_config(&services.db, pid)
+            .await
+            .map_err(|e| e.to_string())?,
+        None => {
+            let global = own.as_ref();
+            let pair_kind = global.and_then(|g| g.pair_agent_kind).unwrap_or(BoardAgentKind::Native);
+            let final_kind = global
+                .and_then(|g| g.final_agent_kind)
+                .or_else(|| global.and_then(|g| g.pair_agent_kind))
+                .unwrap_or(BoardAgentKind::Native);
+            review_ops::EffectiveBoardReviewConfig {
+                pair: review_ops::EffectiveReviewRunner {
+                    agent_kind: pair_kind,
+                    acp_agent_id: global.and_then(|g| g.pair_acp_agent_id.clone()),
+                    model: global.and_then(|g| g.pair_model.clone()),
+                },
+                final_gate: review_ops::EffectiveReviewRunner {
+                    agent_kind: final_kind,
+                    acp_agent_id: global
+                        .and_then(|g| g.final_acp_agent_id.clone())
+                        .or_else(|| global.and_then(|g| g.pair_acp_agent_id.clone())),
+                    model: global
+                        .and_then(|g| g.final_model.clone())
+                        .or_else(|| global.and_then(|g| g.pair_model.clone())),
+                },
+                lark_notify_enabled: global.is_some_and(|g| bool::from(g.lark_notify_enabled)),
+                lark_notify_receive_id: global.and_then(|g| g.lark_notify_receive_id.clone()),
+                lark_notify_after_secs: global.map_or(180, |g| g.lark_notify_after_secs),
+            }
+        }
+    };
+    Ok(BoardReviewConfigInfoResponse {
+        project_id: project_id.map(str::to_owned),
+        has_override: project_id.is_some() && own.is_some(),
+        own: own.map(Into::into),
+        pair: effective.pair.into(),
+        final_gate: effective.final_gate.into(),
+        lark_notify_enabled: effective.lark_notify_enabled,
+        lark_notify_receive_id: effective.lark_notify_receive_id,
+        lark_notify_after_secs: effective.lark_notify_after_secs,
+    })
+}
+
+#[tauri::command]
+pub async fn get_board_review_config(
+    app: tauri::AppHandle,
+    request: BoardReviewConfigReadRequest,
+) -> Result<BoardReviewConfigInfoResponse, String> {
+    build_review_config_response(&app.services(), request.project_id.0.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn set_board_review_config(
+    app: tauri::AppHandle,
+    request: BoardReviewConfigUpdateRequest,
+) -> Result<BoardReviewConfigInfoResponse, String> {
+    let services = app.services();
+    let project_id = request.project_id.0.clone();
+    let delay = request.lark_notify_after_secs.clamp(0, 86_400);
+    let receive_id = request
+        .lark_notify_receive_id
+        .0
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    services
+        .db
+        .write(async |tx| {
+            if let Some(pid) = project_id.as_deref()
+                && project_ops::get(tx, pid).await?.is_none()
+            {
+                return Ok::<_, DbErr>(Err(format!("project `{pid}` not found")));
+            }
+            review_ops::upsert_config(
+                tx,
+                &review_ops::BoardReviewConfigUpsert {
+                    project_id: project_id.as_deref(),
+                    pair_agent_kind: request.pair_agent_kind.0,
+                    pair_acp_agent_id: request.pair_acp_agent_id.0.as_deref(),
+                    pair_model: request.pair_model.0.as_deref(),
+                    final_agent_kind: request.final_agent_kind.0,
+                    final_acp_agent_id: request.final_acp_agent_id.0.as_deref(),
+                    final_model: request.final_model.0.as_deref(),
+                    lark_notify_enabled: request.lark_notify_enabled,
+                    lark_notify_receive_id: receive_id.as_deref(),
+                    lark_notify_after_secs: delay,
+                    now: now_ms(),
+                },
+            )
+            .await?;
+            Ok(Ok(()))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+    announce(&services, None);
+    build_review_config_response(&services, project_id.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn delete_board_review_config(
+    app: tauri::AppHandle,
+    request: BoardReviewConfigDeleteRequest,
+) -> Result<(), String> {
+    let services = app.services();
+    services
+        .db
+        .write(async |tx| review_ops::delete_project_override(tx, &request.project_id).await)
+        .await
+        .map_err(|e| e.to_string())?;
+    announce(&services, None);
     Ok(())
 }
 
@@ -556,5 +858,74 @@ mod tests {
         let second = db.write(async |tx| claim_native(tx, &card, "c2", "/r.worktrees/t1").await);
         assert!(second.await.is_err());
         assert_eq!(conversation_ops::get(&db, "c2").await.unwrap(), None);
+    }
+
+    /// A card whose worktree directory was deleted outside Meridian must still
+    /// be removable (clearing `worktree_path` and moving to `Done`), whereas an
+    /// existing non-git directory at `worktree_path` must still be refused.
+    #[tokio::test]
+    async fn remove_worktree_recovers_when_directory_is_already_missing_but_refuses_stray_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let services = meridian_core::services::bare_services(dir.path()).await;
+
+        let missing_wt = dir.path().join("missing-wt");
+        let missing_str = missing_wt.to_string_lossy().into_owned();
+        let stray_wt = dir.path().join("stray-dir");
+        std::fs::create_dir_all(&stray_wt).unwrap();
+        let stray_str = stray_wt.to_string_lossy().into_owned();
+
+        services
+            .db
+            .write(async |tx| {
+                project_ops::create(
+                    tx,
+                    meridian_core::db::entity::project::Model {
+                        id: "p".into(),
+                        name: "repo".into(),
+                        path: Some(dir.path().to_string_lossy().into_owned()),
+                        source_type: meridian_core::db::entity::project::ProjectSource::Local,
+                        source_id: None,
+                        channel_kind: None,
+                        assistant_id: None,
+                        description: None,
+                        created_at: 1,
+                        updated_at: 1,
+                    },
+                )
+                .await?;
+                for (card_id, conv_id, wt_path) in [
+                    ("t-missing", "c-missing", missing_str.as_str()),
+                    ("t-stray", "c-stray", stray_str.as_str()),
+                ] {
+                    let row = board_task::insert(
+                        tx,
+                        &board_task::BoardTaskInsert {
+                            id: card_id,
+                            project_id: "p",
+                            source: BoardSource::Local,
+                            title: card_id,
+                            request: None,
+                            stage: BoardStage::Backlog,
+                            now: 1,
+                        },
+                    )
+                    .await?;
+                    claim_native(tx, &row, conv_id, wt_path).await?;
+                }
+                Ok::<_, DbErr>(())
+            })
+            .await
+            .unwrap();
+
+        let cleared = remove_worktree(&services, "t-missing").await.unwrap();
+        assert_eq!(cleared.worktree_path, None);
+        assert!(cleared.worktree_removed_at.is_some());
+        assert_eq!(cleared.stage, BoardStage::Done);
+
+        let err = remove_worktree(&services, "t-stray").await.unwrap_err();
+        assert!(
+            err.contains("is not inside a git repository"),
+            "unexpected error: {err}"
+        );
     }
 }

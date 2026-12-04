@@ -2,7 +2,13 @@ import { create } from 'zustand'
 
 import { api } from '@/api'
 import { useConversationStore } from '@/stores/conversation-store'
-import type { BoardAgentKind, BoardStage, BoardTaskInfoResponse } from '@/types'
+import type {
+  BoardAgentKind,
+  BoardLockInfoResponse,
+  BoardStage,
+  BoardTaskInfoResponse,
+  BoardTaskReviewInfoResponse,
+} from '@/types'
 
 /**
  * The agent board: its cards as the backend has them, and what the page is
@@ -18,6 +24,8 @@ import type { BoardAgentKind, BoardStage, BoardTaskInfoResponse } from '@/types'
  */
 interface BoardState {
   tasks: BoardTaskInfoResponse[]
+  reviews: BoardTaskReviewInfoResponse[]
+  locks: BoardLockInfoResponse[]
   loaded: boolean
   error: string | null
   load: () => Promise<void>
@@ -70,21 +78,34 @@ function storedAcpAgentId(): string | null {
 
 export const useBoardStore = create<BoardState>((set) => ({
   tasks: [],
+  reviews: [],
+  locks: [],
   loaded: false,
   error: null,
   load: async () => {
     let tasks: BoardTaskInfoResponse[]
+    let reviews: BoardTaskReviewInfoResponse[]
+    let locks: BoardLockInfoResponse[]
     try {
-      tasks = await api.board.listTasks()
+      ;[tasks, reviews, locks] = await Promise.all([
+        api.board.listTasks(),
+        api.board.listTaskReviews(),
+        api.board.listLocks({ project_id: null }),
+      ])
     } catch (err) {
       set({ error: String(err) })
       return
     }
-    set({ tasks, loaded: true, error: null })
+    set({ tasks, reviews, locks, loaded: true, error: null })
     const conversations = useConversationStore.getState()
     for (const task of tasks) {
       if (task.conversation_id !== null && !conversations.sessions[task.conversation_id]) {
         void conversations.loadMessages(task.conversation_id)
+      }
+    }
+    for (const rev of reviews) {
+      if ((rev.status === 'running' || rev.status === 'blocked') && !conversations.sessions[rev.conversation_id]) {
+        void conversations.loadMessages(rev.conversation_id)
       }
     }
   },
