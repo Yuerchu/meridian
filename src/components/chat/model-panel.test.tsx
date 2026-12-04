@@ -22,6 +22,29 @@ const provider = (id: string, name: string) =>
 const ONE = provider('p1', 'One')
 const TWO = provider('p2', 'Two')
 
+const DEFAULT_CAPS = {
+  supports_tools: true,
+  supports_streaming_tools: true,
+  supports_thinking: true,
+  supports_thinking_off: true,
+  readable_mime_types: [],
+  max_context_tokens: 128_000,
+  max_output_tokens: 16_000,
+  supports_temperature: true,
+  supports_top_p: true,
+  max_temperature: 2,
+  thinking_style: 'effort_only',
+  supported_efforts: ['low', 'medium', 'high'],
+  default_effort: 'medium',
+  supports_fast: false,
+  supports_verbosity: false,
+  default_verbosity: null,
+  server_tools: [],
+  supported_cache_ttls: [],
+  default_cache_ttl: null,
+  default_cache_ttl_secs: null,
+} as unknown as ModelPanelProps['capabilities']
+
 function props(over: Partial<ModelPanelProps> = {}): ModelPanelProps {
   return {
     assistants: [],
@@ -35,7 +58,7 @@ function props(over: Partial<ModelPanelProps> = {}): ModelPanelProps {
     onSelectThinkingLevel: vi.fn(),
     fastMode: false,
     onToggleFast: vi.fn(),
-    capabilities: null,
+    capabilities: DEFAULT_CAPS,
     ...over,
   }
 }
@@ -168,7 +191,13 @@ describe('ModelPanel', () => {
         {...props({
           thinkingLevel: 'high',
           onSelectThinkingLevel,
-          capabilities: { supports_thinking_off: false, supported_efforts: ['low', 'high'] } as never,
+          capabilities: {
+            ...DEFAULT_CAPS!,
+            supports_thinking: true,
+            supports_thinking_off: false,
+            supported_efforts: ['low', 'high'],
+            default_effort: 'high',
+          },
         })}
       />,
     )
@@ -183,25 +212,26 @@ describe('ModelPanel', () => {
     expect(onSelectThinkingLevel).toHaveBeenCalledExactlyOnceWith('low')
   })
 
-  it('makes following the assistant a switch, with the slider waiting under it', async () => {
+  it('makes following the model default a switch, with the slider parked at the model default', async () => {
     const user = userEvent.setup()
     const onSelectThinkingLevel = vi.fn()
     render(<ModelPanel {...props({ thinkingLevel: 'default', onSelectThinkingLevel })} />)
     const effort = await openEffort(user, 'Thinking: Default')
-    const follow = within(effort).getByRole('switch', { name: 'Follow assistant' })
+    const follow = within(effort).getByRole('switch', { name: 'Use default' })
     expect(follow).toBeChecked()
-    expect(within(effort).getByRole('slider', { name: 'Thinking' })).toBeDisabled()
+    // DEFAULT_CAPS has off, low, medium, high with default_effort = 'medium' (index 2).
+    const slider = within(effort).getByRole('slider', { name: 'Thinking' })
+    expect(slider).toBeDisabled()
+    expect(slider).toHaveValue('2')
+    expect(within(effort).getByText('Model default: Medium')).toBeInTheDocument()
 
     await user.click(follow)
-    // Off the default, it lands on a level of its own — the middle one with
-    // nothing chosen before — never on "default" again.
-    expect(onSelectThinkingLevel).toHaveBeenCalledTimes(1)
-    expect(onSelectThinkingLevel.mock.calls[0][0]).not.toBe('default')
+    // Off the default, it lands on the model default level — never on "default" again.
+    expect(onSelectThinkingLevel).toHaveBeenCalledExactlyOnceWith('medium')
   })
 
-  // The capabilities can land after the popover opened. The level remembered
-  // against the longer fallback list must not point past the real one — the
-  // switch would write `default` back and do nothing.
+  // The capabilities can change while the popover is open. The switch must
+  // still land in range of the updated model's levels.
   it('keeps where the switch lands in range when the levels shrink after opening', async () => {
     const user = userEvent.setup()
     const onSelectThinkingLevel = vi.fn()
@@ -212,7 +242,13 @@ describe('ModelPanel', () => {
         {...props({
           thinkingLevel: 'default',
           onSelectThinkingLevel,
-          capabilities: { supports_thinking_off: false, supported_efforts: ['low', 'high'] } as never,
+          capabilities: {
+            ...DEFAULT_CAPS!,
+            supports_thinking: true,
+            supports_thinking_off: false,
+            supported_efforts: ['low', 'high'],
+            default_effort: 'high',
+          },
         })}
       />,
     )
@@ -220,7 +256,7 @@ describe('ModelPanel', () => {
     expect(slider).toHaveAttribute('max', '1')
     expect(Number((slider as HTMLInputElement).value)).toBeLessThanOrEqual(1)
 
-    await user.click(within(effort).getByRole('switch', { name: 'Follow assistant' }))
+    await user.click(within(effort).getByRole('switch', { name: 'Use default' }))
     expect(onSelectThinkingLevel).toHaveBeenCalledTimes(1)
     expect(['low', 'high']).toContain(onSelectThinkingLevel.mock.calls[0][0])
   })
@@ -231,7 +267,13 @@ describe('ModelPanel', () => {
       <ModelPanel
         {...props({
           thinkingLevel: 'max',
-          capabilities: { supports_thinking_off: false, supported_efforts: ['high', 'max'] } as never,
+          capabilities: {
+            ...DEFAULT_CAPS!,
+            supports_thinking: true,
+            supports_thinking_off: false,
+            supported_efforts: ['high', 'max'],
+            default_effort: 'high',
+          },
         })}
       />,
     )
@@ -241,13 +283,32 @@ describe('ModelPanel', () => {
     expect(slider).toHaveValue('1')
   })
 
-  it('turns the switch on to follow the assistant again', async () => {
+  it('turns the switch on to follow the model default again', async () => {
     const user = userEvent.setup()
     const onSelectThinkingLevel = vi.fn()
     render(<ModelPanel {...props({ thinkingLevel: 'high', onSelectThinkingLevel })} />)
     const effort = await openEffort(user, 'Thinking: High')
-    await user.click(within(effort).getByRole('switch', { name: 'Follow assistant' }))
+    await user.click(within(effort).getByRole('switch', { name: 'Use default' }))
     expect(onSelectThinkingLevel).toHaveBeenCalledWith('default')
+  })
+
+  it('hides effort controls when capabilities are unavailable and surfaces capability errors', async () => {
+    const user = userEvent.setup()
+    render(
+      <ModelPanel
+        {...props({
+          capabilities: null,
+          capabilitiesError: "capability_overrides.default_effort 'high' is not present in supported_efforts",
+        })}
+      />,
+    )
+    const trigger = screen.getByRole('button', { name: /^Model and thinking/ })
+    expect(trigger).toHaveAttribute('data-error', 'true')
+    const dialog = await openPanel(user)
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      "capability_overrides.default_effort 'high' is not present in supported_efforts",
+    )
+    expect(within(dialog).queryByRole('button', { name: /^Thinking:/ })).not.toBeInTheDocument()
   })
 
   it('offers fast mode only where the model has it', async () => {

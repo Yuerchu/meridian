@@ -50,6 +50,17 @@
     flex-shrink: 0;
   }
 
+  .m-model-panel__trigger[data-error='true'] {
+    color: var(--danger-fg);
+  }
+
+  .m-model-panel__trigger-error {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    color: var(--danger-fg);
+  }
+
   .m-model-panel__trigger-chevron {
     width: 18px;
     height: 18px;

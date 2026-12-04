@@ -14,6 +14,7 @@ import {
 import { Bot, Check, ChevronDown, TriangleAlert } from '@keyline-icons/react/two-tone'
 
 import { api } from '@/api'
+import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
 import { Menu, MenuItem, MenuTrigger } from '@/components/yuerchu-ui/components/menu/menu'
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { Spinner } from '@/components/yuerchu-ui/components/spinner/spinner'
@@ -66,19 +67,23 @@ function PanelTrigger({
   effort,
   label,
   isDisabled,
+  hasError,
 }: {
   model: string
   effort?: string | null
   label: string
   isDisabled?: boolean
+  hasError?: boolean
 }) {
   return (
     <PopoverButton
       data-slot="model-panel-trigger"
       aria-label={label}
       isDisabled={isDisabled}
+      data-error={hasError || undefined}
       className="m-model-panel__trigger"
     >
+      {hasError && <TriangleAlert aria-hidden className="m-model-panel__trigger-error" />}
       <span data-slot="model-panel-trigger-model" className="m-model-panel__trigger-model">
         {model}
       </span>
@@ -118,6 +123,7 @@ function EffortSlider({
   followLabel,
   choices,
   selected,
+  defaultStepId,
   onSelect,
   isDisabled,
 }: {
@@ -125,6 +131,8 @@ function EffortSlider({
   followLabel: string
   choices: EffortChoice[]
   selected: string
+  /** Where the model's real default sits on `steps`, if known. */
+  defaultStepId?: string | null
   onSelect: (id: string) => void
   isDisabled?: boolean
 }) {
@@ -133,18 +141,20 @@ function EffortSlider({
   const steps = choices.filter((c) => c.id !== 'default')
   const following = followable && selected === 'default'
   const selectedStep = steps.findIndex((c) => c.id === selected)
-  // Where the thumb sits while the default is followed, and where switching
-  // the default off lands: the last level chosen here, else the middle.
-  // Remembered by id, not by position — the levels arrive with the model's
-  // capabilities, possibly after the popover opened, and a remembered index
-  // into the longer fallback list would point past the shorter real one (the
-  // slider out of range, the switch writing `default` back).
+  const defaultStep = defaultStepId ? steps.findIndex((c) => c.id === defaultStepId) : -1
+  // Where switching default off lands: the last explicit level chosen here,
+  // else the model's real default step, else the middle of the track.
   const [restingId, setRestingId] = useState<string | null>(selectedStep >= 0 ? selected : null)
   if (selectedStep >= 0 && restingId !== selected) setRestingId(selected)
   const remembered = restingId === null ? -1 : steps.findIndex((c) => c.id === restingId)
-  const restingStep = remembered >= 0 ? remembered : middleStep(steps.length)
+  const unfollowStep = remembered >= 0 ? remembered : defaultStep >= 0 ? defaultStep : middleStep(steps.length)
   const [dragging, setDragging] = useState<number | null>(null)
-  const index = dragging ?? (selectedStep >= 0 ? selectedStep : restingStep)
+  // While following default, only position the disabled thumb on the real
+  // model default step rather than inventing a position from previous drags.
+  const followingIndex = defaultStep >= 0 ? defaultStep : null
+  const index =
+    dragging ?? (following ? (followingIndex ?? unfollowStep) : selectedStep >= 0 ? selectedStep : unfollowStep)
+  const showSlider = steps.length > 1 && (!following || followingIndex !== null)
   const current = following ? choices.find((c) => c.id === 'default') : steps[index]
 
   return (
@@ -157,8 +167,8 @@ function EffortSlider({
           <Switch
             size="sm"
             isSelected={following}
-            isDisabled={isDisabled}
-            onChange={(on) => onSelect(on ? 'default' : (steps[restingStep]?.id ?? 'default'))}
+            isDisabled={isDisabled || steps.length === 0}
+            onChange={(on) => onSelect(on ? 'default' : (steps[unfollowStep]?.id ?? 'default'))}
             className="m-model-panel__fixed"
           >
             <span className="m-model-panel__follow-label">{followLabel}</span>
@@ -170,7 +180,7 @@ function EffortSlider({
           {current.description}
         </p>
       )}
-      {steps.length > 1 && (
+      {showSlider && (
         <>
           <Slider
             aria-label={label}
@@ -203,6 +213,7 @@ function EffortChip({
   followLabel,
   choices,
   selected,
+  defaultStepId,
   onSelect,
   isDisabled,
 }: {
@@ -210,6 +221,7 @@ function EffortChip({
   followLabel: string
   choices: EffortChoice[]
   selected: string
+  defaultStepId?: string | null
   onSelect: (id: string) => void
   isDisabled?: boolean
 }) {
@@ -233,6 +245,7 @@ function EffortChip({
               followLabel={followLabel}
               choices={choices}
               selected={selected}
+              defaultStepId={defaultStepId}
               onSelect={onSelect}
               // Already open when a write starts: the chip's own disabling does
               // not reach in here, and a second change would race the first.
@@ -350,6 +363,7 @@ export interface ModelPanelProps {
   fastMode: boolean
   onToggleFast: (next: boolean) => void
   capabilities?: ProviderCapabilitiesInfoResponse | null
+  capabilitiesError?: string | null
 }
 
 /** This app's own turn: every enabled provider's models, the effort, the assistant and fast mode. */
@@ -384,14 +398,33 @@ export function ModelPanel(props: ModelPanelProps) {
     }
   }, [open, viewMode, canUseModelView])
 
-  const supportsThinking = props.capabilities?.supports_thinking !== false
-  const efforts = useMemo(() => allowedEfforts(props.capabilities ?? null), [props.capabilities])
-  const effortChoices: EffortChoice[] = THINKING_LEVELS.filter(
-    (l) =>
-      l === 'default' ||
-      (l === 'off' && props.capabilities?.supports_thinking_off !== false) ||
-      efforts.includes(l as ThinkingEffort),
-  ).map((l) => ({ id: l, label: t(`toolbar.thinking.${l}`), description: t(`toolbar.thinking.${l}Desc`) }))
+  const currentAssistant = props.assistants.find((a) => a.id === props.currentAssistantId)
+  const caps = props.capabilities ?? null
+  const efforts = useMemo(() => allowedEfforts(caps), [caps])
+  const supportsThinking = caps !== null && caps.supports_thinking && (caps.supports_thinking_off || efforts.length > 0)
+  const defaultStepId =
+    caps === null
+      ? null
+      : currentAssistant?.thinking_enabled === false && caps.supports_thinking_off
+        ? 'off'
+        : (caps.default_effort ?? null)
+  const defaultDesc =
+    caps === null
+      ? t('toolbar.thinking.defaultDesc')
+      : currentAssistant?.thinking_enabled === false && caps.supports_thinking_off
+        ? t('toolbar.thinking.defaultDescAssistantOff')
+        : caps.default_effort
+          ? t('toolbar.thinking.defaultDescModel', { effort: t(`toolbar.thinking.${caps.default_effort}`) })
+          : t('toolbar.thinking.defaultDesc')
+  const effortChoices: EffortChoice[] = caps
+    ? THINKING_LEVELS.filter(
+        (l) => l === 'default' || (l === 'off' && caps.supports_thinking_off) || efforts.includes(l as ThinkingEffort),
+      ).map((l) => ({
+        id: l,
+        label: t(`toolbar.thinking.${l}`),
+        description: l === 'default' ? defaultDesc : t(`toolbar.thinking.${l}Desc`),
+      }))
+    : []
 
   // The rail opens on the provider answering now, or the first that has models.
   const groups = models.groups
@@ -520,7 +553,6 @@ export function ModelPanel(props: ModelPanelProps) {
       </p>
     )
 
-  const currentAssistant = props.assistants.find((a) => a.id === props.currentAssistantId)
   const effortLabel =
     supportsThinking && props.thinkingLevel !== 'default' ? t(`toolbar.thinking.${props.thinkingLevel}`) : null
 
@@ -537,6 +569,7 @@ export function ModelPanel(props: ModelPanelProps) {
         model={props.currentModelId ?? t('toolbar.selectModel')}
         effort={effortLabel}
         label={`${t('composer.modelPanel')}: ${props.currentModelId ?? t('toolbar.selectModel')}${effortLabel ? ` · ${effortLabel}` : ''}`}
+        hasError={Boolean(props.capabilitiesError)}
       />
       <Popover offset={8} placement="top end" className="m-model-panel__popover">
         <PopoverDialog aria-label={t('composer.modelPanel')}>
@@ -591,6 +624,16 @@ export function ModelPanel(props: ModelPanelProps) {
                 </div>
               )}
               <PanelSearch search={search} />
+              {props.capabilitiesError && (
+                <Alert
+                  data-slot="model-panel-capabilities-error"
+                  tone="danger"
+                  shouldAnnounce
+                  heading={t('composer.capabilitiesError')}
+                >
+                  {props.capabilitiesError}
+                </Alert>
+              )}
               <ModelList
                 label={t('toolbar.models')}
                 rows={rows}
@@ -604,9 +647,10 @@ export function ModelPanel(props: ModelPanelProps) {
                   supportsThinking ? (
                     <EffortChip
                       label={t('toolbar.thinking')}
-                      followLabel={t('composer.effortFollowAssistant')}
+                      followLabel={t('composer.effortFollowDefault')}
                       choices={effortChoices}
                       selected={props.thinkingLevel}
+                      defaultStepId={defaultStepId}
                       onSelect={(id) => props.onSelectThinkingLevel(id as ThinkingLevel)}
                     />
                   ) : null

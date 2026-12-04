@@ -479,9 +479,13 @@ function ChatViewInner({
           }
           settings.onSelectModel(model.id, providerId)
         } else if (command.id === 'thinking') {
+          if (settings.capabilitiesError) {
+            storeSetError(conversationId, settings.capabilitiesError)
+            return
+          }
           const values: ThinkingLevel[] = [
             'default',
-            ...(settings.capabilities?.supports_thinking_off === false ? [] : (['off'] as ThinkingLevel[])),
+            ...(settings.capabilities?.supports_thinking_off === true ? (['off'] as ThinkingLevel[]) : []),
             ...allowedEfforts(settings.capabilities),
           ]
           const value = values.find((candidate) => candidate === args.toLowerCase())
@@ -1093,6 +1097,7 @@ function ChatViewInner({
             acceptEdits={settings.acceptEdits}
             onToggleAcceptEdits={settings.onToggleAcceptEdits}
             capabilities={settings.capabilities}
+            capabilitiesError={settings.capabilitiesError}
             contextInfo={contextInfo}
             branch={branch}
             compacting={compacting}

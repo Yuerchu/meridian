@@ -179,9 +179,12 @@ describe('AssistantSettings model lock', () => {
     await user.type(field, '1000000')
     await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      i18n.t('settings.assistant.contextLimitExceedsModel', { window: 128000 }),
-    )
+    const alerts = await screen.findAllByRole('alert')
+    expect(
+      alerts.some((el) =>
+        el.textContent?.includes(i18n.t('settings.assistant.contextLimitExceedsModel', { window: 128000 })),
+      ),
+    ).toBe(true)
     expect(mockApi.assistants.update).not.toHaveBeenCalled()
   })
 
@@ -230,9 +233,13 @@ describe('AssistantSettings model lock', () => {
     await user.type(field, '1000000')
     await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      i18n.t('settings.assistant.contextLimitExceedsModel', { window: 128000 }),
-    )
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.some((el) => el.textContent?.includes('local file unavailable'))).toBe(true)
+    expect(
+      alerts.some((el) =>
+        el.textContent?.includes(i18n.t('settings.assistant.contextLimitExceedsModel', { window: 128000 })),
+      ),
+    ).toBe(true)
     expect(mockApi.assistants.update).not.toHaveBeenCalled()
   })
 })

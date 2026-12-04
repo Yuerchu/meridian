@@ -250,10 +250,10 @@
 | `src-tauri/src/commands/model_config.rs` › `list_logical_models` | sea-read | model_profile, provider |
 | `src-tauri/src/commands/model_config.rs` › `list_model_configs` | sea-read | model_config, model_profile |
 | `src-tauri/src/commands/model_config.rs` › `list_model_profiles` | sea-read | model_profile |
-| `src-tauri/src/commands/model_config.rs` › `set_model_config_inner` | sea-write | conversation, model_config, model_profile |
-| `src-tauri/src/commands/model_config.rs` › `switch_model_deployment_profile` | sea-write | model_config, model_profile |
+| `src-tauri/src/commands/model_config.rs` › `set_model_config_inner` | sea-write | conversation, model_config, model_profile, provider |
+| `src-tauri/src/commands/model_config.rs` › `switch_model_deployment_profile` | sea-write | model_config, model_profile, provider |
 | `src-tauri/src/commands/model_config.rs` › `update_logical_model` | sea-write | model_profile |
-| `src-tauri/src/commands/model_config.rs` › `update_model_deployment` | sea-write | model_config, model_profile |
+| `src-tauri/src/commands/model_config.rs` › `update_model_deployment` | sea-write | model_config, model_profile, provider |
 | `src-tauri/src/commands/notify.rs` › `create_notification_webhook` | sea-write | notification |
 | `src-tauri/src/commands/notify.rs` › `delete_notification_webhook` | sea-write | notification |
 | `src-tauri/src/commands/notify.rs` › `update_notification_webhook` | sea-write | notification |

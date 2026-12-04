@@ -148,7 +148,7 @@ export function useComposerTypeahead({
           )
         : [
             'default',
-            ...(capabilities?.supports_thinking_off === false ? [] : ['off']),
+            ...(capabilities?.supports_thinking_off === true ? ['off'] : []),
             ...allowedEfforts(capabilities),
           ].map((entry) => ({ value: entry, label: entry }))
     } else if (command.id === 'mode') {

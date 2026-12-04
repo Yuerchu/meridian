@@ -74,6 +74,7 @@ function AssistantEditor({
   const [supportsThinking, setSupportsThinking] = useState<boolean | null>(null)
   const [boundCacheTtls, setBoundCacheTtls] = useState<PromptCacheTtl[]>([])
   const [boundModelCacheTtl, setBoundModelCacheTtl] = useState<PromptCacheTtl | null>(null)
+  const [capsError, setCapsError] = useState<string | null>(null)
   const [saved, markSaved] = useTemporaryFlag()
   const [saveError, setSaveError] = useState<string | null>(null)
   const [allTools, setAllTools] = useState<McpToolInfoResponse[]>([])
@@ -144,6 +145,7 @@ function AssistantEditor({
       setSupportsThinking(null)
       setBoundCacheTtls([])
       setBoundModelCacheTtl(null)
+      setCapsError(null)
       return
     }
     let cancelled = false
@@ -153,6 +155,7 @@ function AssistantEditor({
     setSupportsThinking(null)
     setBoundCacheTtls([])
     setBoundModelCacheTtl(null)
+    setCapsError(null)
     // Two reads answer two different questions. The window comes from the
     // model's stored profile first; capabilities only decide thinking. A local
     // model's capability read fails whenever its file does, and that must not
@@ -173,6 +176,9 @@ function AssistantEditor({
         (config.status === 'fulfilled' ? config.value?.profile.cache_ttl : undefined) ??
           (caps.status === 'fulfilled' ? caps.value.default_cache_ttl : undefined) ??
           null,
+      )
+      setCapsError(
+        caps.status === 'rejected' ? (caps.reason instanceof Error ? caps.reason.message : String(caps.reason)) : null,
       )
     })
     return () => {
@@ -433,6 +439,17 @@ function AssistantEditor({
           </SettingsRow>
         )}
       </SettingsGroup>
+
+      {capsError && (
+        <Alert
+          data-slot="assistant-capabilities-error"
+          tone="danger"
+          shouldAnnounce
+          heading={t('settings.model.capabilitiesError')}
+        >
+          {capsError}
+        </Alert>
+      )}
 
       {modelConflicts.includes('thinking') && (
         <p data-slot="assistant-thinking-unsupported" className="m-assistant__danger">

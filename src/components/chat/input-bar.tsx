@@ -131,6 +131,7 @@ interface InputBarProps {
   acceptEdits: boolean
   onToggleAcceptEdits: (next: boolean) => void | Promise<boolean>
   capabilities?: ProviderCapabilitiesInfoResponse | null
+  capabilitiesError?: string | null
   contextInfo?: ContextInfo
   /** The project's branch, for the status tab. Null without a project folder. */
   branch?: ProjectBranch | null
@@ -252,6 +253,7 @@ export function InputBar({
   acceptEdits,
   onToggleAcceptEdits,
   capabilities,
+  capabilitiesError,
   contextInfo,
   branch,
   compacting,
@@ -984,6 +986,7 @@ export function InputBar({
                     fastMode={fastMode}
                     onToggleFast={onToggleFast}
                     capabilities={capabilities}
+                    capabilitiesError={capabilitiesError}
                   />
                 )}
                 {!isAndroid && onVoiceSend && (

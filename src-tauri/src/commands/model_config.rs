@@ -23,6 +23,67 @@ enum GuardedModelConfigMutation<T> {
     Applied(T),
     ConversationsChanged,
     ModelChanged,
+    Rejected(String),
+}
+
+fn validate_overrides_for_provider_model(
+    provider_row: &provider::Model,
+    model_id: &str,
+    profile_overrides: Option<&str>,
+    deployment_overrides: Option<&str>,
+) -> Result<(), String> {
+    if profile_overrides.is_none() && deployment_overrides.is_none() {
+        return Ok(());
+    }
+    let mut caps = meridian_core::provider::registry::get_capabilities(
+        provider_row.provider_type.as_str(),
+        provider_row.api_format.as_str(),
+        provider_row.transport_profile.as_str(),
+        model_id,
+    )?;
+    meridian_core::provider::capabilities::apply_overrides(&mut caps, profile_overrides)?;
+    meridian_core::provider::capabilities::apply_overrides(&mut caps, deployment_overrides)?;
+    Ok(())
+}
+
+async fn validate_profile_overrides_against_deployments(
+    tx: &WriteTx,
+    profile_id: &str,
+    profile_overrides: Option<&str>,
+    primary: Option<(&str, &str, Option<&str>)>,
+) -> Result<Result<(), String>, DbErr> {
+    if let Some((provider_id, model_id, deployment_overrides)) = primary {
+        let Some(provider_row) = provider_ops::get(tx, provider_id).await? else {
+            return Ok(Err(format!("provider `{provider_id}` does not exist")));
+        };
+        if let Err(error) =
+            validate_overrides_for_provider_model(&provider_row, model_id, profile_overrides, deployment_overrides)
+        {
+            return Ok(Err(error));
+        }
+    }
+    if profile_overrides.is_none() {
+        return Ok(Ok(()));
+    }
+    for dep in config_ops::list_by_profile(tx, profile_id).await? {
+        if let Some((primary_pid, primary_mid, _)) = primary
+            && dep.provider_id == primary_pid
+            && dep.model_id == primary_mid
+        {
+            continue;
+        }
+        if let Some(provider_row) = provider_ops::get(tx, &dep.provider_id).await?
+            && let Err(error) = validate_overrides_for_provider_model(
+                &provider_row,
+                &dep.model_id,
+                profile_overrides,
+                dep.capability_overrides.as_deref(),
+            )
+        {
+            return Ok(Err(format!("deployment `{}`: {error}", dep.model_id)));
+        }
+    }
+    Ok(Ok(()))
 }
 
 /// What stops a model configuration mutation before it writes anything: the
@@ -58,12 +119,22 @@ async fn upsert_model_config_unless_plan_barrier(
         return Ok(refused);
     }
     let profile_id = new.profile_id.clone();
+    if !profile_is_new && profile_ops::get(tx, &profile_id).await?.is_none() {
+        return Ok(GuardedModelConfigMutation::ModelChanged);
+    }
+    if let Err(error) = validate_profile_overrides_against_deployments(
+        tx,
+        &profile_id,
+        profile.capability_overrides.as_deref(),
+        Some((&new.provider_id, &new.model_id, new.capability_overrides.as_deref())),
+    )
+    .await?
+    {
+        return Ok(GuardedModelConfigMutation::Rejected(error));
+    }
     let saved_profile = if profile_is_new {
         profile_ops::insert(tx, profile.into_model(profile_id)).await?
     } else {
-        if profile_ops::get(tx, &profile_id).await?.is_none() {
-            return Ok(GuardedModelConfigMutation::ModelChanged);
-        }
         profile_ops::update(tx, &profile_id, profile.into_changeset()).await?
     };
     let row = config_ops::upsert(tx, new).await?;
@@ -176,6 +247,7 @@ fn finish_guarded_model_config_mutation<T>(result: GuardedModelConfigMutation<T>
         GuardedModelConfigMutation::ModelChanged => {
             Err("The model configuration changed while the mutation was being prepared. Try again.".into())
         }
+        GuardedModelConfigMutation::Rejected(error) => Err(error),
     }
 }
 
@@ -861,6 +933,21 @@ pub async fn create_logical_model(
         .as_ref()
         .map(ProviderCapabilityOverrides::storage_json)
         .transpose()?;
+    let canonical_id = request
+        .canonical_id
+        .0
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    if let (Some(cid), Some(raw)) = (canonical_id.as_deref(), capability_overrides.as_deref())
+        && let Some(spec) = meridian_core::provider::canonical_models::canonicalize_model_id(cid)
+    {
+        let proto = spec
+            .canonical_protocols
+            .first()
+            .map(String::as_str)
+            .unwrap_or("openai_chat");
+        meridian_core::provider::canonical_models::resolve_layered_capabilities(cid, proto, None, Some(raw), None)?;
+    }
     let row = model_profile::Model {
         id: uuid::Uuid::new_v4().to_string(),
         name: request.name.trim().to_owned(),
@@ -877,11 +964,7 @@ pub async fn create_logical_model(
         capability_overrides,
         created_at: now,
         updated_at: now,
-        canonical_id: request
-            .canonical_id
-            .0
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty()),
+        canonical_id,
         capability_domain: request.capability_domain,
         family: request.family.0.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
         icon: request.icon.0.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
@@ -1117,6 +1200,14 @@ pub async fn attach_model_deployment(
                 };
                 profile_ops::insert(tx, new_profile).await?
             };
+            if let Err(error) = validate_overrides_for_provider_model(
+                &provider_row,
+                &request.model_id,
+                target_profile.capability_overrides.as_deref(),
+                None,
+            ) {
+                return Ok(Err(error));
+            }
             let resolved_protocol_override = request.protocol_override.0.clone().or_else(|| {
                 if matches!(
                     target_profile.capability_domain,
@@ -1216,6 +1307,27 @@ pub async fn update_model_deployment(
     let (row, profile, count) = services
         .db
         .write(async |tx| {
+            let Some(existing_dep) = config_ops::get(tx, &request.id).await? else {
+                return Ok::<_, DbErr>(Err(format!("model deployment `{}` does not exist", request.id)));
+            };
+            let existing_profile = profile_ops::get(tx, &existing_dep.profile_id)
+                .await?
+                .ok_or_else(|| DbErr::RecordNotFound(format!("logical model `{}`", existing_dep.profile_id)))?;
+            let Some(provider_row) = provider_ops::get(tx, &existing_dep.provider_id).await? else {
+                return Ok(Err(format!("provider `{}` does not exist", existing_dep.provider_id)));
+            };
+            let next_deployment_overrides = match &capability_overrides {
+                Some(next) => next.as_deref(),
+                None => existing_dep.capability_overrides.as_deref(),
+            };
+            if let Err(error) = validate_overrides_for_provider_model(
+                &provider_row,
+                &existing_dep.model_id,
+                existing_profile.capability_overrides.as_deref(),
+                next_deployment_overrides,
+            ) {
+                return Ok(Err(error));
+            }
             let updated = config_ops::update_deployment(
                 tx,
                 &request.id,
@@ -1229,18 +1341,15 @@ pub async fn update_model_deployment(
                 },
             )
             .await?;
-            let profile = profile_ops::get(tx, &updated.profile_id)
-                .await?
-                .ok_or_else(|| DbErr::RecordNotFound(format!("logical model `{}`", updated.profile_id)))?;
             let count = profile_model_counts(tx)
                 .await?
-                .get(&profile.id)
+                .get(&existing_profile.id)
                 .copied()
                 .unwrap_or_default();
-            Ok::<_, DbErr>((updated, profile, count))
+            Ok(Ok((updated, existing_profile, count)))
         })
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())??;
     ModelConfigInfoResponse::from_rows(row, profile, count)
 }
 
@@ -1271,12 +1380,22 @@ pub async fn switch_model_deployment_profile(
                 )));
             };
             let (updated, profile) = if let Some(target_id) = request.target_profile_id.0.as_deref() {
-                let updated =
-                    config_ops::merge_deployment_into_model(tx, &request.deployment_id, target_id, now).await?;
-                let profile = profile_ops::get(tx, target_id)
+                let target_profile = profile_ops::get(tx, target_id)
                     .await?
                     .ok_or_else(|| DbErr::RecordNotFound(format!("logical model `{target_id}`")))?;
-                (updated, profile)
+                if let Some(provider_row) = provider_ops::get(tx, &existing_dep.provider_id).await?
+                    && let Err(error) = validate_overrides_for_provider_model(
+                        &provider_row,
+                        &existing_dep.model_id,
+                        target_profile.capability_overrides.as_deref(),
+                        existing_dep.capability_overrides.as_deref(),
+                    )
+                {
+                    return Ok(Err(error));
+                }
+                let updated =
+                    config_ops::merge_deployment_into_model(tx, &request.deployment_id, target_id, now).await?;
+                (updated, target_profile)
             } else {
                 let source = profile_ops::get(tx, &existing_dep.profile_id)
                     .await?
@@ -1505,6 +1624,56 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(stale, GuardedModelConfigMutation::ModelChanged));
+    }
+
+    #[tokio::test]
+    async fn a_save_refuses_overrides_whose_efforts_conflict_with_catalog_default_effort() {
+        let sea = db::sea::sea_test_db().await;
+        db::sea::execute_for_tests(
+            &sea,
+            "INSERT INTO providers (id, name, provider_type, api_format, base_url, created_at, updated_at)
+                 VALUES ('ds', 'DeepSeek', 'deepseek', 'chat_completions', 'https://api.deepseek.com', 1, 1)",
+        )
+        .await
+        .unwrap();
+
+        let ds_row = || model_config::Model {
+            id: "mc-ds".into(),
+            provider_id: "ds".into(),
+            model_id: "deepseek-flash".into(),
+            profile_id: "profile-ds".into(),
+            ..model_row()
+        };
+
+        // Catalog default_effort is "high"; overriding supported_efforts to ["low"]
+        // without adjusting default_effort must fail at save time instead of landing.
+        let rejected = sea
+            .write(async |tx| {
+                let mut prof = profile_write();
+                prof.capability_overrides = Some(r#"{"supported_efforts":["low"]}"#.into());
+                upsert_model_config_unless_plan_barrier(tx, &[], true, prof, ds_row()).await
+            })
+            .await
+            .unwrap();
+        let GuardedModelConfigMutation::Rejected(error) = rejected else {
+            panic!("conflicting effort override must be rejected at save time: {rejected:?}");
+        };
+        assert!(
+            error.contains("default_effort 'high' is not present in supported_efforts"),
+            "{error}"
+        );
+
+        // Explicitly aligning default_effort with supported_efforts (or clearing it to null) succeeds.
+        let accepted = sea
+            .write(async |tx| {
+                let mut prof = profile_write();
+                prof.capability_overrides =
+                    Some(r#"{"supported_efforts":["low","max"],"default_effort":"max"}"#.into());
+                upsert_model_config_unless_plan_barrier(tx, &[], true, prof, ds_row()).await
+            })
+            .await
+            .unwrap();
+        assert!(matches!(accepted, GuardedModelConfigMutation::Applied(_)));
     }
 
     #[test]
