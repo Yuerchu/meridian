@@ -836,6 +836,27 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
   list_background_tasks: plain('native', { fold: 'context' }),
   conversation_usage: plain('native', { fold: 'context' }),
   read_conversation: plain('native', { fold: 'context' }),
+
+  // ---- kanban board collaboration ----
+  board_request_review: plain('native', { ident: text('mode', 'summary') }),
+  board_submit_review: plain('native', { ident: text('verdict') }),
+  board_list_peers: plain('native', { fold: 'context', reading: true, readOnly: [] }),
+  board_lock: plain('native', { ident: text('name', 'action') }),
+
+  // ---- native desktop computer use ----
+  computer_list_windows: plain('native', { fold: 'context', reading: true, readOnly: ['filter'] }),
+  computer_capture: plain('native', { ident: text('hwnd'), reading: true, readOnly: ['max_width'] }),
+  computer_inspect_ui: plain('native', {
+    ident: text('hwnd'),
+    fold: 'context',
+    reading: true,
+    readOnly: ['max_depth', 'max_nodes'],
+  }),
+  computer_focus_window: plain('native', { ident: text('hwnd') }),
+  computer_click: plain('native', { ident: text('hwnd') }),
+  computer_type_text: plain('native', { ident: text('hwnd') }),
+  computer_press_key: plain('native', { ident: text('keys') }),
+  computer_scroll: plain('native', { ident: text('hwnd') }),
 }
 
 /**

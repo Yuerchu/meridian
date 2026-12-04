@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, Plus } from '@keyline-icons/react/two-tone'
 
+import { api } from '@/api'
 import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { useConfirm } from '@/hooks/use-confirm'
@@ -21,6 +22,7 @@ import { useConversationStore, type AttentionItem } from '@/stores/conversation-
 import type { BoardStage, BoardTaskInfoResponse } from '@/types'
 import { AgentCard } from './agent-card'
 import { agentStateOf, askedAtOf, needsPerson, type AgentState } from './agent-state'
+import { BoardReviewSettings } from './board-review-settings'
 import { DraftCard } from './draft-card'
 import { FoldedColumn } from './folded-column'
 import { Masonry } from './masonry'
@@ -38,6 +40,8 @@ interface Card {
 export function BoardPage({ onOpenConversation }: { onOpenConversation: (conversationId: string) => void }) {
   const { t } = useTranslation()
   const tasks = useBoardStore((s) => s.tasks)
+  const reviews = useBoardStore((s) => s.reviews)
+  const locks = useBoardStore((s) => s.locks)
   const loadError = useBoardStore((s) => s.error)
   const openColumns = useBoardStore((s) => s.openColumns)
   const setColumnOpen = useBoardStore((s) => s.setColumnOpen)
@@ -49,6 +53,7 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
   const sessions = useConversationStore((s) => s.sessions)
   const attention = useConversationStore((s) => s.attention)
   const [draft, setDraft] = useState<BoardStage | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
   const { confirm, confirmDialog } = useConfirm()
@@ -64,16 +69,24 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
       list.push(item)
       byConversation.set(item.conversationId, list)
     }
-    return tasks.map((task) => ({
-      task,
-      state: agentStateOf(
-        t,
+    return tasks.map((task) => {
+      const cardAttention: AttentionItem[] = [
+        ...(task.conversation_id === null ? [] : (byConversation.get(task.conversation_id) ?? [])),
+        ...reviews
+          .filter((r) => r.task_id === task.id && (r.status === 'running' || r.status === 'blocked'))
+          .flatMap((r) => byConversation.get(r.conversation_id) ?? []),
+      ]
+      return {
         task,
-        task.conversation_id === null ? undefined : sessions[task.conversation_id],
-        task.conversation_id === null ? [] : (byConversation.get(task.conversation_id) ?? []),
-      ),
-    }))
-  }, [tasks, sessions, attention, t])
+        state: agentStateOf(
+          t,
+          task,
+          task.conversation_id === null ? undefined : sessions[task.conversation_id],
+          cardAttention,
+        ),
+      }
+    })
+  }, [tasks, reviews, sessions, attention, t])
 
   const waiting = useMemo(
     () => cards.filter((c) => needsPerson(c.state)).sort((a, b) => askedAtOf(a.state) - askedAtOf(b.state)),
@@ -112,16 +125,48 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
           <p className="m-board-page__hint">{t('board.hint')}</p>
         </div>
         <div className="m-board-page__toggle">
+          <Button
+            size="sm"
+            variant={showSettings ? 'primary' : 'secondary'}
+            onPress={() => setShowSettings((prev) => !prev)}
+          >
+            {t('board.review.settingsButton')}
+          </Button>
           <Button size="sm" variant="secondary" onPress={() => setOpenColumns(allOpen ? ['running'] : STAGES)}>
             {allOpen ? t('board.onlyRunning') : t('board.openAll')}
           </Button>
         </div>
       </header>
 
+      {showSettings && <BoardReviewSettings onClose={() => setShowSettings(false)} onError={setError} />}
+
       {(error ?? loadError) && (
         <p role="alert" className="m-board-page__error">
           {error ?? t('board.error.load', { error: loadError })}
         </p>
+      )}
+
+      {locks.length > 0 && (
+        <section aria-label={t('board.locks.label')} className="m-board-page__strip">
+          <span className="m-board-page__strip-count">{t('board.locks.label')}</span>
+          {locks.map((lock) => (
+            <span key={`${lock.project_id}:${lock.name}`} className="m-board-page__strip-item">
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={t('board.locks.release', { name: lock.name })}
+                onPress={() => {
+                  void api.board
+                    .deleteLock({ project_id: lock.project_id, name: lock.name })
+                    .then(() => useBoardStore.getState().load())
+                    .catch((err) => setError(String(err)))
+                }}
+              >
+                {t('board.locks.badge', { name: lock.name })}
+              </Button>
+            </span>
+          ))}
+        </section>
       )}
 
       <section aria-label={t('board.strip.label')} className="m-board-page__strip">

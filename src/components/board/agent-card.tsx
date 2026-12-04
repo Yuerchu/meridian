@@ -10,6 +10,7 @@ import { ArrowRight, ChevronDown, GitBranch, Message } from '@keyline-icons/reac
 import { api } from '@/api'
 import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
+import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { ToolCallBlock } from '@/components/chat/tool-call-block'
 import type { ConfirmOptions } from '@/hooks/use-confirm'
 import { TranscriptConversationProvider } from '@/hooks/use-transcript-conversation'
@@ -17,7 +18,7 @@ import { titleIfTruncated } from '@/lib/truncation'
 import { useConversationStore, type AttentionItem } from '@/stores/conversation-store'
 import { useBoardStore } from '@/stores/board-store'
 import { usePlanReviewStore } from '@/stores/plan-review-store'
-import type { BoardTaskInfoResponse, ToolCallDisplay } from '@/types'
+import type { BoardReviewKind, BoardReviewStatus, BoardTaskInfoResponse, ToolCallDisplay } from '@/types'
 import type { AgentState } from './agent-state'
 import { ConversationComposer, StartComposer } from './card-composer'
 import { InlineDecision } from './inline-decision'
@@ -141,6 +142,19 @@ export interface AgentCardProps {
   confirm: (options: ConfirmOptions) => Promise<boolean>
 }
 
+function reviewBadgeTone(status: BoardReviewStatus): 'accent' | 'warning' | 'success' | 'neutral' {
+  switch (status) {
+    case 'running':
+      return 'accent'
+    case 'blocked':
+      return 'warning'
+    case 'resolved':
+      return 'success'
+    case 'closed':
+      return 'neutral'
+  }
+}
+
 export function AgentCard({
   task,
   state,
@@ -153,14 +167,36 @@ export function AgentCard({
 }: AgentCardProps) {
   const { t } = useTranslation()
   const conversationId = task.conversation_id
+  const reviews = useBoardStore((s) => s.reviews)
+  const locks = useBoardStore((s) => s.locks)
+  const attention = useConversationStore((s) => s.attention)
+  const [activeTab, setActiveTab] = useState<'author' | 'review'>('author')
+  const [reviewBusy, setReviewBusy] = useState(false)
+
+  const taskReviews = reviews.filter((r) => r.task_id === task.id)
+  const latestReview = taskReviews.length > 0 ? taskReviews[taskReviews.length - 1] : null
+  const activeReview =
+    [...taskReviews].reverse().find((r) => r.status === 'running' || r.status === 'blocked') ?? latestReview
+  const reviewWaiting = activeReview
+    ? (Object.values(attention).find((a) => a.conversationId === activeReview.conversation_id) ?? null)
+    : null
+  const cardLocks = locks.filter(
+    (l) =>
+      (conversationId !== null && l.holder_conversation_id === conversationId) ||
+      taskReviews.some((r) => r.conversation_id === l.holder_conversation_id),
+  )
+
   const waiting = state.kind === 'approval' || state.kind === 'question' ? state.item : null
-  const call = useWaitingCall(conversationId, waiting)
+  const effectiveTab = activeReview ? activeTab : 'author'
+  const shownConversationId = effectiveTab === 'review' && activeReview ? activeReview.conversation_id : conversationId
+  const shownWaiting = effectiveTab === 'review' ? reviewWaiting : waiting
+  const call = useWaitingCall(shownConversationId, shownWaiting)
   const branch = useWorktreeBranch(conversationId, task.worktree_path !== null, state.kind)
   const openReview = usePlanReviewStore((s) => s.openReview)
   const busy = state.kind === 'working' || state.kind === 'approval' || state.kind === 'question'
   const toReview = task.stage === 'running'
   const toDone = task.stage === 'review' && task.worktree_path === null
-  const asking = waiting !== null
+  const asking = waiting !== null || reviewWaiting !== null
   const showToReview = toReview && !busy && conversationId !== null && (expanded || state.kind === 'finished')
   const showToDone = toDone && !busy && conversationId !== null && (expanded || state.kind === 'finished')
   const showRemoveWorktree =
@@ -168,6 +204,39 @@ export function AgentCard({
     !busy &&
     (expanded || state.kind === 'finished' || task.stage === 'done' || task.stage === 'review')
   const showDelete = task.worktree_path === null && (expanded || task.conversation_id === null)
+
+  const startReview = async (kind: BoardReviewKind) => {
+    setReviewBusy(true)
+    try {
+      await api.board.startTaskReview({
+        task_id: task.id,
+        kind,
+        summary: t('board.review.defaultSummary'),
+        focus_points: null,
+        need_mutation_worktree: kind === 'final_gate',
+      })
+      setActiveTab('review')
+      await reloadBoard()
+    } catch (err) {
+      onError(t('board.review.error', { error: String(err) }))
+    } finally {
+      setReviewBusy(false)
+    }
+  }
+
+  const closeActiveReview = async () => {
+    if (!activeReview) return
+    setReviewBusy(true)
+    try {
+      await api.board.closeTaskReview({ review_id: activeReview.id })
+      setActiveTab('author')
+      await reloadBoard()
+    } catch (err) {
+      onError(t('board.review.error', { error: String(err) }))
+    } finally {
+      setReviewBusy(false)
+    }
+  }
 
   const move = async (stage: 'review' | 'done') => {
     try {
@@ -230,7 +299,7 @@ export function AgentCard({
           <span className="m-board-card__title">{task.title}</span>
           <ChevronDown aria-hidden className="m-board-card__chevron" />
         </span>
-        {(task.agent_kind !== null || branch.kind === 'read') && (
+        {(task.agent_kind !== null || branch.kind === 'read' || activeReview !== null || cardLocks.length > 0) && (
           <span className="m-board-card__meta">
             {task.agent_kind !== null && (
               <Badge size="sm">
@@ -243,6 +312,16 @@ export function AgentCard({
                   : t('board.agent.native')}
               </Badge>
             )}
+            {activeReview !== null && (
+              <Badge size="sm" tone={reviewBadgeTone(activeReview.status)} hasDot={activeReview.status === 'running'}>
+                {`${t(`board.review.kind.${activeReview.kind}`, { generation: activeReview.generation })} · ${t(`board.review.status.${activeReview.status}`)}`}
+              </Badge>
+            )}
+            {cardLocks.map((lock) => (
+              <Badge key={`${lock.project_id}:${lock.name}`} size="sm" tone="warning">
+                {t('board.locks.badge', { name: lock.name })}
+              </Badge>
+            ))}
             {branch.kind === 'read' && (
               <span className="m-board-card__branch">
                 <GitBranch aria-hidden className="m-board-card__branch-icon" />
@@ -267,13 +346,29 @@ export function AgentCard({
 
         {expanded && (
           <div data-slot="board-card-detail" className="m-board-card__detail">
-            {waiting?.kind === 'plan_review' && (
-              <Button size="sm" onPress={() => openReview(waiting.reviewId)}>
+            {activeReview !== null && (
+              <SegmentedControl
+                size="sm"
+                aria-label={t('board.card.details')}
+                selectedKey={effectiveTab}
+                onSelectionChange={(key) => setActiveTab(key === 'review' ? 'review' : 'author')}
+              >
+                <Segment id="author">{t('board.review.tabAuthor')}</Segment>
+                <Segment id="review">
+                  {t(`board.review.kind.${activeReview.kind}`, { generation: activeReview.generation })}
+                </Segment>
+              </SegmentedControl>
+            )}
+            {effectiveTab === 'review' && activeReview?.summary && (
+              <p className="m-board-card__review-summary">{activeReview.summary}</p>
+            )}
+            {shownWaiting?.kind === 'plan_review' && (
+              <Button size="sm" onPress={() => openReview(shownWaiting.reviewId)}>
                 {t('chat.plan.reviewReady')}
               </Button>
             )}
-            {waiting && waiting.kind !== 'plan_review' && conversationId !== null && (
-              <TranscriptConversationProvider value={conversationId}>
+            {shownWaiting && shownWaiting.kind !== 'plan_review' && shownConversationId !== null && (
+              <TranscriptConversationProvider value={shownConversationId}>
                 {call ? (
                   <ToolCallBlock data={call} />
                 ) : (
@@ -281,18 +376,43 @@ export function AgentCard({
                 )}
               </TranscriptConversationProvider>
             )}
-            {conversationId !== null && (
-              <div className="m-board-card__open-conversation">
+            <div className="m-board-card__review-actions">
+              {shownConversationId !== null && (
                 <Button
                   size="sm"
                   variant="secondary"
                   icon={<Message />}
-                  onPress={() => onOpenConversation(conversationId)}
+                  onPress={() => onOpenConversation(shownConversationId)}
                 >
-                  {t('board.card.openConversation')}
+                  {effectiveTab === 'review' ? t('board.review.openConversation') : t('board.card.openConversation')}
                 </Button>
-              </div>
-            )}
+              )}
+              {task.worktree_path !== null && conversationId !== null && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={reviewBusy}
+                    onPress={() => void startReview('pair')}
+                  >
+                    {t('board.review.requestPair')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={reviewBusy}
+                    onPress={() => void startReview('final_gate')}
+                  >
+                    {t('board.review.requestFinalGate')}
+                  </Button>
+                  {activeReview && (activeReview.status === 'running' || activeReview.status === 'blocked') && (
+                    <Button size="sm" variant="ghost" isDisabled={reviewBusy} onPress={() => void closeActiveReview()}>
+                      {t('board.review.closeTrack')}
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         )}
 

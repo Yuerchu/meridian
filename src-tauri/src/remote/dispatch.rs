@@ -579,6 +579,11 @@ mod tests {
             "update_notification_webhook",
             "delete_notification_webhook",
             "test_notification_webhook",
+            // Kanban review runner profiles and Lark alert destination live on
+            // the host machine (same class as `commands::notify`).
+            "get_board_review_config",
+            "set_board_review_config",
+            "delete_board_review_config",
             // Same ACE as `acp.command`: a stdio MCP server is a binary this
             // app spawns, and a custom tool with `permission: always` is a
             // shell command that never asks.

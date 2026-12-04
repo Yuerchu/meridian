@@ -499,6 +499,38 @@ macro_rules! with_all_commands {
             async commands::board => delete_board_task(
                 request: $crate::commands::board::BoardTaskDeleteRequest,
             ),
+            #[cfg(not(target_os = "android"))]
+            async commands::board => list_board_task_reviews(),
+            #[cfg(not(target_os = "android"))]
+            async commands::board => start_board_task_review(
+                request: $crate::commands::board::BoardTaskReviewStartRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            async commands::board => close_board_task_review(
+                request: $crate::commands::board::BoardTaskReviewCloseRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            async commands::board => list_board_locks(
+                request: $crate::commands::board::BoardLockListRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            async commands::board => delete_board_lock(
+                request: $crate::commands::board::BoardLockDeleteRequest,
+            ),
+            // `local`: configures reviewer agent profiles and Lark alert
+            // destination on this host, mirroring `commands::notify`.
+            #[cfg(not(target_os = "android"))]
+            local commands::board => get_board_review_config(
+                request: $crate::commands::board::BoardReviewConfigReadRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::board => set_board_review_config(
+                request: $crate::commands::board::BoardReviewConfigUpdateRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
+            local commands::board => delete_board_review_config(
+                request: $crate::commands::board::BoardReviewConfigDeleteRequest,
+            ),
 
             #[cfg(not(target_os = "android"))]
             async commands::acp => open_acp_session(

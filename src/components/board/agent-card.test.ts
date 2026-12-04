@@ -10,6 +10,8 @@ vi.mock('@/api', () => ({
   api: {
     board: {
       listTasks: vi.fn(),
+      listTaskReviews: vi.fn(),
+      listLocks: vi.fn(),
     },
     conversations: {
       list: vi.fn(),
@@ -22,8 +24,10 @@ const deleted = { id: 'c-deleted' } as ConversationInfoResponse
 
 beforeEach(() => {
   vi.mocked(api.board.listTasks).mockResolvedValue([])
+  vi.mocked(api.board.listTaskReviews).mockResolvedValue([])
+  vi.mocked(api.board.listLocks).mockResolvedValue([])
   vi.mocked(api.conversations.list).mockResolvedValue([leftover])
-  useBoardStore.setState({ tasks: [], loaded: true, error: null })
+  useBoardStore.setState({ tasks: [], reviews: [], locks: [], loaded: true, error: null })
   useConversationStore.setState({
     conversations: [deleted, leftover],
     activeId: 'c-deleted',

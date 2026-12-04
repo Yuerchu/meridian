@@ -47,10 +47,21 @@ import type {
   BackgroundTaskOutputInfoResponse,
   BackgroundTaskOutputReadRequest,
   BackgroundTaskStopRequest,
+  BoardLockDeleteRequest,
+  BoardLockListRequest,
+  BoardLockListResponse,
+  BoardReviewConfigDeleteRequest,
+  BoardReviewConfigInfoResponse,
+  BoardReviewConfigReadRequest,
+  BoardReviewConfigUpdateRequest,
   BoardTaskCreateRequest,
   BoardTaskDeleteRequest,
   BoardTaskInfoResponse,
   BoardTaskListResponse,
+  BoardTaskReviewCloseRequest,
+  BoardTaskReviewInfoResponse,
+  BoardTaskReviewListResponse,
+  BoardTaskReviewStartRequest,
   BoardTaskStartRequest,
   BoardTaskStartResponse,
   BoardTaskUpdateRequest,
@@ -582,6 +593,18 @@ export const api = {
     deleteTaskWorktree: (request: BoardTaskWorktreeDeleteRequest) =>
       invoke<BoardTaskInfoResponse>('delete_board_task_worktree', { request }),
     deleteTask: (request: BoardTaskDeleteRequest) => invoke<void>('delete_board_task', { request }),
+    listTaskReviews: () => invoke<BoardTaskReviewListResponse>('list_board_task_reviews'),
+    startTaskReview: (request: BoardTaskReviewStartRequest) =>
+      invoke<BoardTaskReviewInfoResponse>('start_board_task_review', { request }),
+    closeTaskReview: (request: BoardTaskReviewCloseRequest) => invoke<void>('close_board_task_review', { request }),
+    listLocks: (request: BoardLockListRequest) => invoke<BoardLockListResponse>('list_board_locks', { request }),
+    deleteLock: (request: BoardLockDeleteRequest) => invoke<void>('delete_board_lock', { request }),
+    getReviewConfig: (request: BoardReviewConfigReadRequest) =>
+      invoke<BoardReviewConfigInfoResponse>('get_board_review_config', { request }),
+    setReviewConfig: (request: BoardReviewConfigUpdateRequest) =>
+      invoke<BoardReviewConfigInfoResponse>('set_board_review_config', { request }),
+    deleteReviewConfig: (request: BoardReviewConfigDeleteRequest) =>
+      invoke<void>('delete_board_review_config', { request }),
   },
 
   acp: {
