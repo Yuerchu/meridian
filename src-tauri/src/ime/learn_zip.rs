@@ -7,7 +7,7 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use meridian_ime_engine::{FileLearner, TABLE_FILES};
+use fastime_engine::{FileLearner, TABLE_FILES};
 use serde::{Deserialize, Serialize};
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
@@ -50,15 +50,15 @@ impl LearnManifest {
     }
 }
 
-pub fn staging_root(dirs: &meridian_ime_config::ImeDirs) -> PathBuf {
+pub fn staging_root(dirs: &fastime_config::ImeDirs) -> PathBuf {
     dirs.root.join(STAGING_DIR)
 }
 
-pub fn default_export_path(dirs: &meridian_ime_config::ImeDirs) -> PathBuf {
+pub fn default_export_path(dirs: &fastime_config::ImeDirs) -> PathBuf {
     dirs.root.join("exports").join(EXPORT_FILE)
 }
 
-pub fn sweep_staging(dirs: &meridian_ime_config::ImeDirs) {
+pub fn sweep_staging(dirs: &fastime_config::ImeDirs) {
     let root = staging_root(dirs);
     if root.exists()
         && let Err(e) = std::fs::remove_dir_all(&root)
@@ -156,7 +156,7 @@ pub fn unpack_zip(zip: &Path, dest: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use meridian_ime_engine::{Learner, MemoryLearner};
+    use fastime_engine::{Learner, MemoryLearner};
 
     #[test]
     fn zip_round_trips_and_refuses_a_stranger() {

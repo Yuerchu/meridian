@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url'
 const TARGET = 'aarch64-linux-android'
 const ABI = 'arm64-v8a'
 const API = 34
-const LIB = 'libmeridian_ime.so'
+const LIB = 'libfastime.so'
 export const MIN_ALIGN = 0x4000
 
 /** The newest version-named directory, compared numerically part by part. */
@@ -97,7 +97,8 @@ function fail(message) {
 function main() {
   const release = process.argv.includes('--release')
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-  const manifest = join(root, 'src-tauri', 'Cargo.toml')
+  const manifest = join(root, 'src-tauri', 'ime', 'Cargo.toml')
+  const targetDir = join(root, 'src-tauri', 'target')
   const env = { ...process.env }
 
   const linkerVar = 'CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER'
@@ -115,7 +116,17 @@ function main() {
     env[linkerVar] = clang
   }
 
-  const args = ['build', '--manifest-path', manifest, '--target', TARGET, '-p', 'meridian-ime-android']
+  const args = [
+    'build',
+    '--manifest-path',
+    manifest,
+    '--target-dir',
+    targetDir,
+    '--target',
+    TARGET,
+    '-p',
+    'fastime-android',
+  ]
   if (release) args.push('--release')
   const built = spawnSync('cargo', args, { stdio: 'inherit', env })
   if (built.status !== 0) fail(`cargo exited with ${built.status}`)

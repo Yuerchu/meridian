@@ -22,15 +22,15 @@
 ; SF_SELECTED / SelectSection / UnselectSection. Include-guarded upstream.
 !include Sections.nsh
 
-!define IME_HOST "meridian-ime-host.exe"
+!define IME_HOST "fastime-host.exe"
 !define IME_DIR "$INSTDIR\ime"
 ; Where build.rs staged the artifacts: this file is src-tauri/nsis/, the
 ; staging directory is src-tauri/resources/ime/. Resolved at compile time
 ; from the include's own location, so it does not depend on where the
 ; rendered installer.nsi lands (target/<triple?>/release/nsis/<arch>).
 !define IME_SRC "${__FILEDIR__}\..\resources\ime"
-!define IME_DLL64_NAME "meridian_ime_tsf-${VERSION}.dll"
-!define IME_DLL32_NAME "meridian_ime_tsf32-${VERSION}.dll"
+!define IME_DLL64_NAME "fastime_tsf-${VERSION}.dll"
+!define IME_DLL32_NAME "fastime_tsf32-${VERSION}.dll"
 !define IME_DLL64 "${IME_DIR}\${IME_DLL64_NAME}"
 !define IME_DLL32 "${IME_DIR}\${IME_DLL32_NAME}"
 !define IME_STARTUP_LNK "$SMSTARTUP\Meridian IME.lnk"
@@ -50,8 +50,8 @@
 !if ! /FileExists "${IME_SRC}\${IME_HOST}"
   !error "${IME_SRC}\${IME_HOST} is missing: run `pnpm ime:build` before bundling with tauri.ime.conf.json"
 !endif
-!if ! /FileExists "${IME_SRC}\meridian-ime.ico"
-  !error "${IME_SRC}\meridian-ime.ico is missing: `cargo build -p meridian` stages it from icons/icon.ico"
+!if ! /FileExists "${IME_SRC}\fastime.ico"
+  !error "${IME_SRC}\fastime.ico is missing: `cargo build -p meridian` stages it from icons/icon.ico"
 !endif
 !if ! /FileExists "${IME_SRC}\${IME_DLL32_NAME}"
   !warning "${IME_SRC}\${IME_DLL32_NAME} is missing; this installer will not serve 32-bit applications (rustup target add i686-pc-windows-msvc, then pnpm ime:build)"
@@ -83,14 +83,27 @@
 ; sent to the wrong regsvr32 otherwise: the 32-bit loader cannot load the
 ; 64-bit DLL and vice versa, and /s would hide that.
 !macro IMEUnregisterAll
-  FindFirst $R0 $R1 "${IME_DIR}\meridian_ime_tsf*.dll"
+  FindFirst $R0 $R1 "${IME_DIR}\fastime_tsf*.dll"
   ${DoWhile} $R1 != ""
-    StrCpy $R2 $R1 18
-    ${If} $R2 == "meridian_ime_tsf32"
+    StrCpy $R2 $R1 13
+    ${If} $R2 == "fastime_tsf32"
       DetailPrint "Unregistering the input method (x86): $R1"
       ExecWait '"$WINDIR\SysWOW64\regsvr32.exe" /u /s "${IME_DIR}\$R1"' $R3
     ${Else}
       DetailPrint "Unregistering the input method (x64): $R1"
+      ExecWait '"$WINDIR\Sysnative\regsvr32.exe" /u /s "${IME_DIR}\$R1"' $R3
+    ${EndIf}
+    FindNext $R0 $R1
+  ${Loop}
+  FindClose $R0
+  FindFirst $R0 $R1 "${IME_DIR}\meridian_ime_tsf*.dll"
+  ${DoWhile} $R1 != ""
+    StrCpy $R2 $R1 18
+    ${If} $R2 == "meridian_ime_tsf32"
+      DetailPrint "Unregistering legacy input method (x86): $R1"
+      ExecWait '"$WINDIR\SysWOW64\regsvr32.exe" /u /s "${IME_DIR}\$R1"' $R3
+    ${Else}
+      DetailPrint "Unregistering legacy input method (x64): $R1"
       ExecWait '"$WINDIR\Sysnative\regsvr32.exe" /u /s "${IME_DIR}\$R1"' $R3
     ${EndIf}
     FindNext $R0 $R1
@@ -105,13 +118,20 @@
 Function IMEPruneOldDlls
   Push $R0
   Push $R1
-  FindFirst $R0 $R1 "${IME_DIR}\meridian_ime_tsf*.dll"
+  FindFirst $R0 $R1 "${IME_DIR}\fastime_tsf*.dll"
   ${DoWhile} $R1 != ""
     ${If} $R1 != "${IME_DLL64_NAME}"
     ${AndIf} $R1 != "${IME_DLL32_NAME}"
       DetailPrint "Removing previous input method library $R1"
       Delete /REBOOTOK "${IME_DIR}\$R1"
     ${EndIf}
+    FindNext $R0 $R1
+  ${Loop}
+  FindClose $R0
+  FindFirst $R0 $R1 "${IME_DIR}\meridian_ime_tsf*.dll"
+  ${DoWhile} $R1 != ""
+    DetailPrint "Removing legacy input method library $R1"
+    Delete /REBOOTOK "${IME_DIR}\$R1"
     FindNext $R0 $R1
   ${Loop}
   FindClose $R0
@@ -125,7 +145,7 @@ FunctionEnd
 !macro IME_SECTION_INSTALL
   SetOutPath "${IME_DIR}"
   File "${IME_SRC}\${IME_HOST}"
-  File "${IME_SRC}\meridian-ime.ico"
+  File "${IME_SRC}\fastime.ico"
   ; `try`: a same-version DLL still mapped into some application cannot be
   ; overwritten, and the default would put an Abort/Retry/Ignore box in front
   ; of the user (or abort a silent install). The file on disk is the same
@@ -177,7 +197,7 @@ FunctionEnd
   ; template's SetContext already put on `all` for a perMachine install;
   ; set again rather than relied on.
   SetShellVarContext all
-  CreateShortCut "${IME_STARTUP_LNK}" "${IME_DIR}\${IME_HOST}" "" "${IME_DIR}\meridian-ime.ico"
+  CreateShortCut "${IME_STARTUP_LNK}" "${IME_DIR}\${IME_HOST}" "" "${IME_DIR}\fastime.ico"
 
   WriteRegDWORD SHCTX "${UNINSTKEY}" "${IME_MARKER}" 1
 
@@ -193,7 +213,8 @@ FunctionEnd
 ; keep working until the next prune deleted them from under ctfmon.
 !macro IME_SECTION_REMOVE_UNSELECTED SEC
   ${IfNot} ${SectionIsSelected} ${SEC}
-    ${If} ${FileExists} "${IME_DIR}\meridian_ime_tsf*.dll"
+    ${If} ${FileExists} "${IME_DIR}\fastime_tsf*.dll"
+    ${OrIf} ${FileExists} "${IME_DIR}\meridian_ime_tsf*.dll"
       DetailPrint "Input method not selected; removing the earlier installation"
       !insertmacro IMEUnregisterAll
       Delete /REBOOTOK "${IME_DIR}\*.*"

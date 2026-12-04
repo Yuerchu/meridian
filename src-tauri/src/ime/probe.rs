@@ -6,7 +6,7 @@
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt;
 
-use meridian_ime_proto::{ClientKind, ClientMessage, PROTOCOL_VERSION, Profile, ServerMessage, pipe_name};
+use fastime_proto::{ClientKind, ClientMessage, PROTOCOL_VERSION, Profile, ServerMessage, pipe_name};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 
 /// What `Status` said.
@@ -45,8 +45,8 @@ fn hello() -> ClientMessage {
 }
 
 fn request(file: &mut File, msg: &ClientMessage) -> Option<ServerMessage> {
-    meridian_ime_proto::write_message(file, msg).ok()?;
-    meridian_ime_proto::read_message(file).ok().flatten()
+    fastime_proto::write_message(file, msg).ok()?;
+    fastime_proto::read_message(file).ok().flatten()
 }
 
 /// `None` when nothing answers the pipe or the host speaks another protocol.

@@ -105,7 +105,7 @@ rust {
     rootDirRel = "../../../"
 }
 
-// The keyboard's engine, libmeridian_ime.so, loaded by the input method
+// The keyboard's engine, libfastime.so, loaded by the input method
 // service in the `:ime` process. Built by its own cargo invocation rather than
 // Tauri's (the app's library carries no input method, the keyboard's process
 // does not load the app) and copied into src/main/jniLibs/arm64-v8a beside the
@@ -114,7 +114,7 @@ rust {
 for (profile in listOf("Debug", "Release")) {
     val buildIme = tasks.register<Exec>("buildImeRust$profile") {
         group = "rust"
-        description = "Build libmeridian_ime.so ($profile) for arm64-v8a"
+        description = "Build libfastime.so ($profile) for arm64-v8a"
         workingDir = rootProject.projectDir.resolve("../../..")
         commandLine(
             listOf("node", "scripts/build-ime-android.mjs") +

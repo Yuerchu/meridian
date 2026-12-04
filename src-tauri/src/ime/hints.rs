@@ -20,11 +20,11 @@
 
 use std::time::Duration;
 
+use fastime_config::{HINTS_VERSION, Hints, ImeDirs, MAX_HINT_CHARS, MAX_HINTS};
 use meridian_core::db::entity::memory::{GLOBAL_SCOPE_ID, MemoryScope};
 use meridian_core::db::sea::ops::memory as mem_ops;
 use meridian_core::db::sea::ops::memory::VisibilityCtx;
 use meridian_core::services::Services;
-use meridian_ime_config::{HINTS_VERSION, Hints, ImeDirs, MAX_HINT_CHARS, MAX_HINTS};
 
 /// How often the hints are recomputed.
 pub const REFRESH: Duration = Duration::from_secs(60);
@@ -131,7 +131,7 @@ pub fn write_if_changed(dirs: &ImeDirs, hints: Vec<String>, last: &mut Option<Ve
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    meridian_ime_config::save_hints(
+    fastime_config::save_hints(
         dirs,
         &Hints {
             version: HINTS_VERSION,
@@ -212,7 +212,7 @@ mod tests {
         assert!(write_if_changed(&dirs, vec!["香菜".into()], &mut last).unwrap());
         assert!(!write_if_changed(&dirs, vec!["香菜".into()], &mut last).unwrap());
         assert!(write_if_changed(&dirs, vec!["子午线".into()], &mut last).unwrap());
-        assert_eq!(meridian_ime_config::load_hints(&dirs).unwrap(), vec!["子午线"]);
+        assert_eq!(fastime_config::load_hints(&dirs).unwrap(), vec!["子午线"]);
         std::fs::remove_file(dirs.hints_file()).unwrap();
         assert!(
             write_if_changed(&dirs, vec!["子午线".into()], &mut last).unwrap(),

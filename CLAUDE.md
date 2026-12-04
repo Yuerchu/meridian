@@ -38,14 +38,14 @@ src-tauri/
         bootstrap.rs        # bootstrap(data_dir, events) -> Services
     sandbox-types/          # sandbox policy types
     sandbox-windows/        # Windows sandbox implementation
-  ime/                      # the input method: workspace members of the shell, not of core
-    dict/ engine/ session/  # platform-free: .mdict format + Rime import, keys→candidates, the key state machine
+  ime/                      # git submodule: github.com/Yuerchu/fastime (GPL-3.0-only, standalone workspace)
+    dict/ engine/ session/  # platform-free: .mdict v3 + Rime import, keys→candidates, the key state machine
     proto/ config/          # the pipe protocol; host.json and the data directory
-    tsf/                    # meridian_ime_tsf.dll: the TSF text service (no engine inside)
-    host/                   # data dir → engine (lib, both hosts); meridian-ime-host.exe: pipe server, candidate window
+    tsf/                    # fastime_tsf.dll: the TSF text service (no engine inside)
+    host/                   # data dir → engine (lib, both hosts); fastime-host.exe: pipe server, candidate window
     lm/                     # the language model scorer: bundles, ONNX Runtime loaded at run time
-    cli/                    # meridian-ime: import / lookup / type / keys / bench, with no OS in the loop
-    android/                # libmeridian_ime.so: the Android keyboard's engine and its JNI surface
+    cli/                    # fastime: import / lookup / type / keys / bench, with no OS in the loop
+    android/                # libfastime.so: the Android keyboard's engine and its JNI surface
 ```
 
 **`src-tauri/crates` is another repository.** Everything below the Tauri line is

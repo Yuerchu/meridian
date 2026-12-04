@@ -37,7 +37,7 @@ pub type SystemNoticeListResponse = Vec<SystemNoticeInfoResponse>;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SystemNoticeDetail {
     /// Dictionaries written by an older build being rebuilt in this one's
-    /// format (`meridian_ime_dict::upgrade_in_place`).
+    /// format (`fastime_dict::upgrade_in_place`).
     // Keep the IPC contract on every platform; only Windows/Android produce it.
     #[cfg_attr(not(any(windows, target_os = "android")), allow(dead_code))]
     ImeDictionaryUpgrade {

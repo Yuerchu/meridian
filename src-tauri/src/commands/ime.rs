@@ -300,23 +300,23 @@ pub struct ImeMemoryHintsInfoResponse {
     pub path: String,
 }
 
-fn scheme_str(s: meridian_ime_config::Scheme) -> &'static str {
+fn scheme_str(s: fastime_config::Scheme) -> &'static str {
     match s {
-        meridian_ime_config::Scheme::Pinyin => "pinyin",
-        meridian_ime_config::Scheme::Zhuyin => "zhuyin",
-        meridian_ime_config::Scheme::Grid => "grid",
+        fastime_config::Scheme::Pinyin => "pinyin",
+        fastime_config::Scheme::Zhuyin => "zhuyin",
+        fastime_config::Scheme::Grid => "grid",
     }
 }
 
-fn punctuation_str(p: meridian_ime_config::Punctuation) -> &'static str {
+fn punctuation_str(p: fastime_config::Punctuation) -> &'static str {
     match p {
-        meridian_ime_config::Punctuation::FullWidth => "full_width",
-        meridian_ime_config::Punctuation::HalfWidth => "half_width",
+        fastime_config::Punctuation::FullWidth => "full_width",
+        fastime_config::Punctuation::HalfWidth => "half_width",
     }
 }
 
-impl From<meridian_ime_config::HostConfig> for ImeConfigInfoResponse {
-    fn from(c: meridian_ime_config::HostConfig) -> Self {
+impl From<fastime_config::HostConfig> for ImeConfigInfoResponse {
+    fn from(c: fastime_config::HostConfig) -> Self {
         Self {
             scheme: scheme_str(c.scheme).into(),
             page_size: c.page_size,
@@ -334,30 +334,30 @@ impl From<meridian_ime_config::HostConfig> for ImeConfigInfoResponse {
     }
 }
 
-impl TryFrom<ImeConfigUpdateRequest> for meridian_ime_config::HostConfig {
+impl TryFrom<ImeConfigUpdateRequest> for fastime_config::HostConfig {
     type Error = String;
 
     fn try_from(r: ImeConfigUpdateRequest) -> Result<Self, String> {
         let scheme = match r.scheme.as_str() {
-            "pinyin" => meridian_ime_config::Scheme::Pinyin,
-            "zhuyin" => meridian_ime_config::Scheme::Zhuyin,
-            "grid" => meridian_ime_config::Scheme::Grid,
+            "pinyin" => fastime_config::Scheme::Pinyin,
+            "zhuyin" => fastime_config::Scheme::Zhuyin,
+            "grid" => fastime_config::Scheme::Grid,
             other => return Err(format!("unknown scheme {other:?}")),
         };
         let punctuation = match r.punctuation.as_str() {
-            "full_width" => meridian_ime_config::Punctuation::FullWidth,
-            "half_width" => meridian_ime_config::Punctuation::HalfWidth,
+            "full_width" => fastime_config::Punctuation::FullWidth,
+            "half_width" => fastime_config::Punctuation::HalfWidth,
             other => return Err(format!("unknown punctuation policy {other:?}")),
         };
-        if !(meridian_ime_config::MIN_PAGE_SIZE..=meridian_ime_config::MAX_PAGE_SIZE).contains(&r.page_size) {
+        if !(fastime_config::MIN_PAGE_SIZE..=fastime_config::MAX_PAGE_SIZE).contains(&r.page_size) {
             return Err(format!(
                 "page size must be {}..={}",
-                meridian_ime_config::MIN_PAGE_SIZE,
-                meridian_ime_config::MAX_PAGE_SIZE
+                fastime_config::MIN_PAGE_SIZE,
+                fastime_config::MAX_PAGE_SIZE
             ));
         }
         Ok(Self {
-            version: meridian_ime_config::CONFIG_VERSION,
+            version: fastime_config::CONFIG_VERSION,
             scheme,
             page_size: r.page_size,
             punctuation,
@@ -410,7 +410,7 @@ async fn status_of(bridge: crate::ime::ImeBridge) -> ImeStatusInfoResponse {
             host_version: host.as_ref().map(|h| h.version.clone()).filter(|v| !v.is_empty()),
             protocol_compatible: host
                 .as_ref()
-                .is_some_and(|h| h.protocol == meridian_ime_proto::PROTOCOL_VERSION),
+                .is_some_and(|h| h.protocol == fastime_proto::PROTOCOL_VERSION),
             sessions: host.as_ref().map(|h| h.sessions).unwrap_or(0),
             data_dir: bridge.dirs.root.to_string_lossy().into_owned(),
             host_path: bridge.host_exe.as_ref().map(|p| p.to_string_lossy().into_owned()),
@@ -431,7 +431,7 @@ pub async fn get_ime_status(app: tauri::AppHandle) -> Result<ImeStatusInfoRespon
 #[tauri::command]
 pub async fn get_ime_config(app: tauri::AppHandle) -> Result<ImeConfigInfoResponse, String> {
     let bridge = bridge(&app).await;
-    meridian_ime_config::load(&bridge.dirs.root)
+    fastime_config::load(&bridge.dirs.root)
         .map(Into::into)
         .map_err(|e| e.to_string())
 }
@@ -443,8 +443,8 @@ pub async fn set_ime_config(
     request: ImeConfigUpdateRequest,
 ) -> Result<ImeConfigInfoResponse, String> {
     let bridge = bridge(&app).await;
-    let config = meridian_ime_config::HostConfig::try_from(request)?;
-    meridian_ime_config::save(&bridge.dirs.root, &config).map_err(|e| e.to_string())?;
+    let config = fastime_config::HostConfig::try_from(request)?;
+    fastime_config::save(&bridge.dirs.root, &config).map_err(|e| e.to_string())?;
     Ok(config.into())
 }
 
@@ -477,7 +477,7 @@ fn summary_into(s: dictionary::DictionarySummary) -> ImeDictionaryInfoResponse {
     }
 }
 
-fn report_into(report: meridian_ime_dict::rime::ImportReport) -> ImeDictionaryImportReportResponse {
+fn report_into(report: fastime_dict::rime::ImportReport) -> ImeDictionaryImportReportResponse {
     let mut notes = Vec::new();
     for f in &report.files {
         let name = f
@@ -512,7 +512,7 @@ fn report_into(report: meridian_ime_dict::rime::ImportReport) -> ImeDictionaryIm
 
 /// Where picks are copied and archives unpacked, under the input method's
 /// own directory so nothing of it lands in the app's shared cache.
-fn scratch_root(dirs: &meridian_ime_config::ImeDirs) -> std::path::PathBuf {
+fn scratch_root(dirs: &fastime_config::ImeDirs) -> std::path::PathBuf {
     archive::scratch_root(dirs)
 }
 
@@ -791,8 +791,8 @@ pub async fn import_ime_learning(
     let id = uuid::Uuid::new_v4().to_string();
     let (picked, copy_dir) = local_copy(&request.path, &scratch, &id).await?;
     let kind = match request.mode {
-        ImeLearningImportMode::Add => meridian_ime_config::MergeKind::Add,
-        ImeLearningImportMode::Replace => meridian_ime_config::MergeKind::Replace,
+        ImeLearningImportMode::Add => fastime_config::MergeKind::Add,
+        ImeLearningImportMode::Replace => fastime_config::MergeKind::Replace,
     };
     let learned = tokio::task::spawn_blocking(move || {
         let result = learning::import(&bridge.dirs, &picked, kind).and_then(|_| learning::list(&bridge.dirs));
@@ -1020,7 +1020,7 @@ mod tests {
             "keyboard_height_percent": 112, "long_press_ms": 200
         });
         let r: ImeConfigUpdateRequest = serde_json::from_value(good.clone()).unwrap();
-        let cfg = meridian_ime_config::HostConfig::try_from(r).unwrap();
+        let cfg = fastime_config::HostConfig::try_from(r).unwrap();
         assert_eq!(cfg.private_apps, vec!["keepass.exe"]);
         assert_eq!(cfg.context_apps, vec!["notepad.exe"]);
         assert!(!cfg.prediction);
@@ -1043,11 +1043,11 @@ mod tests {
         let mut bad = good.clone();
         bad["scheme"] = json!("wubi");
         let r: ImeConfigUpdateRequest = serde_json::from_value(bad).unwrap();
-        assert!(meridian_ime_config::HostConfig::try_from(r).is_err());
+        assert!(fastime_config::HostConfig::try_from(r).is_err());
 
         let mut bad = good;
         bad["page_size"] = json!(40);
         let r: ImeConfigUpdateRequest = serde_json::from_value(bad).unwrap();
-        assert!(meridian_ime_config::HostConfig::try_from(r).is_err());
+        assert!(fastime_config::HostConfig::try_from(r).is_err());
     }
 }

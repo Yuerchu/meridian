@@ -8,9 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
-use meridian_ime_config::ImeDirs;
-use meridian_ime_dict::SyllableTable;
-use meridian_ime_lm::bundle::{self, Bundle, MANIFEST_FILE};
+use fastime_config::ImeDirs;
+use fastime_dict::SyllableTable;
+use fastime_lm::bundle::{self, Bundle, MANIFEST_FILE};
 
 /// One directory under `models`.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,7 +77,7 @@ pub fn status(dirs: &ImeDirs) -> ModelsStatus {
 /// sherpa-onnx's. The same order the host looks in.
 #[cfg(windows)]
 pub fn runtime_found(host_exe: Option<&Path>) -> bool {
-    if let Some(p) = std::env::var_os(meridian_ime_lm::RUNTIME_ENV).filter(|p| !p.is_empty()) {
+    if let Some(p) = std::env::var_os(fastime_lm::RUNTIME_ENV).filter(|p| !p.is_empty()) {
         return Path::new(&p).exists();
     }
     let Some(dir) = host_exe.and_then(Path::parent) else {
@@ -234,7 +234,7 @@ mod tests {
             "budget_ms": { "desktop": 25, "mobile": 40 },
             "limits": { "max_hints": 8, "max_left": 8, "max_right": 8, "max_keys": 8, "max_text": 8 },
             "schemes": ["grid"],
-            "grid_table_sha256": meridian_ime_engine::grid_table_sha256(),
+            "grid_table_sha256": fastime_engine::grid_table_sha256(),
             "syllable_table_sha256": SyllableTable::new().sha256(),
             "files": listed,
         });
