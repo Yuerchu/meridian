@@ -103,7 +103,7 @@ const validEvents: ChatStreamEvent[] = [
         description: 'Session model',
         category: 'model',
         type: 'select',
-        currentValue: 'sonnet',
+        current_value: 'sonnet',
         options: [{ value: 'sonnet', name: 'Sonnet', description: 'Balanced' }],
       },
     ],
@@ -305,9 +305,10 @@ describe('parseChatStreamEvent', () => {
           {
             id: 'model',
             name: 'Model',
+            description: null,
             category: 'model',
             type: 'select',
-            currentValue: 'sonnet',
+            current_value: 'sonnet',
             options: [],
             future: true,
           },
@@ -323,9 +324,27 @@ describe('parseChatStreamEvent', () => {
           {
             id: 'model',
             name: 'Model',
+            description: null,
             category: 'model',
             type: 'select',
             currentValue: 'sonnet',
+            options: [],
+          },
+        ],
+      }),
+    ).toThrow('acp_config event.config_options[0] contains unknown field: currentValue')
+
+    expect(() =>
+      parseChatStreamEvent({
+        type: 'acp_config',
+        conversation_id: 'c1',
+        config_options: [
+          {
+            id: 'model',
+            name: 'Model',
+            category: 'model',
+            type: 'select',
+            current_value: 'sonnet',
             options: [],
           },
         ],

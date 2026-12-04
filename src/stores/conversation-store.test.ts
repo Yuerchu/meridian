@@ -2135,17 +2135,16 @@ describe('the waiting-on-you queue', () => {
   })
 
   /**
-   * Answering takes the question out of the queue and leaves the card holding
-   * it exactly as it was.
+   * Answering retires the queue entry AND advances the transcript card out of
+   * `pending` into `approved` with its `approval_id` cleared.
    *
-   * Both halves matter. Clearing the card's `approval_id` would leave it at
-   * `status: 'pending'`, which `mapChatToolState` draws as `requires-action` —
-   * a card demanding an answer with no way to give one — and `handleStop` reads
-   * `pendingApprovals` to write off a call whose turn died before its result
-   * arrived. The card's ledger is retired by the result; only the queue's needs
-   * help.
+   * Leaving the card at `pending` with its spent `approval_id` relied solely on
+   * `<PendingApproval>`'s local React state (`ui = 'sent'`) to hide the buttons;
+   * switching conversations, scrolling through virtualization, or answering via
+   * the notification stack/hotkey resurrected dead buttons that failed with
+   * "that request is no longer waiting for an answer".
    */
-  it('leaves the card that is showing the question alone', () => {
+  it('advances the transcript card out of pending and clears its spent approval_id', () => {
     const OPEN = 'conv-open'
     store().ensureSession(OPEN)
     store().handleMessageStart(OPEN, 'a1')
@@ -2155,10 +2154,174 @@ describe('the waiting-on-you queue', () => {
     store().retireAnsweredApproval('appr-1')
 
     expect(store().attentionOrder).toEqual([])
-    expect(store().sessions[OPEN]!.pendingApprovals['appr-1']).toBeDefined()
+    expect(store().sessions[OPEN]!.pendingApprovals['appr-1']).toBeUndefined()
     const row = store().sessions[OPEN]!.messages.find((m) => m.id === 'a1')!
     const card = (row._blocks ?? []).find((b) => b.type === 'tool_call')
-    expect(card?.type === 'tool_call' && card.data.approval_id).toBe('appr-1')
+    expect(card?.type === 'tool_call' && card.data.status).toBe('approved')
+    expect(card?.type === 'tool_call' && card.data.approval_id).toBeUndefined()
+
+    // The tool result still matches and settles the approved card cleanly.
+    store().handleToolResult(OPEN, 'a1', 'c1', 'done', 'success')
+    const settled = (store().sessions[OPEN]!.messages.find((m) => m.id === 'a1')!._blocks ?? []).find(
+      (b) => b.type === 'tool_call',
+    )
+    expect(settled?.type === 'tool_call' && settled.data.status).toBe('completed')
+  })
+
+  it('settles an approved card as orphaned if the turn stops before its result arrives', () => {
+    const OPEN = 'conv-stop-approved'
+    store().ensureSession(OPEN)
+    store().beginTurn(OPEN, 't1')
+    store().handleMessageStart(OPEN, 'a1', 't1')
+    store().handleToolCall(OPEN, 'a1', 'c1', 'run_command', '{}')
+    store().handleToolApproval(OPEN, 'a1', 'appr-1', 'c1', 'run_command', '{}', ASKED_AT)
+    store().retireAnsweredApproval('appr-1')
+
+    store().handleStop(OPEN, 't1')
+
+    const card = (store().sessions[OPEN]!.messages.find((m) => m.id === 'a1')!._blocks ?? []).find(
+      (b) => b.type === 'tool_call',
+    )
+    expect(card?.type === 'tool_call' && card.data.status).toBe('orphaned')
+    expect(card?.type === 'tool_call' && card.data.approval_id).toBeUndefined()
+  })
+
+  it('reconciles stale pending approvals out of a live streaming row on snapshot reload', async () => {
+    const OPEN = 'conv-stream-reload'
+    store().ensureSession(OPEN)
+    store().beginTurn(OPEN, 't1')
+    store().handleMessageStart(OPEN, 'a1', 't1')
+    store().handleText(OPEN, 'a1', 'Staged files and running git commit')
+    store().handleToolCall(OPEN, 'a1', 'c1', 'run_command', '{"CommandLine":"git commit"}')
+    store().handleToolApproval(OPEN, 'a1', 'appr-1', 'c1', 'run_command', '{"CommandLine":"git commit"}', ASKED_AT)
+
+    // Backend has already settled `appr-1` (e.g. another window or before switch),
+    // while the hosted round's DB row still has empty content & null tool_calls.
+    vi.mocked(api.conversations.getSnapshot).mockResolvedValueOnce(
+      snapshotOf(
+        {
+          messages: [
+            msg('a1', { conversation_id: OPEN, role: 'assistant', content: '', tool_calls: null, turn_id: 't1' }),
+          ],
+          branches: [],
+        },
+        {
+          turns: [turnRecord('t1', 'running')],
+          pending_approvals: [],
+        },
+      ),
+    )
+
+    await store().loadMessages(OPEN)
+
+    const row = store().sessions[OPEN]!.messages.find((m) => m.id === 'a1')!
+    const card = (row._blocks ?? []).find((b) => b.type === 'tool_call')
+    expect(card?.type === 'tool_call' && card.data.status).toBe('approved')
+    expect(card?.type === 'tool_call' && card.data.approval_id).toBeUndefined()
+  })
+
+  it('does not reuse a cached persisted row when its pending approval has been cleared in the snapshot', async () => {
+    const OPEN = 'conv-persisted-reload'
+    const storedToolCalls = [
+      { id: 'c1', type: 'function' as const, function: { name: 'run_command', arguments: '{}' } },
+    ]
+    const baseRow = msg('a1', {
+      conversation_id: OPEN,
+      role: 'assistant',
+      content: '',
+      tool_calls: storedToolCalls,
+      turn_id: 't1',
+    })
+    vi.mocked(api.conversations.getSnapshot).mockResolvedValueOnce(
+      snapshotOf(
+        { messages: [baseRow], branches: [] },
+        {
+          turns: [turnRecord('t1', 'running')],
+          pending_approvals: [
+            {
+              approval_id: 'appr-1',
+              conversation_id: OPEN,
+              assistant_message_id: 'a1',
+              provider_call_id: 'c1',
+              tool_name: 'run_command',
+              arguments: '{}',
+              retry: null,
+              asked_at: ASKED_AT,
+              bubbled: false,
+              parent_call_id: null,
+              sub_conversation_id: null,
+            },
+          ],
+        },
+      ),
+    )
+    await store().loadMessages(OPEN)
+
+    const before = (store().sessions[OPEN]!.messages.find((m) => m.id === 'a1')!._blocks ?? []).find(
+      (b) => b.type === 'tool_call',
+    )
+    expect(before?.type === 'tool_call' && before.data.status).toBe('pending')
+    expect(before?.type === 'tool_call' && before.data.approval_id).toBe('appr-1')
+
+    // Same DB row columns, but `pending_approvals` is now empty.
+    vi.mocked(api.conversations.getSnapshot).mockResolvedValueOnce(
+      snapshotOf(
+        { messages: [baseRow], branches: [] },
+        {
+          turns: [turnRecord('t1', 'running')],
+          pending_approvals: [],
+        },
+      ),
+    )
+    await store().loadMessages(OPEN)
+
+    const after = (store().sessions[OPEN]!.messages.find((m) => m.id === 'a1')!._blocks ?? []).find(
+      (b) => b.type === 'tool_call',
+    )
+    expect(after?.type === 'tool_call' && after.data.status).toBe('running')
+    expect(after?.type === 'tool_call' && after.data.approval_id).toBeUndefined()
+  })
+
+  it('does not let an in-flight snapshot erase a tool approval that arrived mid-request', async () => {
+    const OPEN = 'conv-race-approval'
+    store().ensureSession(OPEN)
+    store().beginTurn(OPEN, 't1')
+    store().handleMessageStart(OPEN, 'a1', 't1')
+    store().handleToolCall(OPEN, 'a1', 'c1', 'run_command', '{}')
+
+    let resolveSnap!: (value: ConversationSnapshotResponse) => void
+    vi.mocked(api.conversations.getSnapshot).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSnap = resolve
+      }),
+    )
+    const loading = store().loadMessages(OPEN)
+
+    // New approval arrives while the older snapshot request is still in flight.
+    store().handleToolApproval(OPEN, 'a1', 'appr-fresh', 'c1', 'run_command', '{}', ASKED_AT)
+
+    resolveSnap(
+      snapshotOf(
+        {
+          messages: [
+            msg('a1', { conversation_id: OPEN, role: 'assistant', content: '', tool_calls: null, turn_id: 't1' }),
+          ],
+          branches: [],
+        },
+        {
+          turns: [turnRecord('t1', 'running')],
+          pending_approvals: [],
+        },
+      ),
+    )
+    await loading
+
+    const card = (store().sessions[OPEN]!.messages.find((m) => m.id === 'a1')!._blocks ?? []).find(
+      (b) => b.type === 'tool_call',
+    )
+    expect(card?.type === 'tool_call' && card.data.status).toBe('pending')
+    expect(card?.type === 'tool_call' && card.data.approval_id).toBe('appr-fresh')
+    expect(store().sessions[OPEN]!.pendingApprovals['appr-fresh']).toBeDefined()
   })
 
   /**

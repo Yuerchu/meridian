@@ -694,7 +694,7 @@ export function reconcileMessages(prev: MessageViewModel[], next: MessageViewMod
   let identical = prev.length === next.length
   const out = next.map((m, i) => {
     const old = byId.get(m.id)
-    if (old && sameStoredFields(old, m) && samePlanReviewProjection(old, m)) {
+    if (old && sameStoredFields(old, m) && samePlanReviewProjection(old, m) && sameApprovalProjection(old, m)) {
       if (prev[i] !== old) identical = false
       return old
     }
@@ -715,6 +715,26 @@ function planReviewProjection(message: MessageViewModel): string[] {
 function samePlanReviewProjection(a: MessageViewModel, b: MessageViewModel): boolean {
   const left = planReviewProjection(a)
   const right = planReviewProjection(b)
+  return left.length === right.length && left.every((value, index) => value === right[index])
+}
+
+/** Live approval overlays come from `snap.pending_approvals` rather than
+ *  persisted message columns. Without comparing them, `reconcileMessages`
+ *  would reuse a stale `pending` card even after the snapshot reports that
+ *  approval is no longer waiting on the backend. */
+function approvalProjection(message: MessageViewModel): string[] {
+  return (message._blocks ?? []).flatMap((block) =>
+    block.type === 'tool_call' && (block.data.approval_id || block.data.nested_approval)
+      ? [
+          `${block.data.call_id}\0${block.data.status}\0${block.data.approval_id ?? ''}\0${block.data.nested_approval?.approval_id ?? ''}`,
+        ]
+      : [],
+  )
+}
+
+function sameApprovalProjection(a: MessageViewModel, b: MessageViewModel): boolean {
+  const left = approvalProjection(a)
+  const right = approvalProjection(b)
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
@@ -1155,15 +1175,55 @@ function adoptLiveTurn(session: ConversationSession, turns: TurnInfoResponse[]):
 
 // A DB snapshot can be stale while a stream is in flight: the streaming assistant
 // row still has empty content in the DB, and a just-sent user bubble may not be
-// persisted yet. Keep the local versions of those instead of overwriting them.
-function mergeSnapshot(session: ConversationSession, snapshot: MessageViewModel[]): MessageViewModel[] {
+// persisted yet. Keep the local versions of those instead of overwriting them,
+// but reconcile their pending approvals against the backend's live register so a
+// question already answered (or settled in another window) never resurfaces as a
+// dead approval card on reload.
+function reconcileStreamingApprovals(
+  message: MessageViewModel,
+  liveApprovalIds: ReadonlySet<string>,
+): MessageViewModel {
+  const blocks = message._blocks
+  if (!blocks?.length) return message
+  let changed = false
+  const nextBlocks = blocks.map((block) => {
+    if (block.type !== 'tool_call') return block
+    const staleOwn = block.data.approval_id !== undefined && !liveApprovalIds.has(block.data.approval_id)
+    const staleNested =
+      block.data.nested_approval !== undefined && !liveApprovalIds.has(block.data.nested_approval.approval_id)
+    if (!staleOwn && !staleNested) return block
+    changed = true
+    return {
+      ...block,
+      data: {
+        ...block.data,
+        ...(staleOwn
+          ? {
+              status: block.data.status === 'pending' ? ('approved' as const) : block.data.status,
+              approval_id: undefined,
+              retry: undefined,
+            }
+          : {}),
+        ...(staleNested ? { nested_approval: undefined } : {}),
+      },
+    }
+  })
+  return changed ? { ...message, _blocks: nextBlocks } : message
+}
+
+function mergeSnapshot(
+  session: ConversationSession,
+  snapshot: MessageViewModel[],
+  pendingApprovals: PendingApprovalInfoResponse[],
+): MessageViewModel[] {
   if (!session.streaming) return snapshot
+  const liveApprovalIds = new Set(pendingApprovals.map((p) => p.approval_id))
   const local = session.messages
   const snapshotIds = new Set(snapshot.map((m) => m.id))
   const merged = snapshot.map((m) => {
     if (m.role === 'assistant' && !m.content && !m.tool_calls) {
       const lm = local.find((x) => x.id === m.id)
-      if (lm?._blocks?.length) return lm
+      if (lm?._blocks?.length) return reconcileStreamingApprovals(lm, liveApprovalIds)
     }
     return m
   })
@@ -1180,7 +1240,7 @@ function mergeSnapshot(session: ConversationSession, snapshot: MessageViewModel[
     if (lm.id.startsWith('temp-user-')) {
       if (!persistedUserContents.has(lm.content)) merged.push(lm)
     } else if (lm === lastAssistant && lm._blocks?.length) {
-      merged.push(lm)
+      merged.push(reconcileStreamingApprovals(lm, liveApprovalIds))
     }
   }
   return merged
@@ -1388,6 +1448,14 @@ export interface ConversationStore {
    *  with no id it would draw as `requires-action`, demanding an answer that
    *  can no longer reach anybody. */
   handleApprovalExpired: (convId: string, approvalId: string) => void
+  /** Remove an entry from the global attention queue immediately (e.g. while an
+   *  in-flight decision from the notification stack is reaching the backend),
+   *  leaving the transcript card linked to `approvalId` until the call settles. */
+  dismissAttention: (approvalId: string) => void
+  /** Retire an approval the backend has accepted: clear it from the attention
+   *  queue, drop nested/pending ledgers, and advance the transcript card from
+   *  `pending` to `approved` so switching conversations or remounting never
+   *  resurrects dead Allow/Deny buttons while the tool is still running. */
   retireAnsweredApproval: (approvalId: string) => void
   /** The keyboard asking for this question to be refused; see
    *  `denyRequestApprovalId`. */
@@ -1596,7 +1664,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         // the conversation better than this snapshot does, and the approvals it
         // just registered are not in there.
         if (session.generation !== generation) return
-        session.messages = mergeSnapshot(session, snapshot)
+        session.messages = mergeSnapshot(session, snapshot, snap.pending_approvals)
         session.branches = indexBranches(snap.tree.branches)
         session.turns = snap.turns
         session.acpNotices = checkedAcpNotices(snap.acp_notices)
@@ -2044,6 +2112,9 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
 
         const session = state.sessions[convId]
         if (!session) return
+        // An approval arrived after an in-flight `loadMessages` started; bump
+        // generation so that older snapshot cannot reconcile this card away.
+        session.generation += 1
         const entry: PendingApprovalEntry = {
           providerCallId: callId,
           messageId,
@@ -2445,15 +2516,32 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     set((state) => (state.denyRequestApprovalId === approvalId ? { denyRequestApprovalId: null } : state))
   },
 
+  dismissAttention: (approvalId) => {
+    set(
+      produce((state: ConversationStore) => {
+        retireAttention(state, approvalId)
+      }),
+    )
+  },
+
   retireAnsweredApproval: (approvalId) => {
     set(
       produce((state: ConversationStore) => {
         retireAttention(state, approvalId)
-        // Nested buttons on every session that drew them. Ordinary cards are
-        // left holding `approval_id`: clearing it would leave `pending` with
-        // no way to answer. `handleStop` now also scans those cards, so the
-        // pending-table copy of a nested id can go.
         dropNested(state, approvalId)
+        for (const session of Object.values(state.sessions)) {
+          delete session.pendingApprovals[approvalId]
+          delete session.pendingAsks[approvalId]
+          for (const message of session.messages) {
+            for (const block of message._blocks ?? []) {
+              if (block.type === 'tool_call' && block.data.approval_id === approvalId) {
+                if (block.data.status === 'pending') block.data.status = 'approved'
+                block.data.approval_id = undefined
+                block.data.retry = undefined
+              }
+            }
+          }
+        }
       }),
     )
   },
@@ -2652,7 +2740,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         for (const m of session.messages) {
           for (const block of m._blocks ?? []) {
             if (block.type !== 'tool_call') continue
-            if (block.data.approval_id) {
+            if (block.data.approval_id || block.data.status === 'approved') {
               block.data.status = 'orphaned'
               block.data.approval_id = undefined
             }
@@ -2691,7 +2779,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
             // A new stream started while this snapshot was in flight; its own stop
             // handler will reload, so applying the stale snapshot would clobber it.
             if (session.generation !== generation) return
-            session.messages = mergeSnapshot(session, snapshot)
+            session.messages = mergeSnapshot(session, snapshot, snap.pending_approvals)
             session.branches = indexBranches(snap.tree.branches)
             session.turns = snap.turns
             session.acpNotices = checkedAcpNotices(snap.acp_notices)
@@ -2744,7 +2832,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
             // A stream may have advanced while this snapshot was in flight; merge
             // instead of clobbering, and skip entirely if a newer turn superseded it.
             if (session.generation !== generation) return
-            session.messages = mergeSnapshot(session, snapshot)
+            session.messages = mergeSnapshot(session, snapshot, snap.pending_approvals)
             session.branches = indexBranches(snap.tree.branches)
             session.turns = snap.turns
             session.acpNotices = checkedAcpNotices(snap.acp_notices)

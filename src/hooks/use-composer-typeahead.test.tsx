@@ -8,12 +8,13 @@ describe('useComposerTypeahead', () => {
     const option: AcpConfigOptionInfoResponse = {
       id: 'claude.reasoning',
       name: 'Reasoning',
+      description: null,
       category: 'thought_level',
       type: 'select',
-      currentValue: 'medium',
+      current_value: 'medium',
       options: [
-        { value: 'low', name: 'Low' },
-        { value: 'high', name: 'High' },
+        { value: 'low', name: 'Low', description: null },
+        { value: 'high', name: 'High', description: null },
       ],
     }
 

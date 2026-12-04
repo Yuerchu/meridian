@@ -13,7 +13,6 @@ pub struct WindowInsetsInfoResponse {
 
 #[cfg(target_os = "android")]
 #[derive(Clone, Copy, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct WindowInsetsEvent {
     pub top: f32,
     pub right: f32,

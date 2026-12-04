@@ -229,7 +229,7 @@ function requireAcpConfigOptions(value: unknown, label: string): void {
     const optionLabel = `${label}[${index}]`
     const option = requireShape(
       item,
-      ['id', 'name', 'description', 'category', 'type', 'currentValue', 'options'],
+      ['id', 'name', 'description', 'category', 'type', 'current_value', 'options'],
       [],
       optionLabel,
     )
@@ -237,7 +237,7 @@ function requireAcpConfigOptions(value: unknown, label: string): void {
     if (option.description !== null) requireString(option.description, `${optionLabel}.description`)
     if (option.category !== null) requireString(option.category, `${optionLabel}.category`)
     if (option.type !== null) requireString(option.type, `${optionLabel}.type`)
-    requireJsonValue(option.currentValue, `${optionLabel}.currentValue`)
+    requireJsonValue(option.current_value, `${optionLabel}.current_value`)
     if (!Array.isArray(option.options)) throw new Error(`${optionLabel}.options must be an array`)
     for (const [valueIndex, itemValue] of option.options.entries()) {
       const valueLabel = `${optionLabel}.options[${valueIndex}]`

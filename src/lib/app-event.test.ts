@@ -163,10 +163,13 @@ describe('closed first-party event contracts', () => {
   })
 
   it('validates device-local insets and resync payloads exactly', () => {
-    const insets = { top: 1.5, right: 0, bottom: 24, left: 0, imeBottom: 320.25 }
+    const insets = { top: 1.5, right: 0, bottom: 24, left: 0, ime_bottom: 320.25 }
     expect(parseWindowInsetsEvent(insets)).toEqual(insets)
     expect(() => parseWindowInsetsEvent({ ...insets, future: true })).toThrow('must contain exactly')
-    expect(() => parseWindowInsetsEvent({ ...insets, imeBottom: -1 })).toThrow('finite number')
+    expect(() => parseWindowInsetsEvent({ top: 1.5, right: 0, bottom: 24, left: 0, imeBottom: 320.25 })).toThrow(
+      'must contain exactly',
+    )
+    expect(() => parseWindowInsetsEvent({ ...insets, ime_bottom: -1 })).toThrow('finite number')
     expect(parseRemoteResyncEvent({})).toEqual({})
     expect(() => parseRemoteResyncEvent({ replayed: false })).toThrow('must contain exactly')
     // The request itself is taken by command; the event only says one is waiting.

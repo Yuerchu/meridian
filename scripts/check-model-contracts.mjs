@@ -134,6 +134,7 @@ const REQUIRED_FILES = [
   'src/api.ts',
   'src/dev/schema-data.ts',
   'src/lib/app-event.ts',
+  'src/lib/chat-stream-event.ts',
   'src/lib/composer-intent.ts',
   'src/lib/invoke-response-schema.generated.ts',
   'src/lib/transport.ts',
@@ -2659,7 +2660,9 @@ if (!/export const CLIENT_API_REV\s*=\s*8\b/.test(transportSource ?? '')) {
 // IPC standardization gate (`.claude/rules/ipc.md`):
 // 1. Every command in `command_table.rs` starts with an approved Verb-Noun verb.
 // 2. Every parameterized command in `command_table.rs` takes a single `request` arg.
-// 3. Zero `#[serde(rename_all = "camelCase")]` on shell IPC Request/Response structs.
+// 3. Zero `#[serde(rename_all = "camelCase")]` on first-party IPC Request/Response/Event structs
+//    (both shell `src-tauri/src/` and core `events.rs`), and zero camelCase wire keys in
+//    `app-event.ts` / `chat-stream-event.ts`.
 // 4. Every `#[tauri::command]` under `src-tauri/src/` returns `Result<..., String>`.
 const APPROVED_IPC_VERBS = new Set([
   'list',
@@ -2710,13 +2713,21 @@ if (commandTableSource != null) {
     }
   }
 }
+function rustProductionWithLiterals(source) {
+  // `rustProductionText` blanks string literals via `blank()`, which erases `"camelCase"` inside
+  // `#[serde(rename_all = "camelCase")]`. Strip only line comments and `#[cfg(test)]` tails here
+  // so attribute string arguments remain inspectable.
+  return source.split(/\r?\n#\[cfg\(test\)\]/, 1)[0].replace(/\/\/[^\n]*/g, '')
+}
+
 for (const file of filesUnder('src-tauri/src', ['.rs'])) {
   const source = readAt(file)
   if (source == null) continue
   const prod = rustProductionText(source)
-  for (const decl of rustStructDeclarations(prod)) {
-    if (/(?:Request|Response)$/.test(decl.name) && /rename_all\s*=\s*"camelCase"/.test(decl.attributes)) {
-      add(file, `Shell IPC DTO ${decl.name} 必须使用 Rust snake_case，禁止 rename_all = "camelCase"`)
+  const prodWithLiterals = rustProductionWithLiterals(source)
+  for (const decl of rustStructDeclarations(prodWithLiterals)) {
+    if (/(?:Request|Response|Event)$/.test(decl.name) && /rename_all\s*=\s*"camelCase"/.test(decl.attributes)) {
+      add(file, `Shell IPC/Event DTO ${decl.name} 必须使用 Rust snake_case，禁止 rename_all = "camelCase"`)
     }
   }
   for (const match of prod.matchAll(
@@ -2726,6 +2737,27 @@ for (const file of filesUnder('src-tauri/src', ['.rs'])) {
     const ret = (rawRet ?? '').replace(/\s+/g, ' ').trim()
     if (!/^Result<.*,\s*String>$/.test(ret)) {
       add(file, `Tauri 命令 ${fnName} 必须返回 Result<..., String>，当前为 ${ret || '()'}`)
+    }
+  }
+}
+if (eventContractSource != null) {
+  for (const decl of rustStructDeclarations(rustProductionWithLiterals(eventContractSource))) {
+    if (/rename_all\s*=\s*"camelCase"/.test(decl.attributes)) {
+      add(eventContractFile, `一方事件 DTO ${decl.name} 必须使用 Rust snake_case，禁止 rename_all = "camelCase"`)
+    }
+  }
+}
+for (const file of ['src/lib/app-event.ts', 'src/lib/chat-stream-event.ts']) {
+  const source = readAt(file)
+  if (source == null) continue
+  for (const match of source.matchAll(/(?:exactObject|requireShape)\s*\([\s\S]{0,240}?\[([\s\S]*?)\]/g)) {
+    for (const keyMatch of match[1].matchAll(/['"]([a-z]+[A-Z][a-zA-Z0-9]*)['"]/g)) {
+      add(file, `一方事件 wire key 必须使用 snake_case，禁止 camelCase 字段 ${keyMatch[1]}`)
+    }
+  }
+  for (const match of source.matchAll(/export\s+interface\s+(\w+Event)\s*\{([\s\S]*?)\n\}/g)) {
+    for (const fieldMatch of match[2].matchAll(/^\s*(?:readonly\s+)?([a-z]+[A-Z][a-zA-Z0-9]*)\??\s*:/gm)) {
+      add(file, `一方事件接口 ${match[1]}.${fieldMatch[1]} 必须使用 snake_case`)
     }
   }
 }

@@ -331,24 +331,21 @@ export const ACTION_VARIANT = { defer: 'secondary', view: 'secondary', deny: 'de
  */
 export function useAttentionActions(onSelect: (conversationId: string) => Promise<boolean>) {
   const defer = useConversationStore((s) => s.deferAttention)
+  const dismiss = useConversationStore((s) => s.dismissAttention)
   const retireAnswered = useConversationStore((s) => s.retireAnsweredApproval)
   const markOrphaned = useConversationStore((s) => s.markApprovalOrphaned)
   const openPlanReview = usePlanReviewStore((s) => s.openReview)
 
-  // Retired in the store rather than remembered here, because for a delegated
-  // run nothing else will ever do it: the question is filed under the parent
-  // conversation and its result is emitted on the sub-agent's, so no event
-  // matches. See `retireAnsweredApproval`.
-  //
-  // Optimistic and not reversible, which is the honest reading of the failure:
-  // the backend only refuses once it has stopped holding that turn open, so the
-  // question is dead either way. `markApprovalOrphaned` is what makes the card
-  // say so.
+  // Dismiss the toast right away so it cannot be pressed twice, while keeping
+  // the transcript card linked to `approvalId` until the backend responds:
+  // acceptance advances the card to `approved` and clears its `approval_id`;
+  // refusal lets `markApprovalOrphaned` surface the backend reason on the card.
   const decide = (item: AttentionItem, send: () => Promise<void>) => {
-    retireAnswered(item.approvalId)
-    // The reason lands on the card, which is where the reader goes next: the
-    // notification that was pressed has already left the stack.
-    send().catch((err: unknown) => markOrphaned(item.approvalId, errorMessage(err)))
+    dismiss(item.approvalId)
+    send().then(
+      () => retireAnswered(item.approvalId),
+      (err: unknown) => markOrphaned(item.approvalId, errorMessage(err)),
+    )
   }
 
   return (item: AttentionItem, action: AttentionActionId) => {
