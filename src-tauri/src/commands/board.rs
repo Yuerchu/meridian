@@ -593,6 +593,13 @@ pub async fn start_board_task_review(
     request: BoardTaskReviewStartRequest,
 ) -> Result<BoardTaskReviewInfoResponse, String> {
     let services = app.services();
+    Box::pin(start_review(&services, request)).await
+}
+
+async fn start_review(
+    services: &Services,
+    request: BoardTaskReviewStartRequest,
+) -> Result<BoardTaskReviewInfoResponse, String> {
     let coord = services
         .board_collab
         .get()
@@ -622,11 +629,15 @@ pub async fn close_board_task_review(
     request: BoardTaskReviewCloseRequest,
 ) -> Result<(), String> {
     let services = app.services();
+    Box::pin(close_review(&services, &request.review_id)).await
+}
+
+async fn close_review(services: &Services, review_id: &str) -> Result<(), String> {
     let coord = services
         .board_collab
         .get()
         .ok_or_else(|| "board collaboration coordinator is not initialized".to_owned())?;
-    coord.close_review(&request.review_id).await
+    coord.close_review(review_id).await
 }
 
 #[tauri::command]
