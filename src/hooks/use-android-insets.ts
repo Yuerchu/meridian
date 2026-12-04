@@ -8,7 +8,7 @@ let currentImeBottom = 0
 const imeListeners = new Set<() => void>()
 
 function applyInsets(i: WindowInsetsEvent | WindowInsetsInfoResponse) {
-  const imeBottom = 'imeBottom' in i ? i.imeBottom : i.ime_bottom
+  const imeBottom = i.ime_bottom
   const s = document.documentElement.style
   s.setProperty('--native-inset-top', `${i.top}px`)
   s.setProperty('--native-inset-bottom', `${i.bottom}px`)

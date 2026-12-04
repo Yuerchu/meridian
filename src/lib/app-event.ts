@@ -61,7 +61,7 @@ export interface WindowInsetsEvent {
   right: number
   bottom: number
   left: number
-  imeBottom: number
+  ime_bottom: number
 }
 
 export type RemoteResyncEvent = Record<string, never>
@@ -372,13 +372,13 @@ export function parseVoiceModelDownloadDoneEvent(value: unknown): VoiceModelDown
 }
 
 export function parseWindowInsetsEvent(value: unknown): WindowInsetsEvent {
-  const event = exactObject(value, ['top', 'right', 'bottom', 'left', 'imeBottom'], 'insets-changed payload')
+  const event = exactObject(value, ['top', 'right', 'bottom', 'left', 'ime_bottom'], 'insets-changed payload')
   return {
     top: nonnegativeFiniteNumber(event.top, 'insets-changed payload.top'),
     right: nonnegativeFiniteNumber(event.right, 'insets-changed payload.right'),
     bottom: nonnegativeFiniteNumber(event.bottom, 'insets-changed payload.bottom'),
     left: nonnegativeFiniteNumber(event.left, 'insets-changed payload.left'),
-    imeBottom: nonnegativeFiniteNumber(event.imeBottom, 'insets-changed payload.imeBottom'),
+    ime_bottom: nonnegativeFiniteNumber(event.ime_bottom, 'insets-changed payload.ime_bottom'),
   }
 }
 
