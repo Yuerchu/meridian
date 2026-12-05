@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { hydrateBlocks, reconcileMessages, useConversationStore } from '@/stores/conversation-store'
+import { buildTurns } from '@/lib/turns'
 import { usePlanReviewStore } from '@/stores/plan-review-store'
 import { api } from '@/api'
 import type {
@@ -2598,5 +2599,73 @@ describe('streaming batch and session memory bounds', () => {
     store().handleMessageStart('c-del', 'a1', 't1')
     store().removeSession('c-del')
     expect(store().sessions['c-del']).toBeUndefined()
+  })
+})
+
+describe('hydrateBlocks + buildTurns with rotated ACP background calls', () => {
+  it('renders a finished turn as complete when a daemon call stays unfinished on an earlier row and spliced results stay local to their row', () => {
+    const messages: MessageInfoResponse[] = [
+      msg('u1', { role: 'user', turn_id: 't1', content: 'verify locally', sort_order: 1 }),
+      msg('a1', {
+        role: 'assistant',
+        turn_id: 't1',
+        sort_order: 2,
+        tool_calls: [
+          { id: 'call_bg', type: 'function', function: { name: 'run_command', arguments: '{"IsDaemon":true}' } },
+          {
+            id: 'call_a',
+            type: 'function',
+            function: { name: 'run_command', arguments: '{"CommandLine":"docker ps"}' },
+          },
+        ],
+      }),
+      msg('tr_a', {
+        role: 'tool',
+        turn_id: 't1',
+        tool_call_id: 'call_a',
+        tool_outcome: 'success',
+        content: 'containers',
+        sort_order: 3,
+      }),
+      msg('tr_bg', {
+        role: 'tool',
+        turn_id: 't1',
+        tool_call_id: 'call_bg',
+        tool_outcome: 'error',
+        content: 'canceled',
+        sort_order: 7,
+      }),
+      msg('a2', {
+        role: 'assistant',
+        turn_id: 't1',
+        sort_order: 4,
+        tool_calls: [{ id: 'call_b', type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+      }),
+      msg('tr_b', {
+        role: 'tool',
+        turn_id: 't1',
+        tool_call_id: 'call_b',
+        tool_outcome: 'success',
+        content: 'contents',
+        sort_order: 5,
+      }),
+      msg('a3', {
+        role: 'assistant',
+        turn_id: 't1',
+        sort_order: 6,
+        content: 'all verified',
+      }),
+    ]
+
+    const hydrated = hydrateBlocks(messages, [], [], [], [turnRecord('t1', 'done')])
+    const a1 = hydrated.find((m) => m.id === 'a1')!
+    const bgCard = (a1._blocks ?? []).find((b) => b.type === 'tool_call' && b.data.call_id === 'call_bg')
+    expect(bgCard?.type === 'tool_call' && bgCard.data.status).toBe('error')
+    expect(bgCard?.type === 'tool_call' && bgCard.data.result).toBe('canceled')
+
+    const turns = buildTurns(hydrated)
+    expect(turns).toHaveLength(1)
+    expect(turns[0]!.status).toBe('complete')
+    expect(turns[0]!.result?.text).toBe('all verified')
   })
 })

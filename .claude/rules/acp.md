@@ -204,6 +204,29 @@ the machines that want this already have node and a signed-in `claude`.
   the first, recording `assistant(A, B) → result A → result B`: two calls issued together,
   when B was in fact decided after seeing A's result. A serial dependency persisted as a
   parallel one. `import.rs` had the same hole from the same omission.
+
+  **ACP v1 background calls stay `in_progress` across later rounds, so `settled` alone is
+  too strict.** Neither `agy acp` 1.5.24 (which negotiates `protocolVersion: 1`, stamps no
+  `messageId` on chunks, and has no v2 `compaction_update` / `tool_call/cancel`) nor
+  `claude-agent-acp` guarantees every call finishes before the model moves on: an `IsDaemon`
+  or backgrounded `run_command`, or a background `Agent`, stays `in_progress` for dozens of
+  rounds or until turn end. Waiting for `all(calls)` to finish locked `OpenRow.settled` to
+  `false` for the entire rest of the turn, flattening every later call and the final answer
+  onto that first row so `lib/turns.ts` drew the finished turn as `interrupted`.
+
+  `Shared::rotate_round_if` therefore rotates on: `settled`; an explicit ACP `messageId`
+  change (on prose or reasoning); any `Text` arriving after a row already has `tool_calls`
+  (a stored row hydrates `content` before `tool_calls`, so post-tool prose on the same row
+  would always be placed before its tools); or a brand-new `ToolCall` arriving after the row
+  already has at least one `ToolResult` (keeping parallel siblings before the first result
+  and `a_thought_between_parallel_results_stays_on_the_same_round` intact). Late results for
+  calls rotated out to SQLite are matched via session-scoped `Shared::announced` and spliced
+  immediately after their owning assistant row's tool chain via
+  `db::sea::ops::message::splice_tool_result_after_assistant`, which preserves
+  `toolRowsByAssistant`'s per-round locality for `"0"`-reusing OpenAI gateways without
+  changing the frontend. ACP's `cancelled` terminal tool status maps to `ToolOutcome::Error`,
+  and `turn_context_for_call` resolves the call's owning assistant row so permission and
+  elicitation prompts still target the right card even after rotation.
 - **The model is read off the session's config options.** ACP has no model field; it
   carries the model as a configuration option whose `category` is `model`, present in the
   `session/new` response and re-sent as a `config_option_update` whenever it changes. That
