@@ -781,6 +781,29 @@ function keepAnswered(local: MessageViewModel, fresh: MessageViewModel): Message
   return carried ? { ...fresh, _blocks: blocks } : fresh
 }
 
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (!jsonEqual(a[i], b[i])) return false
+    }
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const ao = a as Record<string, unknown>
+  const bo = b as Record<string, unknown>
+  const aKeys = Object.keys(ao)
+  const bKeys = Object.keys(bo)
+  if (aKeys.length !== bKeys.length) return false
+  for (let i = 0; i < aKeys.length; i++) {
+    const k = aKeys[i]
+    if (!Object.prototype.hasOwnProperty.call(bo, k) || !jsonEqual(ao[k], bo[k])) return false
+  }
+  return true
+}
+
 /** Compares every persisted column, ignoring the front-end-only `_blocks`. Keys
  *  are read off the snapshot so columns the TS type does not declare yet still
  *  count. */
@@ -794,7 +817,7 @@ function sameStoredFields(a: MessageViewModel, b: MessageViewModel): boolean {
       key === 'context_items' ||
       key === 'tool_media'
     ) {
-      if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) return false
+      if (!jsonEqual(a[key], b[key])) return false
       continue
     }
     if (a[key] !== b[key]) return false
@@ -977,6 +1000,24 @@ export interface ConversationSession {
    *  apart from the one before it while it is still streaming, not only once
    *  it has been reloaded. */
   liveTriggers: Record<string, TurnTrigger>
+  /** Monotonic recency counter used for LRU eviction of idle session payloads. */
+  lastAccessedAt: number
+  /** True when the session was auto-created solely by a background stream event
+   *  (e.g. a delegated sub-agent) and never explicitly opened by a view. */
+  ephemeral: boolean
+}
+
+export interface StreamChunk {
+  convId: string
+  messageId: string
+  type: 'text' | 'reasoning'
+  content: string
+}
+
+const MAX_HYDRATED_SESSIONS = 5
+let sessionAccessSeq = 0
+function nextAccessSeq(): number {
+  return ++sessionAccessSeq
 }
 
 function defaultSession(): ConversationSession {
@@ -1005,7 +1046,106 @@ function defaultSession(): ConversationSession {
     switchingBranch: false,
     turns: [],
     liveTriggers: {},
+    lastAccessedAt: nextAccessSeq(),
+    ephemeral: false,
   }
+}
+
+function clearSessionPayload(session: ConversationSession): void {
+  session.messages = []
+  session.turns = []
+  session.branches = {}
+  session.acpNotices = []
+  session.pendingApprovals = {}
+  session.pendingAsks = {}
+  session.expandedPanels = {}
+  session.activeTodos = null
+  session.liveTriggers = {}
+  session.shellResultKeys = {}
+}
+
+function evictIdleSessionsDraft(state: ConversationStore): void {
+  const hydrated: Array<{ id: string; lastAccessedAt: number; evictable: boolean }> = []
+  for (const [id, session] of Object.entries(state.sessions)) {
+    if (session.messages.length === 0 && session.turns.length === 0) continue
+    const protectedSession =
+      id === state.activeId ||
+      session.streaming ||
+      session.activeShellTurnId !== null ||
+      (state.watchedSessions[id] ?? 0) > 0
+    hydrated.push({ id, lastAccessedAt: session.lastAccessedAt, evictable: !protectedSession })
+  }
+  if (hydrated.length <= MAX_HYDRATED_SESSIONS) return
+  let excess = hydrated.length - MAX_HYDRATED_SESSIONS
+  const evictable = hydrated.filter((entry) => entry.evictable).sort((a, b) => a.lastAccessedAt - b.lastAccessedAt)
+  for (const entry of evictable) {
+    if (excess <= 0) break
+    const session = state.sessions[entry.id]
+    if (session) clearSessionPayload(session)
+    excess -= 1
+  }
+}
+
+/**
+ * Applies a batch of streaming text/reasoning chunks in a single shallow copy,
+ * avoiding Immer proxy creation and recursive `autoFreeze` on the 24 ms hot path.
+ */
+function applyStreamChunks(state: ConversationStore, chunks: readonly StreamChunk[]): ConversationStore {
+  if (chunks.length === 0) return state
+  let nextSessions: Record<string, ConversationSession> | null = null
+  const clonedSessions = new Set<string>()
+  const clonedMessages = new Map<string, Set<number>>()
+
+  for (const chunk of chunks) {
+    const sessions = nextSessions ?? state.sessions
+    const existing = sessions[chunk.convId]
+    if (!existing) continue
+    const idx = findAssistantMsg(existing.messages, chunk.messageId)
+    if (idx < 0) continue
+
+    if (!nextSessions) nextSessions = { ...state.sessions }
+    let session = nextSessions[chunk.convId]
+    if (!clonedSessions.has(chunk.convId)) {
+      session = { ...session, messages: session.messages.slice(), retry: null }
+      nextSessions[chunk.convId] = session
+      clonedSessions.add(chunk.convId)
+    } else if (session.retry !== null) {
+      session.retry = null
+    }
+
+    let msgSet = clonedMessages.get(chunk.convId)
+    if (!msgSet) {
+      msgSet = new Set<number>()
+      clonedMessages.set(chunk.convId, msgSet)
+    }
+
+    let target = session.messages[idx]
+    if (!msgSet.has(idx)) {
+      target = { ...target, _blocks: target._blocks ? target._blocks.slice() : [] }
+      session.messages[idx] = target
+      msgSet.add(idx)
+    }
+
+    const blocks = target._blocks!
+    const lastIdx = blocks.length - 1
+    const last = lastIdx >= 0 ? blocks[lastIdx] : undefined
+    if (chunk.type === 'text') {
+      if (last?.type === 'text') {
+        blocks[lastIdx] = { type: 'text', text: last.text + chunk.content }
+      } else {
+        blocks.push({ type: 'text', text: chunk.content })
+      }
+      target.content += chunk.content
+    } else {
+      if (last?.type === 'thinking') {
+        blocks[lastIdx] = { type: 'thinking', text: last.text + chunk.content }
+      } else {
+        blocks.push({ type: 'thinking', text: chunk.content })
+      }
+    }
+  }
+
+  return nextSessions ? { ...state, sessions: nextSessions } : state
 }
 
 /**
@@ -1264,6 +1404,10 @@ export interface ConversationStore {
   activeProjectId: string | null
 
   sessions: Record<string, ConversationSession>
+  /** Reference counts for sessions actively observed outside `activeId`
+   *  (e.g. an open `SubAgentSheet` or visible board columns), protecting them
+   *  from LRU eviction and allowing post-turn snapshot refreshes. */
+  watchedSessions: Record<string, number>
 
   /** How many iterations each delegated run has taken, keyed by the run's turn.
    *
@@ -1333,6 +1477,12 @@ export interface ConversationStore {
   resyncAfterReconnect: () => Promise<void>
 
   ensureSession: (convId: string) => void
+  /** Register an active observer for `convId` (returns cleanup). */
+  watchSession: (convId: string) => () => void
+  /** Drop a deleted conversation's session from memory. */
+  removeSession: (convId: string) => void
+  /** Evict hydrated payloads from oldest idle sessions past the LRU cap. */
+  evictInactiveSessions: () => void
   /** Reload the active path and live shell lease. False means a newer event
    *  superseded the response before it could be applied. */
   loadMessages: (convId: string) => Promise<boolean>
@@ -1355,6 +1505,7 @@ export interface ConversationStore {
   finishShellCommand: (result: UserCommandResultResponse) => void
   handleMessageStart: (convId: string, messageId: string, turnId?: string, trigger?: TurnTrigger) => void
   handleUserMessage: (convId: string, messageId: string, content: string) => void
+  handleStreamChunks: (chunks: readonly StreamChunk[]) => void
   handleText: (convId: string, messageId: string, content: string) => void
   handleReasoning: (convId: string, messageId: string, content: string) => void
   handleToolCall: (convId: string, messageId: string, callId: string, toolName: string, args: string) => void
@@ -1523,20 +1674,37 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
   navigationStack: [],
   activeProjectId: null,
   sessions: {},
+  watchedSessions: {},
 
   setActiveId: (id) => {
     // A sideways move, so the way back to wherever the reader had drilled down
     // from no longer means anything.
-    set({ activeId: id, navigationStack: [] })
+    set(
+      produce((state: ConversationStore) => {
+        state.activeId = id
+        state.navigationStack = []
+        if (id && state.sessions[id]) {
+          state.sessions[id].lastAccessedAt = nextAccessSeq()
+          state.sessions[id].ephemeral = false
+        }
+        evictIdleSessionsDraft(state)
+      }),
+    )
     if (id) get().markSeen(id)
   },
 
   openConversation: (id) => {
-    const { activeId } = get()
-    set((s) => ({
-      activeId: id,
-      navigationStack: activeId ? [...s.navigationStack, activeId] : s.navigationStack,
-    }))
+    set(
+      produce((state: ConversationStore) => {
+        if (state.activeId) state.navigationStack.push(state.activeId)
+        state.activeId = id
+        if (state.sessions[id]) {
+          state.sessions[id].lastAccessedAt = nextAccessSeq()
+          state.sessions[id].ephemeral = false
+        }
+        evictIdleSessionsDraft(state)
+      }),
+    )
     get().markSeen(id)
   },
 
@@ -1544,7 +1712,17 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     const stack = get().navigationStack
     const to = stack[stack.length - 1]
     if (!to) return
-    set({ activeId: to, navigationStack: stack.slice(0, -1) })
+    set(
+      produce((state: ConversationStore) => {
+        state.activeId = to
+        state.navigationStack = state.navigationStack.slice(0, -1)
+        if (state.sessions[to]) {
+          state.sessions[to].lastAccessedAt = nextAccessSeq()
+          state.sessions[to].ephemeral = false
+        }
+        evictIdleSessionsDraft(state)
+      }),
+    )
     get().markSeen(to)
   },
 
@@ -1617,7 +1795,52 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
       produce((state: ConversationStore) => {
         if (!state.sessions[convId]) {
           state.sessions[convId] = defaultSession()
+        } else {
+          state.sessions[convId].lastAccessedAt = nextAccessSeq()
+          state.sessions[convId].ephemeral = false
         }
+      }),
+    )
+  },
+
+  watchSession: (convId) => {
+    set(
+      produce((state: ConversationStore) => {
+        state.watchedSessions[convId] = (state.watchedSessions[convId] ?? 0) + 1
+        if (state.sessions[convId]) {
+          state.sessions[convId].lastAccessedAt = nextAccessSeq()
+          state.sessions[convId].ephemeral = false
+        }
+      }),
+    )
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      set(
+        produce((state: ConversationStore) => {
+          const next = (state.watchedSessions[convId] ?? 0) - 1
+          if (next <= 0) delete state.watchedSessions[convId]
+          else state.watchedSessions[convId] = next
+          evictIdleSessionsDraft(state)
+        }),
+      )
+    }
+  },
+
+  removeSession: (convId) => {
+    set(
+      produce((state: ConversationStore) => {
+        delete state.sessions[convId]
+        delete state.watchedSessions[convId]
+      }),
+    )
+  },
+
+  evictInactiveSessions: () => {
+    set(
+      produce((state: ConversationStore) => {
+        evictIdleSessionsDraft(state)
       }),
     )
   },
@@ -1672,9 +1895,12 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         // Only the read's own failure. `error` is somebody's action failing,
         // and a reload is what follows one — see its declaration.
         session.loadError = null
+        session.lastAccessedAt = nextAccessSeq()
+        session.ephemeral = false
         adoptLiveTurn(session, snap.turns)
         applyPendingApprovals(session, snap.pending_approvals)
         applyPlanReviewAttention(state, convId, snap.plan_reviews)
+        evictIdleSessionsDraft(state)
         applied = true
       }),
     )
@@ -1860,7 +2086,9 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
           state.subAgentSteps[turnId] += 1
         }
         if (!state.sessions[convId]) {
-          state.sessions[convId] = defaultSession()
+          const created = defaultSession()
+          created.ephemeral = convId !== state.activeId && !(state.watchedSessions[convId] > 0)
+          state.sessions[convId] = created
         }
         const session = state.sessions[convId]
         if (turnId && trigger) session.liveTriggers[turnId] = trigger
@@ -1981,47 +2209,16 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     )
   },
 
+  handleStreamChunks: (chunks) => {
+    set((state) => applyStreamChunks(state, chunks))
+  },
+
   handleText: (convId, messageId, content) => {
-    set(
-      produce((state: ConversationStore) => {
-        const session = state.sessions[convId]
-        if (!session) return
-        const idx = findAssistantMsg(session.messages, messageId)
-        if (idx < 0) return
-        const target = session.messages[idx]
-        const blocks = target._blocks ?? []
-        const last = blocks[blocks.length - 1]
-        if (last?.type === 'text') {
-          last.text += content
-        } else {
-          blocks.push({ type: 'text', text: content })
-        }
-        target._blocks = blocks
-        target.content += content
-        session.retry = null
-      }),
-    )
+    set((state) => applyStreamChunks(state, [{ convId, messageId, type: 'text', content }]))
   },
 
   handleReasoning: (convId, messageId, content) => {
-    set(
-      produce((state: ConversationStore) => {
-        const session = state.sessions[convId]
-        if (!session) return
-        const idx = findAssistantMsg(session.messages, messageId)
-        if (idx < 0) return
-        const target = session.messages[idx]
-        const blocks = target._blocks ?? []
-        const last = blocks[blocks.length - 1]
-        if (last?.type === 'thinking') {
-          last.text += content
-        } else {
-          blocks.push({ type: 'thinking', text: content })
-        }
-        target._blocks = blocks
-        session.retry = null
-      }),
-    )
+    set((state) => applyStreamChunks(state, [{ convId, messageId, type: 'reasoning', content }]))
   },
 
   handleToolCall: (convId, messageId, callId, toolName, args) => {
@@ -2758,6 +2955,36 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
         }
       }),
     )
+    // Decide whether anyone is actively looking at this conversation. Ephemeral
+    // background runs (like finished delegated sub-agents) and off-screen
+    // conversations do not need an immediate full-transcript snapshot reload —
+    // opening them later calls `loadMessages`.
+    let shouldReload = true
+    set(
+      produce((state: ConversationStore) => {
+        const session = state.sessions[convId]
+        if (!session) {
+          shouldReload = false
+          return
+        }
+        const observed =
+          convId === state.activeId ||
+          (state.watchedSessions[convId] ?? 0) > 0 ||
+          (!session.ephemeral && state.activeId === null)
+        if (session.ephemeral && !observed) {
+          shouldReload = false
+          const isTopLevel = state.conversations.some((c) => c.id === convId)
+          if (isTopLevel) clearSessionPayload(session)
+          else delete state.sessions[convId]
+          return
+        }
+        if (!observed) {
+          shouldReload = false
+          evictIdleSessionsDraft(state)
+        }
+      }),
+    )
+    if (!shouldReload) return
     // The whole snapshot, not just the messages: a turn that regenerated an
     // answer has just created a branch point, and the pager for it has to
     // appear now rather than the next time the conversation is opened. The turn

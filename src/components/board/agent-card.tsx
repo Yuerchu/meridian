@@ -19,7 +19,7 @@ import { useConversationStore, type AttentionItem } from '@/stores/conversation-
 import { useBoardStore } from '@/stores/board-store'
 import { usePlanReviewStore } from '@/stores/plan-review-store'
 import type { BoardReviewKind, BoardReviewStatus, BoardTaskInfoResponse, ToolCallDisplay } from '@/types'
-import type { AgentState } from './agent-state'
+import { agentStateOf, type AgentState } from './agent-state'
 import { ConversationComposer, StartComposer } from './card-composer'
 import { InlineDecision } from './inline-decision'
 import { StateIcon } from './state-icon'
@@ -126,6 +126,7 @@ export async function settleAfterCardDeleted(conversationId: string | null) {
   await reloadBoard()
   if (conversationId === null) return
   await useConversationStore.getState().refreshConversations()
+  useConversationStore.getState().removeSession(conversationId)
   if (useConversationStore.getState().activeId === conversationId) {
     useConversationStore.getState().setActiveId(null)
   }
@@ -133,7 +134,7 @@ export async function settleAfterCardDeleted(conversationId: string | null) {
 
 export interface AgentCardProps {
   task: BoardTaskInfoResponse
-  state: AgentState
+  cardAttention: readonly AttentionItem[]
   expanded: boolean
   focused: boolean
   onToggle: () => void
@@ -157,7 +158,7 @@ function reviewBadgeTone(status: BoardReviewStatus): 'accent' | 'warning' | 'suc
 
 export function AgentCard({
   task,
-  state,
+  cardAttention,
   expanded,
   focused,
   onToggle,
@@ -167,6 +168,8 @@ export function AgentCard({
 }: AgentCardProps) {
   const { t } = useTranslation()
   const conversationId = task.conversation_id
+  const session = useConversationStore((s) => (conversationId === null ? undefined : s.sessions[conversationId]))
+  const state = agentStateOf(t, task, session, cardAttention)
   const reviews = useBoardStore((s) => s.reviews)
   const locks = useBoardStore((s) => s.locks)
   const attention = useConversationStore((s) => s.attention)

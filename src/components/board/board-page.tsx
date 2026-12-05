@@ -35,6 +35,7 @@ const MIN_LANE_WIDTH = 304
 interface Card {
   task: BoardTaskInfoResponse
   state: AgentState
+  attention: AttentionItem[]
 }
 
 export function BoardPage({ onOpenConversation }: { onOpenConversation: (conversationId: string) => void }) {
@@ -50,8 +51,23 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
   const setExpanded = useBoardStore((s) => s.setExpanded)
   const focused = useBoardStore((s) => s.focused)
   const setFocused = useBoardStore((s) => s.setFocused)
-  const sessions = useConversationStore((s) => s.sessions)
+  // Subscribe only to turn/streaming transitions for board tasks, never the
+  // entire `sessions` map — streaming text chunks in any conversation must not
+  // re-render the whole board.
+  const boardSessionSig = useConversationStore((s) => {
+    let sig = ''
+    for (const task of tasks) {
+      const id = task.conversation_id
+      if (!id) continue
+      const sess = s.sessions[id]
+      if (!sess) continue
+      const last = sess.turns.length > 0 ? sess.turns[sess.turns.length - 1] : undefined
+      sig += `${id}:${sess.streaming ? 1 : 0}:${last?.id ?? ''}:${last?.status ?? ''}:${last?.ended_at ?? ''};`
+    }
+    return sig
+  })
   const attention = useConversationStore((s) => s.attention)
+  const watchSession = useConversationStore((s) => s.watchSession)
   const [draft, setDraft] = useState<BoardStage | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -62,7 +78,24 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
     void useBoardStore.getState().load()
   }, [])
 
+  // Keep conversations in open columns watched so LRU eviction does not drop
+  // visible cards and finished turns refresh their status immediately.
+  useEffect(() => {
+    const openSet = new Set(openColumns)
+    const releases: Array<() => void> = []
+    for (const task of tasks) {
+      if (task.conversation_id !== null && openSet.has(task.stage)) {
+        releases.push(watchSession(task.conversation_id))
+      }
+    }
+    return () => {
+      for (const release of releases) release()
+    }
+  }, [tasks, openColumns, watchSession])
+
   const cards: Card[] = useMemo(() => {
+    void boardSessionSig
+    const sessions = useConversationStore.getState().sessions
     const byConversation = new Map<string, AttentionItem[]>()
     for (const item of Object.values(attention)) {
       const list = byConversation.get(item.conversationId) ?? []
@@ -78,6 +111,7 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
       ]
       return {
         task,
+        attention: cardAttention,
         state: agentStateOf(
           t,
           task,
@@ -86,7 +120,7 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
         ),
       }
     })
-  }, [tasks, reviews, sessions, attention, t])
+  }, [tasks, reviews, boardSessionSig, attention, t])
 
   const waiting = useMemo(
     () => cards.filter((c) => needsPerson(c.state)).sort((a, b) => askedAtOf(a.state) - askedAtOf(b.state)),
@@ -248,7 +282,7 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
                         <AgentCard
                           key={item.task.id}
                           task={item.task}
-                          state={item.state}
+                          cardAttention={item.attention}
                           expanded={expanded.includes(item.task.id)}
                           focused={focused === item.task.id}
                           onToggle={() => {

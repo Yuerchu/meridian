@@ -752,7 +752,7 @@ function BubbleKeys({
 
 const NO_FOLDS: FoldedCalls[] = []
 
-function AssistantBubble({
+const AssistantBubble = React.memo(function AssistantBubble({
   bubble,
   header,
   workingLabel,
@@ -777,6 +777,10 @@ function AssistantBubble({
     bubble.kind === 'text' ? bubble.text : '',
     bubble.kind === 'text' && bubble.isStreaming,
   )
+  // Memoized so `MarkdownContent`'s `React.memo` stays intact across streaming
+  // frames instead of invalidating on a fresh `<SentAt />` element every 24 ms.
+  const hasFolds = folded.length > 0
+  const trailer = useMemo(() => (hasFolds ? null : <SentAt at={bubble.createdAt} />), [hasFolds, bubble.createdAt])
 
   if (bubble.kind === 'sticker') {
     return (
@@ -877,7 +881,6 @@ function AssistantBubble({
     )
   }
   const hasKeys = bubble.thinking.length > 0 || bubble.tools.length > 0
-  const hasFolds = folded.length > 0
   const fullWidth = hasKeys || hasFolds
   return (
     // A bubble with a keyboard takes the column's width, so its keys have
@@ -902,7 +905,7 @@ function AssistantBubble({
           blockId={bubble.key}
           // With badges the time moves out of the last paragraph and on to
           // their row, where it is the right-hand end of the footer.
-          trailer={hasFolds ? null : <SentAt at={bubble.createdAt} />}
+          trailer={trailer}
         />
         {hasFolds && (
           <FoldRow
@@ -918,7 +921,7 @@ function AssistantBubble({
       <BubbleKeys bubble={bubble} renderError={renderError} />
     </Bubble>
   )
-}
+})
 
 export interface AssistantGroupViewProps {
   group: AssistantGroup
@@ -990,10 +993,13 @@ export const AssistantGroupView = React.memo(function AssistantGroupView({
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null)
   const [showSelectText, setShowSelectText] = useState(false)
   const coarse = isCoarsePointer()
-  const renderError = (
-    <div data-slot="render-error" className="m-message-item__render-error">
-      {t('chat.renderError')}
-    </div>
+  const renderError = useMemo(
+    () => (
+      <div data-slot="render-error" className="m-message-item__render-error">
+        {t('chat.renderError')}
+      </div>
+    ),
+    [t],
   )
 
   const { confirm, confirmDialog } = useConfirm()

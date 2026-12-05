@@ -24,6 +24,11 @@ export interface ThinkingStateProps extends Omit<AriaDisclosureProps, "children"
   status: "thinking" | "done" | "stopped";
   /** 思考耗时（秒）。未传入时在思考中从挂载起按秒计时，结束时定格。 */
   duration?: number;
+  /**
+   * 折叠态是否保持推理正文挂载在 DOM 中；默认为 `false`，折叠时不挂载正文节点。
+   * @default false
+   */
+  keepMounted?: boolean;
   /** 推理过程正文，支持在思考中流式追加；未传入时不显示展开按钮。 */
   children?: ReactNode;
   /** 自定义根元素类名。 */
@@ -35,7 +40,7 @@ export interface ThinkingStateProps extends Omit<AriaDisclosureProps, "children"
  *
  * @promote status, duration, isExpanded, defaultExpanded, onExpandedChange
  */
-export function ThinkingState({ status, duration, children, className, isExpanded, defaultExpanded, onExpandedChange, ...props }: ThinkingStateProps) {
+export function ThinkingState({ status, duration, keepMounted = false, children, className, isExpanded, defaultExpanded, onExpandedChange, ...props }: ThinkingStateProps) {
   const t = useStrings(thinkingStateStrings);
   const { formatDuration } = useFormatDuration();
   const isThinking = status === "thinking";
@@ -79,6 +84,7 @@ export function ThinkingState({ status, duration, children, className, isExpande
   // 思考中推理过程不断追加：保持滚到最新一行；超出 4 行时顶部才淡出（不够 4 行时第一行不该变淡）
   const [overflowing, setOverflowing] = useState(false);
   useLayoutEffect(() => {
+    if (!expanded) return;
     const node = panelRef.current;
     if (!node) return;
     setOverflowing(clamped && node.scrollHeight > node.clientHeight + 1);
@@ -107,7 +113,7 @@ export function ThinkingState({ status, duration, children, className, isExpande
         <div className="ui-thinking-state__trigger">{content}</div>
       )}
       <DisclosurePanel className="ui-thinking-state__panel">
-        {hasReasoning ? (
+        {hasReasoning && (expanded || keepMounted) ? (
           <div
             ref={panelRef}
             className="ui-thinking-state__content"

@@ -44,6 +44,16 @@ export const RevealHostContext = createContext<RevealHost>({
  * swapped — resumes from here instead of being taken for a new one.
  */
 const drawn = new Map<string, number>()
+const MAX_DRAWN_ENTRIES = 500
+
+function recordDrawn(key: string, length: number) {
+  drawn.delete(key)
+  drawn.set(key, length)
+  if (drawn.size > MAX_DRAWN_ENTRIES) {
+    const oldest = drawn.keys().next().value
+    if (oldest !== undefined) drawn.delete(oldest)
+  }
+}
 
 /** A cut that does not split a surrogate pair, which would draw half an emoji. */
 function cut(text: string, length: number): string {
@@ -122,7 +132,7 @@ export function useRevealedText(
       const active = pacer.current
       if (!active) return
       const { shown: next, done } = active.frame(time / 1000)
-      drawn.set(key, next)
+      recordDrawn(key, next)
       if (done) {
         pacer.current = null
         drawn.delete(key)

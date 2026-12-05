@@ -16,7 +16,17 @@ import type { ChatStreamEvent } from '@/types'
 // stop deleted the first one's start time and the "this took a while" notice
 // went to whichever turn happened to finish first.
 const streamStartTimes = new Map<string, number>()
+const MAX_STREAM_START_TIMES = 200
 const LONG_STREAM_THRESHOLD_MS = 30_000
+
+function recordStreamStart(key: string, startedAt: number) {
+  streamStartTimes.delete(key)
+  streamStartTimes.set(key, startedAt)
+  if (streamStartTimes.size > MAX_STREAM_START_TIMES) {
+    const oldest = streamStartTimes.keys().next().value
+    if (oldest !== undefined) streamStartTimes.delete(oldest)
+  }
+}
 
 // Text/reasoning chunks arrive far faster than the screen refreshes; applying
 // each one individually makes every token re-render the chat. Buffer them and
@@ -31,15 +41,8 @@ function flushChunks() {
     chunkFlushTimer = null
   }
   if (chunkQueue.length === 0) return
-  const store = useConversationStore.getState()
-  for (const c of chunkQueue) {
-    if (c.type === 'text') {
-      store.handleText(c.convId, c.messageId, c.content)
-    } else {
-      store.handleReasoning(c.convId, c.messageId, c.content)
-    }
-  }
-  chunkQueue.length = 0
+  const batch = chunkQueue.splice(0, chunkQueue.length)
+  useConversationStore.getState().handleStreamChunks(batch)
 }
 
 function enqueueChunk(convId: string, messageId: string, type: 'text' | 'reasoning', content: string) {
@@ -123,7 +126,7 @@ export function useGlobalEventListener() {
         // conversation from sharing a timer.
         const streamKey = p.turn_id
         if (!streamStartTimes.has(streamKey)) {
-          streamStartTimes.set(streamKey, Date.now())
+          recordStreamStart(streamKey, Date.now())
         }
         store.handleMessageStart(convId, p.message_id, p.turn_id, p.trigger)
         return

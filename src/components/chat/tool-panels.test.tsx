@@ -358,7 +358,7 @@ describe('every panel opens the same way', () => {
     ['ask_user', { questions: [{ id: 'q', question: 'Which one?' }] }, 'orphaned' as const],
     ['enter_plan', { reason: 'a big change' }, 'pending' as const],
     ['exit_plan', { plan: '## Summary\n\nRefactor auth.' }, 'pending' as const],
-  ])('insets every section %s draws inside a bubble', (name, args, status) => {
+  ])('insets every section %s draws inside a bubble', async (name, args, status) => {
     const toolCallBlockCss = readFileSync(resolve(process.cwd(), 'src/components/chat/tool-call-block.css'), 'utf8')
     const chatToolCss = readFileSync(
       resolve(process.cwd(), 'src/components/yuerchu-ui/components/chat-tool/chat-tool.css'),
@@ -367,6 +367,10 @@ describe('every panel opens the same way', () => {
     expect(toolCallBlockCss).toMatch(/\.m-tool-call-block__bubble-section\s*\{[^}]*padding:\s*10px var\(--space-3\)/s)
     expect(chatToolCss).toMatch(/\.ui-chat-tool__panel-footer\s*\{[^}]*padding:\s*var\(--space-2\) var\(--space-3\)/s)
     const { container } = inBubble(<ToolCallBlock data={call(name, args, status)} />)
+    const trigger = container.querySelector<HTMLElement>('[data-slot="chat-tool-trigger"]')
+    if (trigger?.getAttribute('aria-expanded') === 'false') {
+      await userEvent.click(trigger)
+    }
     const sections = [...panel(container).children] as HTMLElement[]
     expect(sections.length).toBeGreaterThan(0)
     for (const section of sections) {
