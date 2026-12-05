@@ -30,6 +30,7 @@
                have left; the MSI's own are in the File table already. -->
           <RemoveFile Id="IMEStaleDlls" Name="fastime_tsf*.dll" On="uninstall" />
           <RemoveFile Id="IMEStaleLegacyDlls" Name="meridian_ime_tsf*.dll" On="uninstall" />
+          <RemoveFile Id="IMEStaleLegacyHost" Name="meridian-ime-host.exe" On="both" />
           <RemoveFolder Id="IMEDIR" On="uninstall" />
         </Component>
         <Component Id="IMEIconFile" Guid="*" Win64="yes">
@@ -102,6 +103,8 @@
          one about to be overwritten. Killed rather than asked to close: it
          has no window to receive the message. -->
     <util:CloseApplication Id="IMECloseHost" Target="fastime-host.exe"
+                           CloseMessage="no" TerminateProcess="0" RebootPrompt="no" />
+    <util:CloseApplication Id="IMECloseLegacyHost" Target="meridian-ime-host.exe"
                            CloseMessage="no" TerminateProcess="0" RebootPrompt="no" />
 
     <!-- AppContainer processes (UWP apps, the Store builds of things) load the
