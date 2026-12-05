@@ -23,6 +23,7 @@
 !include Sections.nsh
 
 !define IME_HOST "fastime-host.exe"
+!define IME_LEGACY_HOST "meridian-ime-host.exe"
 !define IME_DIR "$INSTDIR\ime"
 ; Where build.rs staged the artifacts: this file is src-tauri/nsis/, the
 ; staging directory is src-tauri/resources/ime/. Resolved at compile time
@@ -62,6 +63,8 @@
 ; common case. Same plugin call the template makes for the main binary.
 !macro IMEKillHost
   nsis_tauri_utils::KillProcess "${IME_HOST}"
+  Pop $R0
+  nsis_tauri_utils::KillProcess "${IME_LEGACY_HOST}"
   Pop $R0
 !macroend
 
@@ -135,6 +138,10 @@ Function IMEPruneOldDlls
     FindNext $R0 $R1
   ${Loop}
   FindClose $R0
+  ${If} ${FileExists} "${IME_DIR}\${IME_LEGACY_HOST}"
+    DetailPrint "Removing legacy input method host ${IME_LEGACY_HOST}"
+    Delete /REBOOTOK "${IME_DIR}\${IME_LEGACY_HOST}"
+  ${EndIf}
   Pop $R1
   Pop $R0
 FunctionEnd
