@@ -103,42 +103,47 @@ describe('creating a conversation from the welcome composer', () => {
 
   it('removes an empty conversation and keeps the draft unsent when a first-turn preference cannot be saved', async () => {
     const preferenceError = new Error('mode write failed')
-    let finishLastWrite!: () => void
-    apiMocks.conversations.update.mockImplementation((req: Record<string, unknown>) => {
-      if ('mode' in req) return Promise.reject(preferenceError)
-      if ('accept_edits' in req) {
-        return new Promise<void>((resolve) => {
-          finishLastWrite = resolve
-        })
-      }
-      return Promise.resolve(undefined)
-    })
+    apiMocks.conversations.update.mockRejectedValueOnce(preferenceError)
     await renderApp()
 
-    let creation!: Promise<void>
     await act(async () => {
-      creation = shellCapture.props!.onCreateWithDraft(draft)
-      await Promise.resolve()
-    })
-
-    await waitFor(() =>
-      expect(apiMocks.conversations.update).toHaveBeenCalledWith(expect.objectContaining({ mode: 'plan' })),
-    )
-    // Deletion waits for every preference write to stop touching the row.
-    expect(apiMocks.conversations.delete).not.toHaveBeenCalled()
-
-    await act(async () => {
-      finishLastWrite()
-      await expect(creation).rejects.toBe(preferenceError)
+      await expect(shellCapture.props!.onCreateWithDraft(draft)).rejects.toBe(preferenceError)
     })
 
     expect(apiMocks.conversations.create).toHaveBeenCalledTimes(1)
+    expect(apiMocks.conversations.update).toHaveBeenCalledTimes(1)
+    expect(apiMocks.conversations.update).toHaveBeenCalledWith({
+      id: 'conversation-new',
+      assistant_id: 'assistant-1',
+      thinking_level: 'high',
+      fast_mode: true,
+      mode: 'plan',
+      accept_edits: true,
+    })
     expect(apiMocks.conversations.delete).toHaveBeenCalledWith({ id: 'conversation-new' })
     expect(apiMocks.conversations.list).toHaveBeenCalledTimes(2)
     expect(useConversationStore.getState().activeId).toBeNull()
     expect(shellCapture.props?.pendingDraft).toBeNull()
     expect(screen.getByTestId('app-shell')).toHaveAttribute('data-active-id', '')
     expect(screen.getByTestId('app-shell')).toHaveAttribute('data-pending-draft', 'no')
+  })
+
+  it('persists all welcome-page preferences in a single update call without contending on the conversation lock', async () => {
+    await renderApp()
+
+    await act(async () => {
+      await expect(shellCapture.props!.onCreateWithDraft(draft)).resolves.toBeUndefined()
+    })
+
+    expect(apiMocks.conversations.update).toHaveBeenCalledTimes(1)
+    expect(apiMocks.conversations.update).toHaveBeenCalledWith({
+      id: 'conversation-new',
+      assistant_id: 'assistant-1',
+      thinking_level: 'high',
+      fast_mode: true,
+      mode: 'plan',
+      accept_edits: true,
+    })
   })
 
   it('enters the new conversation with the original draft even when the sidebar refresh fails', async () => {
