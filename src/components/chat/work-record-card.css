@@ -1,0 +1,96 @@
+@layer components {
+  .m-work-record__card {
+    display: flex;
+    width: min(100%, 340px);
+    min-width: 240px;
+    flex-direction: column;
+    padding: var(--space-3) var(--space-3) var(--space-2);
+    border: 1px solid var(--ui-bubble-edge, transparent);
+    text-align: start;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+
+  .m-work-record__card[data-pressed]:not([data-disabled]) {
+    background-color: color-mix(in srgb, var(--ui-bubble-fill, var(--surface-muted)), var(--text) 8%);
+  }
+
+  .m-work-record__card[data-focus-visible] {
+    outline: var(--focus-ring);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+
+  .m-work-record__title {
+    font: var(--text-body-medium);
+    color: var(--ui-bubble-ink, var(--text));
+  }
+
+  .m-work-record__preview {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    margin-top: var(--space-1);
+  }
+
+  .m-work-record__line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--text-caption);
+    color: var(--text-secondary);
+  }
+
+  .m-work-record__line[data-tone='danger'] {
+    color: var(--danger-fg);
+  }
+
+  .m-work-record__footer {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid color-mix(in srgb, var(--ui-bubble-ink, var(--text)) 10%, transparent);
+  }
+
+  .m-work-record__meta {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 2px;
+    font: var(--text-caption);
+    color: var(--text-secondary);
+  }
+
+  .m-work-record__chevron {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+  }
+
+  .m-work-record__drawer-meta {
+    display: block;
+    font: var(--text-caption);
+    color: var(--text-secondary);
+  }
+
+  .m-work-record__drawer-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    margin: calc(-1 * var(--space-3)) calc(-1 * var(--ui-drawer-padding)) calc(-1 * var(--ui-drawer-padding));
+    padding: var(--space-4) var(--ui-drawer-padding);
+    border-block-start: 1px solid var(--border);
+  }
+
+  .m-work-record__drawer-list {
+    min-width: 0;
+  }
+}

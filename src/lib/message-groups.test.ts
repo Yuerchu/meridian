@@ -525,3 +525,105 @@ describe('foldKindOf — a command still running in the background', () => {
     expect(foldKindOf({ ...call('read_file', { path: 'a.png' }), media: [] })).toBe('files')
   })
 })
+
+describe('buildAssistantGroups — QQ-style merged work records', () => {
+  const read = (path: string): ContentBlock => {
+    seq += 1
+    return {
+      type: 'tool_call',
+      data: {
+        call_id: `read-${seq}`,
+        tool_name: 'read_file',
+        arguments: JSON.stringify({ path }),
+        status: 'completed',
+      },
+    }
+  }
+
+  it('collapses 2+ consecutive settled intermediate work bubbles into a single record bubble', () => {
+    const { groups } = groupsOf([
+      msg('assistant', {
+        _blocks: [thinking('step 1'), tool('search_files'), tool('search_files', 'error')],
+        created_at: 1000,
+      }),
+      msg('assistant', { _blocks: [thinking('step 2'), read('a.ts'), read('b.ts')], created_at: 2000 }),
+      msg('assistant', { _blocks: [thinking('step 3'), tool('run_command')], created_at: 3000 }),
+      msg('assistant', { _blocks: [text('All done.')], created_at: 4000 }),
+    ])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].bubbles.map((b) => b.kind)).toEqual(['record', 'text'])
+    expect(groups[0].bubbles.map((b) => b.position)).toEqual(['first', 'last'])
+    const record = groups[0].bubbles[0]
+    if (record.kind !== 'record') throw new Error('expected record bubble')
+    expect(record.steps).toHaveLength(3)
+    expect(record.steps.map((s) => s.position)).toEqual(['first', 'middle', 'last'])
+    expect(record.createdAt).toBe(3000)
+    expect(bubbleCopyText(record)).toBeNull()
+  })
+
+  it('keeps live streaming thinking and running or pending tools outside the merged record', () => {
+    const liveThinking = groupsOf(
+      [
+        msg('assistant', { _blocks: [thinking('t1'), read('a.ts')] }),
+        msg('assistant', { _blocks: [thinking('t2'), read('b.ts')] }),
+        msg('assistant', { _blocks: [thinking('currently thinking')] }),
+      ],
+      { streaming: true },
+    )
+    expect(liveThinking.groups[0].bubbles.map((b) => b.kind)).toEqual(['record', 'tools-only'])
+    expect(liveThinking.groups[0].bubbles[1].isStreaming).toBe(true)
+
+    const runningTool = groupsOf(
+      [
+        msg('assistant', { _blocks: [thinking('t1'), read('a.ts')] }),
+        msg('assistant', { _blocks: [thinking('t2'), read('b.ts')] }),
+        msg('assistant', { _blocks: [thinking('t3'), tool('run_command', 'running')] }),
+      ],
+      { streaming: true },
+    )
+    expect(runningTool.groups[0].bubbles.map((b) => b.kind)).toEqual(['record', 'tools-only', 'working'])
+
+    const pendingApproval = groupsOf(
+      [
+        msg('assistant', { _blocks: [thinking('t1'), read('a.ts')] }),
+        msg('assistant', { _blocks: [thinking('t2'), read('b.ts')] }),
+        msg('assistant', { _blocks: [thinking('t3'), tool('run_command', 'pending')] }),
+      ],
+      { streaming: true },
+    )
+    expect(pendingApproval.groups[0].bubbles.map((b) => b.kind)).toEqual(['record', 'tools-only'])
+  })
+
+  it('keeps answered ask_user prompts outside the merged record', () => {
+    const { groups } = groupsOf([
+      msg('assistant', { _blocks: [thinking('t1'), read('a.ts')] }),
+      msg('assistant', { _blocks: [tool('ask_user', 'completed')] }),
+      msg('assistant', { _blocks: [thinking('t2'), read('b.ts')] }),
+    ])
+    expect(groups[0].bubbles.map((b) => b.kind)).toEqual(['tools-only', 'tools-only', 'tools-only'])
+  })
+})
+
+describe('buildAssistantGroups — grouping resilience', () => {
+  it('does not split a group when one row has a null model_id alongside a named model', () => {
+    const { groups } = groupsOf([
+      msg('assistant', { model_id: 'deepseek-flash', _blocks: [text('one')] }),
+      msg('assistant', { model_id: null, _blocks: [text('two')] }),
+      msg('assistant', { model_id: 'deepseek-flash', _blocks: [text('three')] }),
+    ])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].modelId).toBe('deepseek-flash')
+    expect(groups[0].bubbles).toHaveLength(3)
+  })
+
+  it('does not split a hosted session when model labels change mid-turn', () => {
+    const turn = buildTurns([
+      msg('user', { content: 'q' }),
+      msg('assistant', { model_id: 'claude-code', _blocks: [text('one')] }),
+      msg('assistant', { model_id: 'claude-opus-4-6', _blocks: [text('two')] }),
+    ])[0]
+    const groups = buildAssistantGroups(turn, { hosted: true })
+    expect(groups).toHaveLength(1)
+    expect(groups[0].bubbles).toHaveLength(2)
+  })
+})

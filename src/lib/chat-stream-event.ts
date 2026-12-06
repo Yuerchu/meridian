@@ -271,12 +271,13 @@ export function parseChatStreamEvent(value: unknown): ChatStreamEvent {
     case 'message_start': {
       const event = requireShape(
         value,
-        ['type', 'message_id', 'turn_id', 'conversation_id', 'trigger'],
+        ['type', 'message_id', 'turn_id', 'conversation_id', 'trigger', 'model_id'],
         [],
         'message_start event',
       )
       requireStringFields(event, ['type', 'message_id', 'turn_id', 'conversation_id'], 'message_start event')
       requireClosedString(event.trigger, TURN_TRIGGERS, 'message_start event.trigger')
+      requireNullableString(event, 'model_id', 'message_start event')
       break
     }
     case 'retry': {

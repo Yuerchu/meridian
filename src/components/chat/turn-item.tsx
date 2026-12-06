@@ -172,10 +172,13 @@ export const TurnItem = React.memo(function TurnItem({
 
   const prevGroupsRef = useRef<AssistantGroup[]>([])
   const groups = useMemo(() => {
-    const next = reconcileAssistantGroups(prevGroupsRef.current, buildAssistantGroups(turn, { channel: isChannel }))
+    const next = reconcileAssistantGroups(
+      prevGroupsRef.current,
+      buildAssistantGroups(turn, { channel: isChannel, hosted: isHosted }),
+    )
     prevGroupsRef.current = next
     return next
-  }, [turn, isChannel])
+  }, [turn, isChannel, isHosted])
   const footerCopyText = useMemo(() => turnCopyText(turn, groups), [turn, groups])
 
   // Panels close on their own as their tools finish. In a turn the reader has

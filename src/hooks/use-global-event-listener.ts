@@ -128,7 +128,7 @@ export function useGlobalEventListener() {
         if (!streamStartTimes.has(streamKey)) {
           recordStreamStart(streamKey, Date.now())
         }
-        store.handleMessageStart(convId, p.message_id, p.turn_id, p.trigger)
+        store.handleMessageStart(convId, p.message_id, p.turn_id, p.trigger, p.model_id)
         return
       }
 

@@ -1363,7 +1363,18 @@ function mergeSnapshot(
   const merged = snapshot.map((m) => {
     if (m.role === 'assistant' && !m.content && !m.tool_calls) {
       const lm = local.find((x) => x.id === m.id)
-      if (lm?._blocks?.length) return reconcileStreamingApprovals(lm, liveApprovalIds)
+      if (lm?._blocks?.length) {
+        const reconciled = reconcileStreamingApprovals(lm, liveApprovalIds)
+        if (reconciled.model_id == null && m.model_id != null) {
+          return {
+            ...reconciled,
+            model_id: m.model_id,
+            provider_id: reconciled.provider_id ?? m.provider_id,
+            provider_name: reconciled.provider_name ?? m.provider_name,
+          }
+        }
+        return reconciled
+      }
     }
     return m
   })
@@ -1503,7 +1514,13 @@ export interface ConversationStore {
   beginShellCommand: (convId: string, turnId: string) => void
   abortShellCommand: (convId: string, turnId: string, error?: string) => void
   finishShellCommand: (result: UserCommandResultResponse) => void
-  handleMessageStart: (convId: string, messageId: string, turnId?: string, trigger?: TurnTrigger) => void
+  handleMessageStart: (
+    convId: string,
+    messageId: string,
+    turnId?: string,
+    trigger?: TurnTrigger,
+    modelId?: string | null,
+  ) => void
   handleUserMessage: (convId: string, messageId: string, content: string) => void
   handleStreamChunks: (chunks: readonly StreamChunk[]) => void
   handleText: (convId: string, messageId: string, content: string) => void
@@ -2076,7 +2093,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     )
   },
 
-  handleMessageStart: (convId, messageId, turnId, trigger) => {
+  handleMessageStart: (convId, messageId, turnId, trigger, modelId) => {
     set(
       produce((state: ConversationStore) => {
         // One iteration of a delegated run. Only runs that announced themselves
@@ -2125,7 +2142,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
           role: 'assistant',
           content: '',
           provider_id: null,
-          model_id: null,
+          model_id: modelId ?? null,
           input_tokens: null,
           output_tokens: null,
           cache_read_tokens: null,

@@ -151,11 +151,13 @@
     width: 100%;
   }
 
-  .m-message-item__tools-only {
+  .m-message-item__tools-only[data-variant='tools-only'] {
     display: flex;
     width: 100%;
     max-width: 85%;
     flex-direction: column;
+    --ui-bubble-fill: var(--ui-bubble-assistant);
+    --ui-bubble-ink: var(--ui-bubble-assistant-fg);
   }
 
   .m-message-item__assistant-wrap {

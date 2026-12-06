@@ -2600,6 +2600,12 @@ describe('streaming batch and session memory bounds', () => {
     store().removeSession('c-del')
     expect(store().sessions['c-del']).toBeUndefined()
   })
+
+  it('records the backend model_id from message_start on live assistant rows', () => {
+    store().ensureSession('c-model')
+    store().handleMessageStart('c-model', 'a1', 't1', 'user', 'deepseek-flash')
+    expect(store().sessions['c-model']?.messages[0]?.model_id).toBe('deepseek-flash')
+  })
 })
 
 describe('hydrateBlocks + buildTurns with rotated ACP background calls', () => {
