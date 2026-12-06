@@ -9,6 +9,7 @@ import type {
   BackgroundTaskOutputReadRequest,
   BackgroundTaskStopRequest,
   BoardStage,
+  BoardTaskAttachRequest,
   BoardTaskCreateRequest,
   BoardTaskInfoResponse,
   BoardTaskStartRequest,
@@ -789,6 +790,43 @@ const board: Record<string, DemoHandler> = {
     state.boardTasks.push(card)
     return card
   },
+  attach_board_task: (args, backend) => {
+    const req = request<BoardTaskAttachRequest>(args)
+    const { state } = backend
+    const conv = state.conversations.find((c) => c.id === req.conversation_id)
+    if (!conv) throw `conversation \`${req.conversation_id}\` not found`
+    if (state.boardTasks.some((t) => t.conversation_id === conv.id)) {
+      throw 'this conversation is already on the board'
+    }
+    const projectId = conv.project_id ?? req.project_id
+    if (!projectId) throw 'select a project before attaching this conversation to the board'
+    const project = state.projects.find((p) => p.id === projectId)
+    if (!project) throw `project \`${projectId}\` not found`
+    if (project.source_type !== 'local') throw 'only conversations in local projects can be attached to the board'
+    const assignedProject = conv.project_id === null
+    if (assignedProject) conv.project_id = projectId
+    const now = Date.now()
+    const card: BoardTaskInfoResponse = {
+      id: mintId(state, 'card'),
+      project_id: projectId,
+      conversation_id: conv.id,
+      source: 'attached',
+      title: (conv.title?.trim() || 'Untitled').slice(0, 80),
+      request: null,
+      stage: req.stage,
+      position: columnOf(state, req.stage, '').length,
+      agent_kind: conv.agent_kind === 'acp' ? 'acp' : 'native',
+      acp_agent_id: conv.agent_kind === 'acp' ? 'claude_code' : null,
+      worktree_path: null,
+      created_at: now,
+      updated_at: now,
+      worktree_removed_at: null,
+    }
+    state.boardTasks.push(card)
+    backend.emit('board-updated', { task_id: card.id })
+    if (assignedProject) backend.emit('conversation-updated', { conversation_id: conv.id })
+    return card
+  },
   update_board_task: (args, { state }) => {
     const req = request<BoardTaskUpdateRequest>(args)
     const card = boardCard(state, req.id)
@@ -831,7 +869,7 @@ const board: Record<string, DemoHandler> = {
   delete_board_task: (args, backend) => {
     const card = boardCard(backend.state, request<{ id: string }>(args).id)
     if (card.worktree_path !== null) throw "remove the card's worktree before deleting it"
-    const conversationId = card.conversation_id
+    const conversationId = card.source === 'attached' ? null : card.conversation_id
     if (conversationId !== null) conversations.delete_conversation({ request: { id: conversationId } }, backend)
     backend.state.boardTasks = backend.state.boardTasks.filter((t) => t.id !== card.id)
     backend.emit('board-updated', { task_id: null })

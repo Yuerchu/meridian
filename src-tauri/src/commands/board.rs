@@ -21,13 +21,14 @@ use crate::commands::entity_response::{
 };
 use crate::commands::model_config::RequiredNullable;
 use meridian_core::acp::{ProjectChoice, SessionOpening};
-use meridian_core::board_collab::ReviewRequestInput;
+use meridian_core::board_collab::{ATTACH_CONTEXT_SOURCE, ReviewRequestInput, format_board_attached_message};
 use meridian_core::db::entity::board_task::{BoardAgentKind, BoardSource, BoardStage};
 use meridian_core::db::entity::board_task_review::{BoardReviewKind, BoardReviewStatus};
+use meridian_core::db::entity::project::ProjectSource;
 use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::ops::{
-    assistant as assistant_ops, board_task, board_task_review as review_ops, conversation as conversation_ops,
-    project as project_ops,
+    acp_session as acp_session_ops, assistant as assistant_ops, board_task, board_task_review as review_ops,
+    conversation as conversation_ops, message as message_ops, project as project_ops,
 };
 use meridian_core::services::Services;
 use meridian_core::util::{double_option, now_ms};
@@ -67,6 +68,14 @@ pub struct BoardTaskCreateRequest {
     project_id: String,
     title: String,
     request: RequiredNullable<String>,
+    stage: BoardStage,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardTaskAttachRequest {
+    conversation_id: String,
+    project_id: RequiredNullable<String>,
     stage: BoardStage,
 }
 
@@ -221,6 +230,177 @@ pub(crate) async fn create(
         .await
         .map_err(|e| e.to_string())??;
     announce(services, Some(&row.id));
+    Ok(row.into())
+}
+
+#[tauri::command]
+pub async fn attach_board_task(
+    app: tauri::AppHandle,
+    request: BoardTaskAttachRequest,
+) -> Result<BoardTaskInfoResponse, String> {
+    let services = app.services();
+    Box::pin(attach(&services, request)).await
+}
+
+/// Attach an existing conversation to the agent board without creating a git
+/// worktree.
+///
+/// - If the conversation has no `project_id`, `request.project_id` is required
+///   and the conversation is filed under that project in the same write.
+/// - When the conversation is idle (mutation lease acquired), writes the
+///   one-shot `<board_attached>` `role = "context"` row immediately (settled
+///   for native, pending ACP `Owed` delivery for hosted sessions).
+/// - When a turn is currently running, leaves `head_message_id` untouched and
+///   marks `attached_notified_at = None` so the next turn flushes the notice
+///   at a safe boundary without forking the message tree.
+pub(crate) async fn attach(
+    services: &Services,
+    request: BoardTaskAttachRequest,
+) -> Result<BoardTaskInfoResponse, String> {
+    let conv_id = request.conversation_id.trim().to_owned();
+    if conv_id.is_empty() {
+        return Err("conversation_id cannot be empty".into());
+    }
+    let mutation_lease = services
+        .turns
+        .try_acquire_mutations(std::slice::from_ref(&conv_id), "attaching to board")
+        .ok();
+    let can_write_context_now = mutation_lease.is_some();
+    let card_id = uuid::Uuid::new_v4().to_string();
+    let context_msg_id = uuid::Uuid::new_v4().to_string();
+    let now = now_ms();
+
+    let (row, updated_conversation) = services
+        .db
+        .write(async |tx| {
+            let Some(conv) = conversation_ops::get(tx, &conv_id).await? else {
+                return Ok::<_, DbErr>(Err(format!("conversation `{conv_id}` not found")));
+            };
+            if conv.parent_conversation_id.is_some() {
+                return Ok(Err("sub-agent conversations cannot be attached to the board".into()));
+            }
+            if board_task::for_conversation(tx, &conv_id).await?.is_some() {
+                return Ok(Err("this conversation is already on the board".into()));
+            }
+            if review_ops::for_conversation(tx, &conv_id).await?.is_some() {
+                return Ok(Err(
+                    "review track conversations are already linked under their card".into()
+                ));
+            }
+            if conv.agent_kind.as_deref() == Some(meridian_core::remote_agent::AGENT_KIND) {
+                return Ok(Err(
+                    "remote agent conversations cannot be attached to the local board".into()
+                ));
+            }
+
+            let (agent_kind, acp_agent_id) = if conv.agent_kind.as_deref() == Some("acp") {
+                let agent_id = acp_session_ops::get(tx, &conv_id).await?.map(|s| s.agent_id);
+                (BoardAgentKind::Acp, agent_id)
+            } else {
+                (BoardAgentKind::Native, None)
+            };
+
+            let (project_id, assigned_project) = match (conv.project_id.as_deref(), request.project_id.0.as_deref()) {
+                (Some(existing), Some(requested)) if existing != requested => {
+                    return Ok(Err("conversation already belongs to a different project".into()));
+                }
+                (Some(existing), _) => (existing.to_owned(), false),
+                (None, Some(requested)) => (requested.to_owned(), true),
+                (None, None) => {
+                    return Ok(Err(
+                        "select a project before attaching this conversation to the board".into()
+                    ));
+                }
+            };
+
+            let Some(project) = project_ops::get(tx, &project_id).await? else {
+                return Ok(Err(format!("project `{project_id}` not found")));
+            };
+            if project.source_type != ProjectSource::Local {
+                return Ok(Err(
+                    "only conversations in local projects can be attached to the board".into()
+                ));
+            }
+
+            if assigned_project {
+                conversation_ops::update_project(tx, &conv_id, Some(project_id.clone()), now).await?;
+            }
+
+            let raw_title = conv
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let fallback_title = match raw_title {
+                Some(t) => t,
+                None => {
+                    let history = message_ops::list(tx, &conv_id).await?;
+                    history
+                        .iter()
+                        .find(|m| m.role == "user" && !m.content.trim().is_empty())
+                        .and_then(|m| m.content.trim().lines().next())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("Untitled")
+                        .to_owned()
+                }
+            };
+            let title = match title_of(&fallback_title) {
+                Ok(t) => t,
+                Err(e) => return Ok(Err(e)),
+            };
+
+            let wrote_context = if can_write_context_now {
+                let notice = format_board_attached_message(&title, request.stage, &project.name);
+                message_ops::append_context(
+                    tx,
+                    &message_ops::ContextRowInsert {
+                        id: &context_msg_id,
+                        conversation_id: &conv_id,
+                        content: &notice,
+                        turn_id: None,
+                        source: ATTACH_CONTEXT_SOURCE,
+                        created_at: now,
+                    },
+                    conv.head_message_id.as_deref(),
+                )
+                .await?;
+                true
+            } else {
+                false
+            };
+
+            let attached_notified_at = match (agent_kind, wrote_context) {
+                (BoardAgentKind::Native, true) => Some(now),
+                _ => None,
+            };
+
+            let row = board_task::insert_attached(
+                tx,
+                &board_task::BoardTaskAttachInsert {
+                    id: &card_id,
+                    project_id: &project_id,
+                    conversation_id: &conv_id,
+                    title: &title,
+                    stage: request.stage,
+                    agent_kind,
+                    acp_agent_id: acp_agent_id.as_deref(),
+                    attached_notified_at,
+                    now,
+                },
+            )
+            .await?;
+            Ok(Ok((row, assigned_project || wrote_context)))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+
+    drop(mutation_lease);
+    announce(services, Some(&row.id));
+    if updated_conversation {
+        let _ = services.events.emit_conversation_updated(&conv_id);
+    }
     Ok(row.into())
 }
 
@@ -531,17 +711,10 @@ pub async fn delete_board_task(app: tauri::AppHandle, request: BoardTaskDeleteRe
     Box::pin(delete(&services, &request.id)).await
 }
 
-/// A card that never started goes alone. A started one goes with its
-/// conversation, and only once its worktree has been removed: the card alone
-/// would leave a conversation the resolver sends to the main checkout.
-pub(crate) async fn delete(services: &Services, id: &str) -> Result<(), String> {
-    let task = card(services, id).await?;
-    if task.worktree_path.is_some() {
-        return Err("remove the card's worktree before deleting it".into());
-    }
-    // pool-read-before-write: list review tracks before closing ACP processes
-    // and deleting each review conversation tree ahead of removing the card row.
-    let reviews = review_ops::list_for_task(&services.db, id)
+/// Close and delete every review track belonging to `task_id`, returning the
+/// deleted review conversation ids so callers can announce sidebar refreshes.
+pub(crate) async fn cleanup_reviews_for_card(services: &Services, task_id: &str) -> Result<Vec<String>, String> {
+    let reviews = review_ops::list_for_task(&services.db, task_id)
         .await
         .map_err(|e| e.to_string())?;
     if let Some(coord) = services.board_collab.get() {
@@ -553,15 +726,60 @@ pub(crate) async fn delete(services: &Services, id: &str) -> Result<(), String> 
             }
         }
     }
+    let mut review_conv_ids = Vec::with_capacity(reviews.len());
     for rev in &reviews {
         services.board_locks.release_all_for_conversation(&rev.conversation_id);
         let _ = crate::commands::conversation::delete_conversation_tree(services, &rev.conversation_id).await;
+        review_conv_ids.push(rev.conversation_id.clone());
     }
-    let conversation_id = task.conversation_id.clone();
-    if let Some(cid) = conversation_id.as_deref() {
-        services.board_locks.release_all_for_conversation(cid);
-        crate::commands::conversation::delete_conversation_tree(services, cid).await?;
+    Ok(review_conv_ids)
+}
+
+/// Remove an attached (no-worktree) card when its underlying conversation is
+/// deleted from the sidebar.
+pub(crate) async fn detach_attached_card_on_conversation_delete(
+    services: &Services,
+    task_id: &str,
+) -> Result<(), String> {
+    let review_conv_ids = cleanup_reviews_for_card(services, task_id).await?;
+    services
+        .db
+        .write(async |tx| board_task::delete(tx, task_id).await)
+        .await
+        .map_err(|e| e.to_string())?;
+    announce(services, None);
+    for cid in review_conv_ids {
+        let _ = services.events.emit_conversation_updated(&cid);
     }
+    Ok(())
+}
+
+/// A card that never started goes alone. An attached card (`source == Attached`)
+/// detaches from the board without deleting its underlying conversation. A local
+/// started card goes with its conversation, and only once its worktree has been
+/// removed: the card alone would leave a conversation the resolver sends to the
+/// main checkout.
+pub(crate) async fn delete(services: &Services, id: &str) -> Result<(), String> {
+    let task = card(services, id).await?;
+    if task.worktree_path.is_some() {
+        return Err("remove the card's worktree before deleting it".into());
+    }
+    // pool-read-before-write: list review tracks before closing ACP processes
+    // and deleting each review conversation tree ahead of removing the card row.
+    let review_conv_ids = cleanup_reviews_for_card(services, id).await?;
+    let deleted_author_conversation = if task.source == BoardSource::Attached {
+        if let Some(cid) = task.conversation_id.as_deref() {
+            services.board_locks.release_all_for_conversation(cid);
+        }
+        None
+    } else {
+        let conversation_id = task.conversation_id.clone();
+        if let Some(cid) = conversation_id.as_deref() {
+            services.board_locks.release_all_for_conversation(cid);
+            crate::commands::conversation::delete_conversation_tree(services, cid).await?;
+        }
+        conversation_id
+    };
     services
         .db
         .write(async |tx| board_task::delete(tx, id).await)
@@ -570,11 +788,11 @@ pub(crate) async fn delete(services: &Services, id: &str) -> Result<(), String> 
     announce(services, None);
     // The sidebar refetches on this channel. `board-updated` only reloads
     // cards, and `delete_conversation_tree` writes the rows without emitting.
-    if let Some(cid) = conversation_id.as_deref() {
+    if let Some(cid) = deleted_author_conversation.as_deref() {
         let _ = services.events.emit_conversation_updated(cid);
     }
-    for rev in &reviews {
-        let _ = services.events.emit_conversation_updated(&rev.conversation_id);
+    for cid in review_conv_ids {
+        let _ = services.events.emit_conversation_updated(&cid);
     }
     Ok(())
 }
@@ -938,5 +1156,141 @@ mod tests {
             err.contains("is not inside a git repository"),
             "unexpected error: {err}"
         );
+    }
+
+    #[tokio::test]
+    async fn attach_existing_conversation_files_project_notifies_and_detaches_without_deleting_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let services = meridian_core::services::bare_services(dir.path()).await;
+
+        services
+            .db
+            .write(async |tx| {
+                project_ops::create(
+                    tx,
+                    meridian_core::db::entity::project::Model {
+                        id: "p1".into(),
+                        name: "demo-repo".into(),
+                        path: Some(dir.path().to_string_lossy().into_owned()),
+                        source_type: ProjectSource::Local,
+                        source_id: None,
+                        channel_kind: None,
+                        assistant_id: None,
+                        description: None,
+                        created_at: 1,
+                        updated_at: 1,
+                    },
+                )
+                .await?;
+                conversation_ops::create(tx, "c-loose", Some("Quick feature idea"), None, None, 1).await?;
+                conversation_ops::create(tx, "c-busy", Some("Mid-turn chat"), None, Some("p1"), 2).await?;
+                Ok::<_, DbErr>(())
+            })
+            .await
+            .unwrap();
+
+        // Missing project_id for an unfiled conversation is refused.
+        let missing_proj = attach(
+            &services,
+            BoardTaskAttachRequest {
+                conversation_id: "c-loose".into(),
+                project_id: RequiredNullable(None),
+                stage: BoardStage::Running,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(missing_proj.contains("select a project"), "{missing_proj}");
+
+        // Idle native conversation: filed into p1, context row written immediately, settled.
+        let attached = attach(
+            &services,
+            BoardTaskAttachRequest {
+                conversation_id: "c-loose".into(),
+                project_id: RequiredNullable(Some("p1".into())),
+                stage: BoardStage::Running,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(attached.source, BoardSource::Attached);
+        assert_eq!(attached.worktree_path, None);
+        assert_eq!(attached.worktree_removed_at, None);
+        assert_eq!(attached.project_id, "p1");
+        assert_eq!(attached.title, "Quick feature idea");
+
+        let conv = conversation_ops::get(&services.db, "c-loose").await.unwrap().unwrap();
+        assert_eq!(conv.project_id.as_deref(), Some("p1"));
+        let msgs = message_ops::list(&services.db, "c-loose").await.unwrap();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].role, "context");
+        assert_eq!(msgs[0].source.as_deref(), Some(ATTACH_CONTEXT_SOURCE));
+        assert!(msgs[0].content.contains("<board_attached"));
+
+        let stored_card = board_task::get(&services.db, &attached.id).await.unwrap().unwrap();
+        assert!(stored_card.attached_notified_at.is_some());
+
+        // Attaching the same conversation a second time is refused.
+        let dup = attach(
+            &services,
+            BoardTaskAttachRequest {
+                conversation_id: "c-loose".into(),
+                project_id: RequiredNullable(Some("p1".into())),
+                stage: BoardStage::Running,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(dup.contains("already on the board"), "{dup}");
+
+        // Deleting an attached card removes the card row while keeping the conversation.
+        delete(&services, &attached.id).await.unwrap();
+        assert!(board_task::get(&services.db, &attached.id).await.unwrap().is_none());
+        assert!(conversation_ops::get(&services.db, "c-loose").await.unwrap().is_some());
+
+        // Mid-turn native attach: skips touching head_message_id until next turn flushes it.
+        let lease = services
+            .turns
+            .try_acquire_turn_with(
+                "c-busy",
+                meridian_core::turn::TurnOrigin::Desktop,
+                "turn-1".into(),
+                tokio_util::sync::CancellationToken::new(),
+            )
+            .unwrap();
+        let busy_card = attach(
+            &services,
+            BoardTaskAttachRequest {
+                conversation_id: "c-busy".into(),
+                project_id: RequiredNullable(Some("p1".into())),
+                stage: BoardStage::Running,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(message_ops::list(&services.db, "c-busy").await.unwrap().is_empty());
+        assert!(
+            board_task::get(&services.db, &busy_card.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .attached_notified_at
+                .is_none()
+        );
+        drop(lease);
+
+        // Next turn flushes the pending context notice once and only once.
+        let flushed_first = meridian_core::board_collab::flush_pending_attach_context(&services.db, "c-busy", 100)
+            .await
+            .unwrap();
+        assert!(flushed_first);
+        let flushed_second = meridian_core::board_collab::flush_pending_attach_context(&services.db, "c-busy", 200)
+            .await
+            .unwrap();
+        assert!(!flushed_second);
+        let busy_msgs = message_ops::list(&services.db, "c-busy").await.unwrap();
+        assert_eq!(busy_msgs.len(), 1);
+        assert_eq!(busy_msgs[0].role, "context");
+        assert_eq!(busy_msgs[0].source.as_deref(), Some(ATTACH_CONTEXT_SOURCE));
     }
 }

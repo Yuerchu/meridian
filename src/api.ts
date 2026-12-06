@@ -54,6 +54,7 @@ import type {
   BoardReviewConfigInfoResponse,
   BoardReviewConfigReadRequest,
   BoardReviewConfigUpdateRequest,
+  BoardTaskAttachRequest,
   BoardTaskCreateRequest,
   BoardTaskDeleteRequest,
   BoardTaskInfoResponse,
@@ -588,6 +589,7 @@ export const api = {
   board: {
     listTasks: () => invoke<BoardTaskListResponse>('list_board_tasks'),
     createTask: (request: BoardTaskCreateRequest) => invoke<BoardTaskInfoResponse>('create_board_task', { request }),
+    attachTask: (request: BoardTaskAttachRequest) => invoke<BoardTaskInfoResponse>('attach_board_task', { request }),
     updateTask: (request: BoardTaskUpdateRequest) => invoke<BoardTaskInfoResponse>('update_board_task', { request }),
     startTask: (request: BoardTaskStartRequest) => invoke<BoardTaskStartResponse>('start_board_task', { request }),
     deleteTaskWorktree: (request: BoardTaskWorktreeDeleteRequest) =>

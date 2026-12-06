@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：272
+- 事务根（非测试）：276
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -44,6 +44,7 @@
 | `src-tauri/crates/core/src/acp/session.rs` › `resolve_plan_review` | sea-write | queue, queued_prompt_context_item |
 | `src-tauri/crates/core/src/acp/session.rs` › `revise_stored` | sea-write | message |
 | `src-tauri/crates/core/src/acp/session.rs` › `settle` | sea-write | acp_context_delivery |
+| `src-tauri/crates/core/src/acp/session.rs` › `settle` | sea-write | board_task |
 | `src-tauri/crates/core/src/acp/session.rs` › `write_interjections` | sea-write | queue |
 | `src-tauri/crates/core/src/acp/session.rs` › `write_plan` | sea-write | plan, todo |
 | `src-tauri/crates/core/src/acp/session.rs` › `write_prompt_row` | sea-write | audit, conversation, memory, message, message_context_item, model_config, model_profile, provider, queue, queued_prompt_context_item, turn |
@@ -98,6 +99,7 @@
 | `src-tauri/crates/core/src/board_collab.rs` › `close_review` | sea-write | board_task_review |
 | `src-tauri/crates/core/src/board_collab.rs` › `deliver_and_wake` | sea-write | conversation, message |
 | `src-tauri/crates/core/src/board_collab.rs` › `deliver_and_wake` | sea-write | queue, queued_prompt_context_item |
+| `src-tauri/crates/core/src/board_collab.rs` › `flush_pending_attach_context` | sea-write | board_task, conversation, message, project |
 | `src-tauri/crates/core/src/board_collab.rs` › `request_review` | sea-write | assistant, board_task_review, conversation |
 | `src-tauri/crates/core/src/board_collab.rs` › `request_review` | sea-write | board_task_review |
 | `src-tauri/crates/core/src/board_collab.rs` › `request_review` | sea-write | board_task_review |
@@ -184,9 +186,11 @@
 | `src-tauri/src/commands/assistant.rs` › `create_assistant` | sea-write | assistant |
 | `src-tauri/src/commands/assistant.rs` › `delete_assistant` | sea-write | assistant, conversation |
 | `src-tauri/src/commands/assistant.rs` › `update_assistant` | sea-write | assistant, conversation, model_config, model_profile |
+| `src-tauri/src/commands/board.rs` › `attach` | sea-write | acp_session, board_task, board_task_review, conversation, message, project |
 | `src-tauri/src/commands/board.rs` › `create` | sea-write | board_task, project |
 | `src-tauri/src/commands/board.rs` › `delete_board_review_config` | sea-write | board_task_review |
 | `src-tauri/src/commands/board.rs` › `delete` | sea-write | board_task |
+| `src-tauri/src/commands/board.rs` › `detach_attached_card_on_conversation_delete` | sea-write | board_task |
 | `src-tauri/src/commands/board.rs` › `remove_worktree` | sea-write | board_task |
 | `src-tauri/src/commands/board.rs` › `set_board_review_config` | sea-write | board_task_review, project |
 | `src-tauri/src/commands/board.rs` › `start` | sea-write | assistant, board_task, conversation |

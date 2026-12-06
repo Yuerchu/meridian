@@ -534,7 +534,7 @@ export type ProjectSource = 'local' | 'channel_direct' | 'channel_group'
 
 // The agent board. A card's column is a person's choice; starting a card
 // makes its worktree and its conversation.
-export type BoardSource = 'local'
+export type BoardSource = 'local' | 'attached'
 export type BoardStage = 'backlog' | 'running' | 'review' | 'done'
 export type BoardAgentKind = 'native' | 'acp'
 
@@ -566,6 +566,12 @@ export interface BoardTaskCreateRequest {
   project_id: string
   title: string
   request: string | null
+  stage: BoardStage
+}
+
+export interface BoardTaskAttachRequest {
+  conversation_id: string
+  project_id: string | null
   stage: BoardStage
 }
 

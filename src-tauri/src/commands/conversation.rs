@@ -362,20 +362,34 @@ pub struct ConversationDeleteRequest {
 pub async fn delete_conversation(app: tauri::AppHandle, request: ConversationDeleteRequest) -> Result<(), String> {
     let id = request.id;
     let services = app.services();
-    // A board card's conversation goes with its card, from the board: deleted
-    // on its own it would leave a card pointing at nothing, and the card is
-    // what says the worktree is gone.
+    // A local board card's conversation goes with its card, from the board:
+    // deleted on its own it would leave a card pointing at nothing, and the
+    // card is what says the worktree is gone. An attached (no-worktree) card
+    // merely tracks an existing conversation, so deleting the conversation
+    // removes its tracking card cleanly instead of deadlocking the user.
     #[cfg(not(target_os = "android"))]
-    if let Some(card) = meridian_core::db::sea::ops::board_task::for_conversation(&services.db, &id)
-        .await
-        .map_err(|e| e.to_string())?
+    let attached_card_id = if let Some(card) =
+        meridian_core::db::sea::ops::board_task::for_conversation(&services.db, &id)
+            .await
+            .map_err(|e| e.to_string())?
     {
-        return Err(format!(
-            "this conversation works board card \"{}\"; delete the card on the board instead",
-            card.title
-        ));
+        if card.source == meridian_core::db::entity::board_task::BoardSource::Attached {
+            Some(card.id)
+        } else {
+            return Err(format!(
+                "this conversation works board card \"{}\"; delete the card on the board instead",
+                card.title
+            ));
+        }
+    } else {
+        None
+    };
+    Box::pin(delete_conversation_tree(&services, &id)).await?;
+    #[cfg(not(target_os = "android"))]
+    if let Some(card_id) = attached_card_id {
+        crate::commands::board::detach_attached_card_on_conversation_delete(&services, &card_id).await?;
     }
-    Box::pin(delete_conversation_tree(&services, &id)).await
+    Ok(())
 }
 
 /// Delete a conversation with its delegated runs, their processes and their

@@ -64,6 +64,7 @@ import type { Page } from './shell-props'
 import { visibleSettingsTabGroups, type SettingsTab } from '@/components/settings/tabs'
 import { usePlatform } from '@/hooks/use-platform'
 import { useConfirm } from '@/hooks/use-confirm'
+import { useBoardStore } from '@/stores/board-store'
 import { useConversationStore } from '@/stores/conversation-store'
 import { useUndoStore } from '@/stores/undo-store'
 import { isCoarsePointer } from '@/hooks/use-coarse-pointer'
@@ -94,6 +95,8 @@ interface AppSidebarProps {
   onMoveToProject: (id: string, projectId: string | null) => Promise<string | null>
   page: Page
   onOpenBoard: () => void
+  /** Attach an existing conversation to the agent board (or jump to it if already tracked). */
+  onAttachToBoard?: (conversationId: string) => void
   onOpenStudio: () => void
   onOpenSettings: () => void
   onCloseSettings: () => void
@@ -682,6 +685,7 @@ export function AppSidebar({
   page,
   onOpenSettings,
   onOpenBoard,
+  onAttachToBoard,
   onOpenStudio,
   onCloseSettings,
   settingsTab,
@@ -908,6 +912,41 @@ export function AppSidebar({
     [conversations, onMoveToProject],
   )
 
+  const boardTasks = useBoardStore((s) => s.tasks)
+  const boardReviews = useBoardStore((s) => s.reviews)
+  const boardConversationIds = useMemo(
+    () => new Set(boardTasks.flatMap((task) => (task.conversation_id ? [task.conversation_id] : []))),
+    [boardTasks],
+  )
+  const reviewConversationIds = useMemo(() => new Set(boardReviews.map((rev) => rev.conversation_id)), [boardReviews])
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
+  const canAttachToBoard = useCallback(
+    (conversation: ConversationInfoResponse) => {
+      if (conversation.agent_kind === 'remote_agent') return false
+      if (reviewConversationIds.has(conversation.id)) return false
+      if (conversation.project_id !== null) {
+        const proj = projectById.get(conversation.project_id)
+        if (proj && proj.source_type !== 'local') return false
+      }
+      return true
+    },
+    [projectById, reviewConversationIds],
+  )
+
+  const dropToBoard = useCallback(
+    async (items: DropItem[]) => {
+      if (!onAttachToBoard) return
+      for (const item of items) {
+        if (item.kind !== 'text' || !item.types.has(CONVERSATION_DRAG_TYPE)) continue
+        const id = await item.getText(CONVERSATION_DRAG_TYPE)
+        if (!id) continue
+        onAttachToBoard(id)
+        return
+      }
+    },
+    [onAttachToBoard],
+  )
+
   const conversationActions = useConversationActions({
     onTogglePin: (id) => reportFailure('sidebar.pinFailed', onTogglePin(id)),
     onToggleArchive: (id) => reportFailure('sidebar.archiveFailed', onToggleArchive(id)),
@@ -917,6 +956,9 @@ export function AppSidebar({
       setMoveTarget(id)
     },
     onExportError: (error) => setActionError(t('sidebar.exportFailed', { error: String(error) })),
+    onRequestAttachBoard: canHostSessions && onAttachToBoard ? dismissing(onAttachToBoard) : undefined,
+    boardConversationIds,
+    canAttachToBoard,
     onRequestDelete: async (id) => {
       if (isBusy(id)) {
         if (
@@ -1145,11 +1187,23 @@ export function AppSidebar({
           <NavItem icon={<Search />} onPress={openSearch} trailing={<Kbd keys={searchShortcut} />}>
             {t('sidebar.search')}
           </NavItem>
-          {canHostSessions && (
-            <NavItem icon={<LayoutDashboard />} isCurrent={page === 'board'} onPress={openBoard}>
-              {t('board.title')}
-            </NavItem>
-          )}
+          {canHostSessions &&
+            (onAttachToBoard ? (
+              <DropZone
+                aria-label={t('board.attach.dropLabel')}
+                getDropOperation={(types) => (acceptsConversationDrop(types) ? 'copy' : 'cancel')}
+                onDrop={(e) => void dropToBoard(e.items)}
+                className="m-sidebar__drop-zone"
+              >
+                <NavItem icon={<LayoutDashboard />} isCurrent={page === 'board'} onPress={openBoard}>
+                  {t('board.title')}
+                </NavItem>
+              </DropZone>
+            ) : (
+              <NavItem icon={<LayoutDashboard />} isCurrent={page === 'board'} onPress={openBoard}>
+                {t('board.title')}
+              </NavItem>
+            ))}
           <NavItem icon={<Image />} isCurrent={page === 'studio'} onPress={openStudio}>
             {t('studio.title')}
           </NavItem>
