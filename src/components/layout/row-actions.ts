@@ -8,6 +8,7 @@ import {
   Bookmark,
   Download,
   FolderArrowRight,
+  LayoutDashboard,
   Link,
   Pen,
   Terminal,
@@ -35,6 +36,7 @@ export interface RowAction {
     | 'archive'
     | 'rename'
     | 'move'
+    | 'attach-board'
     | 'attach-session'
     | 'new-acp-session'
     | 'import-acp-sessions'
@@ -94,6 +96,12 @@ export function useConversationActions(args: {
   onRequestMove: (id: string) => void
   onRequestDelete: (id: string) => void
   onExportError: (error: unknown) => void
+  /** Attach an existing conversation to the agent board (or jump to it if already on the board). */
+  onRequestAttachBoard?: (id: string) => void
+  /** Conversation ids currently tracked on the agent board. */
+  boardConversationIds?: ReadonlySet<string>
+  /** Whether a conversation can be attached to the agent board. */
+  canAttachToBoard?: (conversation: ConversationInfoResponse) => boolean
   /**
    * Point a hosted conversation at a Claude Code session on disk.
    *
@@ -112,6 +120,9 @@ export function useConversationActions(args: {
     onRequestMove,
     onRequestDelete,
     onExportError,
+    onRequestAttachBoard,
+    boardConversationIds,
+    canAttachToBoard,
     onRequestAttachSession,
   } = args
 
@@ -146,6 +157,18 @@ export function useConversationActions(args: {
         label: t('moveDialog.action'),
         run: () => onRequestMove(conversation.id),
       },
+      ...(onRequestAttachBoard && (!canAttachToBoard || canAttachToBoard(conversation))
+        ? [
+            {
+              key: 'attach-board' as const,
+              icon: LayoutDashboard,
+              label: boardConversationIds?.has(conversation.id)
+                ? t('board.attach.openOnBoard')
+                : t('board.attach.action'),
+              run: () => onRequestAttachBoard(conversation.id),
+            },
+          ]
+        : []),
       ...(onRequestAttachSession && conversation.agent_kind === 'acp'
         ? [
             {
@@ -187,6 +210,9 @@ export function useConversationActions(args: {
       onRequestMove,
       onRequestDelete,
       onExportError,
+      onRequestAttachBoard,
+      boardConversationIds,
+      canAttachToBoard,
       onRequestAttachSession,
     ],
   )

@@ -484,6 +484,10 @@ macro_rules! with_all_commands {
                 request: $crate::commands::board::BoardTaskCreateRequest,
             ),
             #[cfg(not(target_os = "android"))]
+            async commands::board => attach_board_task(
+                request: $crate::commands::board::BoardTaskAttachRequest,
+            ),
+            #[cfg(not(target_os = "android"))]
             async commands::board => update_board_task(
                 request: $crate::commands::board::BoardTaskUpdateRequest,
             ),

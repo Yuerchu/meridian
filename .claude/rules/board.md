@@ -101,6 +101,20 @@ branch from git; a detached worktree shows "no branch yet".
   sidebar and clears `activeId` if that conversation was open — the same
   pairing the sidebar's own delete uses. `board-updated` alone only reloads
   the cards.
+- **Attaching an existing conversation (`source = "attached"`)** creates a
+  no-worktree tracking card (`worktree_path = None`, `worktree_removed_at = None`).
+  If the conversation had no `project_id`, attaching requires a local project
+  and files the conversation under it in the same transaction. The resolver
+  falls through to the conversation's ordinary working directory (ACP `cwd` or
+  project path) instead of refusing it, while `worktree_removed_at != None`
+  still refuses. Removing an attached card from the board detaches it and
+  keeps the underlying conversation; deleting the conversation from the
+  sidebar cleans up its attached card. A one-shot `<board_attached>` context
+  notice (`role = "context"`, `source = "board_attach"`) tells the assistant
+  without waking an extra turn: written immediately when idle for native
+  conversations (or flushed before the next turn if attached mid-turn), and
+  delivered once via ACP `Owed` (`attached_notified_at`) on the next hosted
+  prompt.
 
 ## Sandbox: no `.git` write access
 

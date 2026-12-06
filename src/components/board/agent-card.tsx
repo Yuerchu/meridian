@@ -189,17 +189,20 @@ export function AgentCard({
       taskReviews.some((r) => r.conversation_id === l.holder_conversation_id),
   )
 
+  const isAttached = task.source === 'attached'
   const waiting = state.kind === 'approval' || state.kind === 'question' ? state.item : null
   const effectiveTab = activeReview ? activeTab : 'author'
   const shownConversationId = effectiveTab === 'review' && activeReview ? activeReview.conversation_id : conversationId
   const shownWaiting = effectiveTab === 'review' ? reviewWaiting : waiting
   const call = useWaitingCall(shownConversationId, shownWaiting)
-  const branch = useWorktreeBranch(conversationId, task.worktree_path !== null, state.kind)
+  const branch = useWorktreeBranch(conversationId, task.worktree_path !== null || isAttached, state.kind)
   const openReview = usePlanReviewStore((s) => s.openReview)
   const busy = state.kind === 'working' || state.kind === 'approval' || state.kind === 'question'
   const toReview = task.stage === 'running'
   const toDone = task.stage === 'review' && task.worktree_path === null
   const asking = waiting !== null || reviewWaiting !== null
+  const canRequestReview =
+    conversationId !== null && (task.worktree_path !== null || (isAttached && task.worktree_removed_at === null))
   const showToReview = toReview && !busy && conversationId !== null && (expanded || state.kind === 'finished')
   const showToDone = toDone && !busy && conversationId !== null && (expanded || state.kind === 'finished')
   const showRemoveWorktree =
@@ -265,16 +268,18 @@ export function AgentCard({
   const removeCard = async () => {
     if (
       !(await confirm({
-        description: t('board.card.deleteConfirm', { title: task.title }),
-        confirmLabel: t('board.card.delete'),
-        tone: 'danger',
+        description: isAttached
+          ? t('board.card.detachConfirm', { title: task.title })
+          : t('board.card.deleteConfirm', { title: task.title }),
+        confirmLabel: isAttached ? t('board.card.detach') : t('board.card.delete'),
+        tone: isAttached ? 'default' : 'danger',
       }))
     ) {
       return
     }
     try {
       await api.board.deleteTask({ id: task.id })
-      await settleAfterCardDeleted(task.conversation_id)
+      await settleAfterCardDeleted(isAttached ? null : task.conversation_id)
     } catch (err) {
       onError(t('board.error.delete', { error: String(err) }))
     }
@@ -302,7 +307,11 @@ export function AgentCard({
           <span className="m-board-card__title">{task.title}</span>
           <ChevronDown aria-hidden className="m-board-card__chevron" />
         </span>
-        {(task.agent_kind !== null || branch.kind === 'read' || activeReview !== null || cardLocks.length > 0) && (
+        {(task.agent_kind !== null ||
+          isAttached ||
+          branch.kind === 'read' ||
+          activeReview !== null ||
+          cardLocks.length > 0) && (
           <span className="m-board-card__meta">
             {task.agent_kind !== null && (
               <Badge size="sm">
@@ -313,6 +322,11 @@ export function AgentCard({
                       ? 'Claude Code'
                       : t('board.agent.acp')
                   : t('board.agent.native')}
+              </Badge>
+            )}
+            {isAttached && (
+              <Badge size="sm" tone="neutral">
+                {t('board.source.attached')}
               </Badge>
             )}
             {activeReview !== null && (
@@ -390,7 +404,7 @@ export function AgentCard({
                   {effectiveTab === 'review' ? t('board.review.openConversation') : t('board.card.openConversation')}
                 </Button>
               )}
-              {task.worktree_path !== null && conversationId !== null && (
+              {canRequestReview && (
                 <>
                   <Button
                     size="sm"
@@ -438,7 +452,7 @@ export function AgentCard({
             )}
             {showDelete && (
               <Button size="sm" variant="secondary" onPress={() => void removeCard()}>
-                {t('board.card.delete')}
+                {isAttached ? t('board.card.detach') : t('board.card.delete')}
               </Button>
             )}
           </div>

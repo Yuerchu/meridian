@@ -141,6 +141,9 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
   create_board_task: {
     args: { request: { project_id: PROJECT_MERIDIAN, title: '修登录循环', request: null, stage: 'backlog' } },
   },
+  attach_board_task: {
+    args: { request: { conversation_id: CONV.pinned, project_id: PROJECT_MERIDIAN, stage: 'running' } },
+  },
   update_board_task: {
     args: {
       request: { id: 'demo-card-csv', title: '导出 CSV', request: null, position: { stage: 'running', index: 0 } },
@@ -596,6 +599,20 @@ describe('demo fixtures', () => {
       { channel: 'board-updated', payload: { task_id: null } },
       { channel: 'conversation-updated', payload: { conversation_id: conversationId } },
     ])
+  })
+
+  it('attaches an existing conversation without a worktree and detaches it without deleting the conversation', async () => {
+    const backend = createDemoBackend()
+    const attached = (await backend.invoke('attach_board_task', {
+      request: { conversation_id: CONV.pinned, project_id: PROJECT_MERIDIAN, stage: 'running' },
+    })) as { id: string; source: string; conversation_id: string; worktree_path: string | null }
+    expect(attached.source).toBe('attached')
+    expect(attached.conversation_id).toBe(CONV.pinned)
+    expect(attached.worktree_path).toBeNull()
+
+    await backend.invoke('delete_board_task', { request: { id: attached.id } })
+    expect(backend.state.boardTasks.some((t) => t.id === attached.id)).toBe(false)
+    expect(backend.state.conversations.some((c) => c.id === CONV.pinned)).toBe(true)
   })
 
   it('answers every other command with a valid empty result or DemoUnsupported', async () => {

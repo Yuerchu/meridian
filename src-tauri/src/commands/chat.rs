@@ -1102,6 +1102,8 @@ async fn chat_inner(
         if let Some(id) = retracted {
             tracing::debug!(message_id = %id, "took back the empty row of a failed request");
         }
+        #[cfg(not(target_os = "android"))]
+        meridian_core::board_collab::flush_pending_attach_context(&services.db, &conversation_id, now_ms()).await?;
     }
 
     // Load conversation + assistant + active path + project path

@@ -9,7 +9,11 @@ import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { ToastRegion } from '@/components/yuerchu-ui/components/toast/toast'
 import { ResizablePanels } from '@/components/yuerchu-ui/components/resizable-panels/resizable-panels'
 import { AppShell as LibraryAppShell } from '@/components/yuerchu-ui/templates/app-shell/app-shell'
-import { FolderTree, Menu, Search } from '@keyline-icons/react/two-tone'
+import { FolderTree, LayoutDashboard, Menu, Search } from '@keyline-icons/react/two-tone'
+import { api } from '@/api'
+import { isRemote } from '@/lib/transport'
+import { useBoardStore } from '@/stores/board-store'
+import { useConversationStore } from '@/stores/conversation-store'
 import { ChangesPanel } from '@/components/chat/changes-panel'
 import { ChatView } from '@/components/chat/chat-view'
 import { EmptyState } from '@/components/chat/empty-state'
@@ -24,6 +28,7 @@ import { usePlanReviewStore } from '@/stores/plan-review-store'
 import { usePlanReviewNavigation } from '@/components/plan-review/navigation'
 import { ApprovalNotifications } from './approval-notifications'
 import { AppSidebar } from './app-sidebar'
+import { AttachBoardDialog } from './attach-board-dialog'
 import { CHANGES_SPLIT } from './changes-split'
 import { CommandPalette } from './command-palette'
 import { NotificationInbox } from './notification-inbox'
@@ -215,6 +220,91 @@ export function AppShell(props: ShellProps) {
     onOpenBoard()
   }
 
+  const canHostSessions = platform !== 'android' || isRemote
+  const boardTasks = useBoardStore((s) => s.tasks)
+  const boardReviews = useBoardStore((s) => s.reviews)
+  const boardIndexLoaded = useBoardStore((s) => s.indexLoaded)
+  const [attachTarget, setAttachTarget] = useState<string | null>(null)
+  const [attachError, setAttachError] = useState<string | null>(null)
+  const [attachPending, setAttachPending] = useState(false)
+
+  useEffect(() => {
+    if (canHostSessions && !boardIndexLoaded) {
+      void useBoardStore.getState().loadIndex()
+    }
+  }, [canHostSessions, boardIndexLoaded])
+
+  const revealBoardTask = (taskId: string, stage: (typeof boardTasks)[number]['stage']) => {
+    const board = useBoardStore.getState()
+    board.setColumnOpen(stage, true)
+    board.setExpanded(taskId, true)
+    board.setFocused(taskId)
+    void openBoard()
+  }
+
+  const attachConversation = async (conversationId: string, projectId: string | null): Promise<string | null> => {
+    try {
+      const task = await api.board.attachTask({
+        conversation_id: conversationId,
+        project_id: projectId,
+        stage: 'running',
+      })
+      const board = useBoardStore.getState()
+      await (board.loaded ? board.load() : board.loadIndex())
+      if (projectId !== null) {
+        await useConversationStore.getState().refreshConversations()
+      }
+      setActionError(null)
+      board.setColumnOpen(task.stage, true)
+      board.setFocused(task.id)
+      return null
+    } catch (error) {
+      return String(error)
+    }
+  }
+
+  const requestAttachToBoard = async (conversationId: string) => {
+    if (!canHostSessions) return
+    const existing = useBoardStore.getState().tasks.find((task) => task.conversation_id === conversationId)
+    if (existing) {
+      revealBoardTask(existing.id, existing.stage)
+      return
+    }
+    const conv = conversations.find((c) => c.id === conversationId)
+    if (!conv) return
+    if (conv.agent_kind === 'remote_agent') {
+      setActionError(t('board.attach.unsupportedRemote'))
+      return
+    }
+    if (boardReviews.some((r) => r.conversation_id === conversationId)) {
+      setActionError(t('board.attach.alreadyReviewTrack'))
+      return
+    }
+    if (conv.project_id !== null) {
+      const proj = projects.find((p) => p.id === conv.project_id)
+      if (proj && proj.source_type !== 'local') {
+        setActionError(t('board.attach.unsupportedChannel'))
+        return
+      }
+      const failure = await attachConversation(conversationId, conv.project_id)
+      if (failure) setActionError(t('board.attach.failed', { error: failure }))
+      return
+    }
+    setAttachError(null)
+    setAttachTarget(conversationId)
+  }
+
+  const activeConversation = activeId ? conversations.find((c) => c.id === activeId) : undefined
+  const activeBoardTask = activeId ? boardTasks.find((task) => task.conversation_id === activeId) : undefined
+  const activeCanAttachToBoard = Boolean(
+    canHostSessions &&
+    activeConversation &&
+    activeConversation.agent_kind !== 'remote_agent' &&
+    !boardReviews.some((r) => r.conversation_id === activeConversation.id) &&
+    (activeConversation.project_id === null ||
+      projects.find((p) => p.id === activeConversation.project_id)?.source_type === 'local'),
+  )
+
   const openStudio = async () => {
     if (!(await leavePlanReview())) return
     if (page === 'settings') {
@@ -278,6 +368,7 @@ export function AppShell(props: ShellProps) {
               onDelete={onDelete}
               page={page}
               onOpenBoard={() => void openBoard()}
+              onAttachToBoard={canHostSessions ? (id) => void requestAttachToBoard(id) : undefined}
               onOpenStudio={() => void openStudio()}
               onOpenSettings={() => {
                 void leavePlanReview().then((left) => {
@@ -335,19 +426,36 @@ export function AppShell(props: ShellProps) {
               <div data-slot="app-header-actions" className="m-app-frame__actions">
                 {/* Only where the panel it toggles can open. */}
                 {activeId && !isMobile && page === 'chat' && !activeReviewId && (
-                  <TooltipTrigger>
-                    <Button
-                      icon={<FolderTree />}
-                      size="sm"
-                      variant="ghost"
-                      aria-label={t('chat.changes.toggle')}
-                      // The library has no icon-only toggle yet (Yuerchu/ui#565): the
-                      // state reaches assistive technology, not the screen.
-                      aria-pressed={changesOpen}
-                      onPress={() => setChangesOpen((open) => !open)}
-                    />
-                    <Tooltip placement="bottom">{t('chat.changes.toggle')}</Tooltip>
-                  </TooltipTrigger>
+                  <>
+                    {activeCanAttachToBoard && (
+                      <TooltipTrigger>
+                        <Button
+                          icon={<LayoutDashboard />}
+                          size="sm"
+                          variant="ghost"
+                          aria-label={activeBoardTask ? t('board.attach.openOnBoard') : t('board.attach.action')}
+                          aria-pressed={Boolean(activeBoardTask)}
+                          onPress={() => void requestAttachToBoard(activeId)}
+                        />
+                        <Tooltip placement="bottom">
+                          {activeBoardTask ? t('board.attach.openOnBoard') : t('board.attach.action')}
+                        </Tooltip>
+                      </TooltipTrigger>
+                    )}
+                    <TooltipTrigger>
+                      <Button
+                        icon={<FolderTree />}
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t('chat.changes.toggle')}
+                        // The library has no icon-only toggle yet (Yuerchu/ui#565): the
+                        // state reaches assistive technology, not the screen.
+                        aria-pressed={changesOpen}
+                        onPress={() => setChangesOpen((open) => !open)}
+                      />
+                      <Tooltip placement="bottom">{t('chat.changes.toggle')}</Tooltip>
+                    </TooltipTrigger>
+                  </>
                 )}
                 <TooltipTrigger>
                   <Button
@@ -535,6 +643,30 @@ export function AppShell(props: ShellProps) {
               })
             }}
             onCreate={createConversation}
+          />
+          <AttachBoardDialog
+            isOpen={attachTarget !== null}
+            onOpenChange={(open) => {
+              if (!open) {
+                setAttachTarget(null)
+                setAttachError(null)
+              }
+            }}
+            projects={projects}
+            error={attachError}
+            isPending={attachPending}
+            onSelectProject={async (projectId) => {
+              if (!attachTarget || attachPending) return false
+              setAttachPending(true)
+              setAttachError(null)
+              const failure = await attachConversation(attachTarget, projectId)
+              setAttachPending(false)
+              if (failure) {
+                setAttachError(t('board.attach.failed', { error: failure }))
+                return false
+              }
+              return true
+            }}
           />
           {confirmDialog}
         </LibraryAppShell>
