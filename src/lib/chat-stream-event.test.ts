@@ -5,7 +5,14 @@ import { parseChatStreamEvent } from './chat-stream-event'
 const validEvents: ChatStreamEvent[] = [
   { type: 'text', content: 'hello', message_id: 'm1', conversation_id: 'c1' },
   { type: 'reasoning', content: 'thinking', message_id: 'm1', conversation_id: 'c1' },
-  { type: 'message_start', message_id: 'm1', turn_id: 't1', conversation_id: 'c1', trigger: 'user' },
+  {
+    type: 'message_start',
+    message_id: 'm1',
+    turn_id: 't1',
+    conversation_id: 'c1',
+    trigger: 'user',
+    model_id: 'gpt-4.1',
+  },
   { type: 'user_message', content: 'steer', message_id: 'm2', conversation_id: 'c1' },
   { type: 'retry', attempt: 1, max_attempts: 3, delay_ms: 500, message_id: 'm1', conversation_id: 'c1' },
   { type: 'reset', message_id: 'm1', conversation_id: 'c1' },
@@ -357,11 +364,27 @@ describe('message_start', () => {
   // What set the turn going decides whether the transcript gives it a group of
   // its own, so a start that does not say, or says something else, is refused
   // rather than read as a turn somebody asked for.
-  it('requires a known trigger', () => {
-    const start = { type: 'message_start', message_id: 'm1', turn_id: 't1', conversation_id: 'c1' }
-    expect(parseChatStreamEvent({ ...start, trigger: 'task_completion' })).toMatchObject({ trigger: 'task_completion' })
+  it('requires a known trigger and a nullable model_id', () => {
+    const start = { type: 'message_start', message_id: 'm1', turn_id: 't1', conversation_id: 'c1', model_id: null }
+    expect(parseChatStreamEvent({ ...start, trigger: 'task_completion' })).toMatchObject({
+      trigger: 'task_completion',
+      model_id: null,
+    })
+    expect(parseChatStreamEvent({ ...start, trigger: 'user', model_id: 'deepseek-flash' })).toMatchObject({
+      trigger: 'user',
+      model_id: 'deepseek-flash',
+    })
     expect(() => parseChatStreamEvent(start)).toThrow()
     expect(() => parseChatStreamEvent({ ...start, trigger: 'whenever' })).toThrow()
+    expect(() =>
+      parseChatStreamEvent({
+        type: 'message_start',
+        message_id: 'm1',
+        turn_id: 't1',
+        conversation_id: 'c1',
+        trigger: 'user',
+      }),
+    ).toThrow('message_start event is missing required field: model_id')
   })
 })
 

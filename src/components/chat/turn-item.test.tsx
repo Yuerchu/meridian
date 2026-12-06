@@ -1245,3 +1245,90 @@ describe('editing a sent question', () => {
     await waitFor(() => expect(screen.queryByRole('textbox', { name: i18n.t('chat.editMessage') })).toBeNull())
   })
 })
+
+describe('QQ-style merged work record and tools-only bubble corners', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  beforeEach(() => {
+    useConversationStore.setState({ sessions: {}, activeId: CONV })
+    useConversationStore.getState().ensureSession(CONV)
+  })
+
+  it('collapses 2+ intermediate work steps into one clickable record card and opens the steps in a drawer', async () => {
+    const user = userEvent.setup()
+    const u = msg('user', { content: 'how do I reset admin password?', created_at: 1000 })
+    const s1 = msg('assistant', {
+      model_id: 'deepseek-flash',
+      created_at: 2000,
+      _blocks: [
+        { type: 'thinking', text: 'Let me search for admin.' },
+        {
+          type: 'tool_call',
+          data: {
+            call_id: 'c-err',
+            tool_name: 'search_files',
+            arguments: JSON.stringify({ query: 'admin' }),
+            status: 'error',
+            result: 'pattern invalid',
+          },
+        },
+      ],
+    })
+    const s2 = msg('assistant', {
+      model_id: 'deepseek-flash',
+      created_at: 3000,
+      _blocks: [
+        { type: 'thinking', text: 'Checking config files next.' },
+        {
+          type: 'tool_call',
+          data: {
+            call_id: 'c-read',
+            tool_name: 'read_file',
+            arguments: JSON.stringify({ path: 'src/auth.ts' }),
+            status: 'completed',
+            result: 'export function resetAdmin() {}',
+          },
+        },
+      ],
+    })
+    const s3 = msg('assistant', {
+      model_id: 'deepseek-flash',
+      created_at: 4000,
+      _blocks: [text('Run the reset script to reset the admin password.')],
+      content: 'Run the reset script to reset the admin password.',
+    })
+
+    const { container } = render(<TurnItem turn={buildTurns([u, s1, s2, s3])[0]} conversationId={CONV} />)
+
+    // Only one merged work record card plus the reply bubble in the main transcript.
+    const card = container.querySelector<HTMLButtonElement>('[data-slot="work-record"]')
+    expect(card).not.toBeNull()
+    expect(card).toHaveAttribute('data-bubble-block')
+    expect(within(card!).getByText('Work log')).toBeInTheDocument()
+    expect(within(card!).getByText('View 2 steps')).toBeInTheDocument()
+    expect(within(card!).getByText(/Search Files.*failed/)).toBeInTheDocument()
+    expect(within(card!).getByText('Viewed 1 file')).toBeInTheDocument()
+    expect(screen.getByText('Run the reset script to reset the admin password.')).toBeInTheDocument()
+
+    // Clicking the card opens a drawer containing the underlying steps.
+    await user.click(card!)
+    const dialog = await screen.findByRole('dialog', { name: 'Work log' })
+    expect(within(dialog).getByText('deepseek-flash · 2 intermediate steps')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /Search Files/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Viewed 1 file' })).toBeInTheDocument()
+  })
+
+  it('gives bare tools-only bubbles the chat-bubble class and start alignment so corners tighten', () => {
+    const u = msg('user', { content: 'q' })
+    const a = msg('assistant', { _blocks: [toolBlock('write_file')] })
+    const b = msg('assistant', { _blocks: [text('done')], content: 'done' })
+    const { container } = render(<TurnItem turn={buildTurns([u, a, b])[0]} conversationId={CONV} />)
+    const bare = container.querySelector('[data-slot="bubble"][data-variant="tools-only"]')
+    expect(bare).not.toBeNull()
+    expect(bare).toHaveClass('ui-chat-bubble')
+    expect(bare).toHaveAttribute('data-align', 'start')
+    expect(bare).toHaveAttribute('data-position', 'first')
+  })
+})

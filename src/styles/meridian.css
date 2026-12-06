@@ -34,6 +34,12 @@
     --content-settings: 780px;
     --content-settings-wide: 1400px;
     --content-chat: 920px;
+
+    /* `@lobehub/icons`'s `ModelIcon` fallback (`DefaultAvatar`/`DefaultIcon`)
+       reads Ant Design variables from `antd-style`. Without these mappings the
+       fallback glyph renders invisible inside an empty circle. */
+    --ant-color-fill-secondary: var(--surface-muted);
+    --ant-color-text-description: var(--text-secondary);
   }
 }
 

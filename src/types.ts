@@ -3539,7 +3539,14 @@ export type ChatStopReason =
 export type ChatStreamEvent =
   | { type: 'text'; content: string; message_id: string; conversation_id: string }
   | { type: 'reasoning'; content: string; message_id: string; conversation_id: string }
-  | { type: 'message_start'; message_id: string; turn_id: string; conversation_id: string; trigger: TurnTrigger }
+  | {
+      type: 'message_start'
+      message_id: string
+      turn_id: string
+      conversation_id: string
+      trigger: TurnTrigger
+      model_id: string | null
+    }
   | { type: 'user_message'; content: string; message_id: string; conversation_id: string }
   | {
       type: 'retry'

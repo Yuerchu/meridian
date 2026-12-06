@@ -127,6 +127,7 @@ export function startReplay(
       turn_id: turnId,
       conversation_id: conversationId,
       trigger,
+      model_id: row.model_id,
     })
     if (reasoning) {
       for (const piece of chunks(reasoning, 6)) {

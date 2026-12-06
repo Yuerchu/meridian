@@ -1,4 +1,4 @@
-import { blocksOf, markQueued, type Turn } from '@/lib/turns'
+import { blocksOf, isBlockingCall, markQueued, type Turn } from '@/lib/turns'
 import type { ContentBlock, ToolCallDisplay } from '@/types'
 import { toolUi, type FoldKind } from '@/lib/tool-catalog'
 
@@ -92,6 +92,18 @@ export type BubbleModel =
       isStreaming: false
     }
   | {
+      /** A consecutive run of 2+ settled intermediate work bubbles (reasoning
+       *  and/or tool calls with no prose) collapsed into a single QQ-style
+       *  merged record card. Clicking opens the underlying steps in a drawer. */
+      kind: 'record'
+      key: string
+      messageId: string
+      steps: BubbleModel[]
+      createdAt: number
+      position: BubblePosition
+      isStreaming: false
+    }
+  | {
       /** A sticker is outside the bubble, the way a messenger draws one — it is
        *  its own picture, not text to wrap a rectangle around. It joins the
        *  group but takes no corner treatment. */
@@ -130,6 +142,9 @@ export interface BuildGroupsOptions {
   /** Split text bubbles on `\n---\n`. Only an archived channel reply means
    *  that: in an ordinary chat a Markdown rule is part of one message. */
   channel?: boolean
+  /** A hosted session is named by its agent rather than per-row model ids, so
+   *  a mid-turn model label change never cuts the bubble run. */
+  hosted?: boolean
 }
 
 /** Chat text is paragraphs; a run of text blocks reads as one bubble until a
@@ -217,10 +232,22 @@ export function buildAssistantGroups(turn: Turn, options: BuildGroupsOptions = {
   }
 
   for (const m of messages) {
-    if (!group || group.modelId !== m.model_id) {
+    if (!group) {
       close()
       group = { id: m.id, modelId: m.model_id, bubbles: [], messageIds: [] }
       groups.push(group)
+    } else if (!options.hosted && m.model_id !== null) {
+      // An unknown (`null`) model id is not a different model: keep the run
+      // intact rather than cutting the bubble stack mid-turn, and fill the
+      // group's model once a row names it. Only two distinct named models split
+      // the run.
+      if (group.modelId === null) {
+        group.modelId = m.model_id
+      } else if (group.modelId !== m.model_id) {
+        close()
+        group = { id: m.id, modelId: m.model_id, bubbles: [], messageIds: [] }
+        groups.push(group)
+      }
     }
     const g: AssistantGroup = group
     g.messageIds.push(m.id)
@@ -346,17 +373,31 @@ export function buildAssistantGroups(turn: Turn, options: BuildGroupsOptions = {
     }
   }
 
-  for (const g of groups) g.bubbles = foldBubbles(g.bubbles)
+  const lastGroupIndex = groups.length - 1
+  for (let gi = 0; gi < groups.length; gi++) {
+    const g = groups[gi]
+    const isLiveGroup = turn.status === 'streaming' && gi === lastGroupIndex
+    g.bubbles = collapseWorkRecords(foldBubbles(g.bubbles), isLiveGroup)
+  }
 
   if (turn.status === 'streaming') {
     const lastGroup = groups[groups.length - 1]
     const last = lastGroup.bubbles[lastGroup.bubbles.length - 1]
+    const lastRow = messages[messages.length - 1]
+    const lastRowBlocks = lastRow ? blocksOf(lastRow) : []
+    const tailBlock = lastRowBlocks[lastRowBlocks.length - 1]
     // Prose is being written only while nothing has followed it: a call after
     // the text means the text was finished before the call was made, and the
     // cursor has no business blinking in a sentence that ended a minute ago.
-    // A keyboard with nothing on it yet is the thought still being written.
-    if (last && last.kind === 'text' && last.tools.length === 0 && last.folded.length === 0) last.isStreaming = true
-    if (last && last.kind === 'tools-only') last.isStreaming = true
+    // Leading folded calls merged forward from earlier rounds do not mean this
+    // prose has ended — only a tool call after the text does.
+    // A keyboard with only reasoning is the thought still being written.
+    if (last && last.kind === 'text' && last.tools.length === 0 && tailBlock?.type === 'text') {
+      last.isStreaming = true
+    }
+    if (last && last.kind === 'tools-only' && last.tools.length === 0 && last.folded.length === 0) {
+      last.isStreaming = true
+    }
   }
 
   if (awaitingModel(turn)) {
@@ -459,7 +500,77 @@ function foldBubbles(bubbles: BubbleModel[]): BubbleModel[] {
   return out
 }
 
-function mergeFolded(into: FoldedCalls[], more: FoldedCalls[]): FoldedCalls[] {
+type CollapsibleWorkBubble = Extract<BubbleModel, { kind: 'tools-only' | 'summary' }>
+
+/**
+ * Whether a bubble is settled intermediate work (no prose, nothing actively
+ * running or waiting on the user, and no standalone rich content such as media,
+ * questions, sub-agent delegations, or plan-review navigation).
+ */
+function isCollapsibleWorkStep(bubble: BubbleModel, isLiveTail: boolean): bubble is CollapsibleWorkBubble {
+  if (bubble.kind === 'summary') return true
+  if (bubble.kind !== 'tools-only') return false
+  if (isLiveTail && bubble.thinking.length > 0 && bubble.tools.length === 0 && bubble.folded.length === 0) {
+    return false
+  }
+  for (const tool of bubble.tools) {
+    if (isBlockingCall(tool)) return false
+    if (tool.status === 'running' || tool.status === 'approved' || tool.status === 'awaiting_parent') return false
+    if (tool.media !== undefined && tool.media.length > 0) return false
+    const ui = toolUi(tool.tool_name)
+    if (ui?.ask === true) return false
+    if (ui?.block === 'delegate' || ui?.block === 'exit-plan') return false
+  }
+  return true
+}
+
+/**
+ * Collapses consecutive runs of 2+ settled intermediate work bubbles into a
+ * single QQ-style merged record card so long multi-step investigations without
+ * prose do not stack a wall of separate bubbles in the transcript.
+ */
+function collapseWorkRecords(bubbles: BubbleModel[], streaming: boolean): BubbleModel[] {
+  const out: BubbleModel[] = []
+  let run: CollapsibleWorkBubble[] = []
+
+  const flush = () => {
+    if (run.length === 0) return
+    if (run.length === 1) {
+      out.push(run[0])
+    } else {
+      assignPositions(run)
+      let createdAt = 0
+      for (const step of run) {
+        if (step.createdAt > 0) createdAt = step.createdAt
+      }
+      out.push({
+        kind: 'record',
+        key: `record:${run[0].key}`,
+        messageId: run[0].messageId,
+        steps: run,
+        createdAt,
+        position: 'single',
+        isStreaming: false,
+      })
+    }
+    run = []
+  }
+
+  for (let i = 0; i < bubbles.length; i++) {
+    const b = bubbles[i]
+    const isLiveTail = streaming && i === bubbles.length - 1
+    if (isCollapsibleWorkStep(b, isLiveTail)) {
+      run.push(b)
+    } else {
+      flush()
+      out.push(b)
+    }
+  }
+  flush()
+  return out
+}
+
+export function mergeFolded(into: FoldedCalls[], more: FoldedCalls[]): FoldedCalls[] {
   const byKind = new Map<FoldKind, ToolCallDisplay[]>()
   for (const f of [...into, ...more]) {
     const list = byKind.get(f.kind)
@@ -648,6 +759,14 @@ function sameBubble(a: BubbleModel, b: BubbleModel): boolean {
     case 'summary': {
       const bb = b as Extract<BubbleModel, { kind: 'summary' }>
       return sameFolded(a.folded, bb.folded)
+    }
+    case 'record': {
+      const bb = b as Extract<BubbleModel, { kind: 'record' }>
+      if (a.steps.length !== bb.steps.length) return false
+      for (let i = 0; i < a.steps.length; i++) {
+        if (!sameBubble(a.steps[i], bb.steps[i])) return false
+      }
+      return true
     }
     case 'sticker': {
       const bb = b as Extract<BubbleModel, { kind: 'sticker' }>

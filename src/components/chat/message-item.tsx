@@ -71,6 +71,7 @@ import type { MessageRating, MessageViewModel as MessageData } from '@/types'
 import type { SenderNames } from '@/hooks/use-sender-names'
 import { TurnInfo } from './turn-info'
 import { ShellCommandBubble } from './shell-command-bubble'
+import { WorkRecordCard, WorkRecordDrawer } from './work-record-card'
 import { titleIfTruncated } from '@/lib/truncation'
 
 function joinClasses(...parts: (string | false | null | undefined)[]): string {
@@ -758,6 +759,7 @@ const AssistantBubble = React.memo(function AssistantBubble({
   workingLabel,
   isChannel,
   renderError,
+  onOpenRecord,
 }: {
   bubble: BubbleModel
   /** Who is speaking, on the first bubble of the run only. */
@@ -766,6 +768,7 @@ const AssistantBubble = React.memo(function AssistantBubble({
   workingLabel: string | null
   isChannel?: boolean
   renderError: React.ReactNode
+  onOpenRecord?: (key: string) => void
 }) {
   const { t } = useTranslation()
   const folded = 'folded' in bubble ? bubble.folded : NO_FOLDS
@@ -782,6 +785,15 @@ const AssistantBubble = React.memo(function AssistantBubble({
   const hasFolds = folded.length > 0
   const trailer = useMemo(() => (hasFolds ? null : <SentAt at={bubble.createdAt} />), [hasFolds, bubble.createdAt])
 
+  if (bubble.kind === 'record') {
+    return (
+      <WorkRecordCard
+        bubble={bubble}
+        time={<SentAt at={bubble.createdAt} />}
+        onOpen={() => onOpenRecord?.(bubble.key)}
+      />
+    )
+  }
   if (bubble.kind === 'sticker') {
     return (
       <div
@@ -870,10 +882,11 @@ const AssistantBubble = React.memo(function AssistantBubble({
     return (
       <div
         data-slot="bubble"
+        data-align="start"
         data-position={bubble.position}
         data-variant="tools-only"
         data-bubble-key={bubble.key}
-        className={joinClasses('m-message-item__tools-only', BUBBLE_RUN_GAP)}
+        className={joinClasses('ui-chat-bubble', 'm-message-item__tools-only', BUBBLE_RUN_GAP)}
       >
         {panels}
         {keys}
@@ -992,6 +1005,17 @@ export const AssistantGroupView = React.memo(function AssistantGroupView({
   const menuAnchorRef = useRef<HTMLSpanElement>(null)
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null)
   const [showSelectText, setShowSelectText] = useState(false)
+  const [openRecordKey, setOpenRecordKey] = useState<string | null>(null)
+  const closeRecord = useCallback(() => setOpenRecordKey(null), [])
+  const openRecord = useMemo(
+    () =>
+      openRecordKey
+        ? (group.bubbles.find(
+            (b): b is Extract<BubbleModel, { kind: 'record' }> => b.kind === 'record' && b.key === openRecordKey,
+          ) ?? null)
+        : null,
+    [group.bubbles, openRecordKey],
+  )
   const coarse = isCoarsePointer()
   const renderError = useMemo(
     () => (
@@ -1059,6 +1083,7 @@ export const AssistantGroupView = React.memo(function AssistantGroupView({
                 workingLabel={workingLabel}
                 isChannel={isChannel}
                 renderError={renderError}
+                onOpenRecord={setOpenRecordKey}
               />
             </ErrorBoundary>
           ))}
@@ -1201,6 +1226,24 @@ export const AssistantGroupView = React.memo(function AssistantGroupView({
             )}
           </div>
         </MessageGroupFooter>
+      )}
+      {openRecord && (
+        <WorkRecordDrawer
+          steps={openRecord.steps}
+          modelId={header}
+          onClose={closeRecord}
+          renderStep={(step) => (
+            <ErrorBoundary key={step.key} fallback={renderError}>
+              <AssistantBubble
+                bubble={step}
+                header={null}
+                workingLabel={null}
+                isChannel={isChannel}
+                renderError={renderError}
+              />
+            </ErrorBoundary>
+          )}
+        />
       )}
       {coarse && targetText !== null && (
         <SelectTextModal text={targetText} isOpen={showSelectText} onOpenChange={setShowSelectText} />
