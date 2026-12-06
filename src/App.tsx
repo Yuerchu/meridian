@@ -117,24 +117,19 @@ function App() {
       // A welcome-page toolbar is real, not decorative. Persist every setting
       // that has a conversation column before the first turn starts; the model
       // and provider remain first-turn overrides and travel in `pendingTurn`.
+      // Send them in one `update_conversation` call: the backend holds a
+      // per-conversation mutation lease for turn-guarded fields, so parallel
+      // updates on the same conversation fail with "a conversation update is in
+      // progress".
       try {
-        const results = await Promise.allSettled([
-          settings.selectedAssistantId
-            ? api.conversations.update({ id: conv.id, assistant_id: settings.selectedAssistantId })
-            : Promise.resolve(),
-          api.conversations.update({
-            id: conv.id,
-            thinking_level: settings.thinkingLevel === 'default' ? null : settings.thinkingLevel,
-            fast_mode: settings.fastMode,
-          }),
-          api.conversations.update({ id: conv.id, mode: settings.mode === 'work' ? null : settings.mode }),
-          api.conversations.update({ id: conv.id, accept_edits: settings.acceptEdits }),
-        ])
-        // Wait for every SQLite write before cleanup. Promise.all would enter
-        // the catch on the first rejection and race deletion against the other
-        // writes that are still in flight.
-        const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-        if (rejected) throw rejected.reason
+        await api.conversations.update({
+          id: conv.id,
+          ...(settings.selectedAssistantId ? { assistant_id: settings.selectedAssistantId } : {}),
+          thinking_level: settings.thinkingLevel === 'default' ? null : settings.thinkingLevel,
+          fast_mode: settings.fastMode,
+          mode: settings.mode === 'work' ? null : settings.mode,
+          accept_edits: settings.acceptEdits,
+        })
       } catch (settingsError) {
         // The row has no message yet. Remove that incomplete shell before
         // returning the intact draft to the welcome page, otherwise every

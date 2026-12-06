@@ -153,6 +153,12 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: pnpm blockon:check
 
+      # Every production child process spawned on Windows must pass CREATE_NO_WINDOW
+      # (0x08000000) so the GUI app does not flash console windows.
+      - name: Windows CREATE_NO_WINDOW
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm nowindow:check
+
       # The model/DTO contract: layer names, strict first-party objects, Decimal
       # money, exact invoke responses, and where a SeaORM entity may live.
       # Pre-commit runs the same check; this is the one `--no-verify` skips.

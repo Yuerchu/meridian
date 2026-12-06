@@ -74,6 +74,12 @@ if git diff --cached --name-only | grep -qE '^src-tauri/crates$|^scripts/(check-
   node scripts/check-core-block-on.mjs --staged
 fi
 
+# Windows 下 GUI 进程启动控制台子进程不带 CREATE_NO_WINDOW (0x08000000) 会闪终端窗口：
+# 启动期 docker.exe、删对话 containers.close、沙箱内 run_command、看板 lark-cli 均踩过。
+if git diff --cached --name-only | grep -qE '^src-tauri/src/.*\.rs$|^src-tauri/crates$|^scripts/(check-windows-no-window|transaction-graph-lib|staged-snapshot)\.mjs$'; then
+  node scripts/check-windows-no-window.mjs --staged
+fi
+
 # 壳层引用了 core 在 Android 上编译掉的东西、自己却没有 cfg：桌面编译永远编不到
 # 那一行，本地全绿，只有 CI 的 Android 检查会红——sandbox、onebot、services.acp
 # 三次都是这样。只读文本，几秒；本机跑 Android 编译太重，这是能前移的那一半。
