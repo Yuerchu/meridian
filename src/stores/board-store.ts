@@ -27,8 +27,12 @@ interface BoardState {
   reviews: BoardTaskReviewInfoResponse[]
   locks: BoardLockInfoResponse[]
   loaded: boolean
+  /** True once card/review/lock metadata has been fetched (without preloading messages). */
+  indexLoaded: boolean
   error: string | null
   load: () => Promise<void>
+  /** Fetch card/review/lock metadata only, without preloading conversation messages. */
+  loadIndex: () => Promise<void>
 
   /** Columns drawn full width; the rest are folded to a rail. */
   openColumns: BoardStage[]
@@ -93,7 +97,24 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   reviews: [],
   locks: [],
   loaded: false,
+  indexLoaded: false,
   error: null,
+  loadIndex: async () => {
+    let tasks: BoardTaskInfoResponse[]
+    let reviews: BoardTaskReviewInfoResponse[]
+    let locks: BoardLockInfoResponse[]
+    try {
+      ;[tasks, reviews, locks] = await Promise.all([
+        api.board.listTasks(),
+        api.board.listTaskReviews(),
+        api.board.listLocks({ project_id: null }),
+      ])
+    } catch (err) {
+      set({ error: String(err) })
+      return
+    }
+    set({ tasks, reviews, locks, indexLoaded: true, error: null })
+  },
   load: async () => {
     let tasks: BoardTaskInfoResponse[]
     let reviews: BoardTaskReviewInfoResponse[]
@@ -108,7 +129,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
       set({ error: String(err) })
       return
     }
-    set({ tasks, reviews, locks, loaded: true, error: null })
+    set({ tasks, reviews, locks, loaded: true, indexLoaded: true, error: null })
     preloadStageTasks(tasks, get().openColumns)
     const conversations = useConversationStore.getState()
     for (const rev of reviews) {

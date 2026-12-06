@@ -372,9 +372,12 @@ export function useGlobalEventListener() {
     })
 
     // The board reads its cards whole again on any change — a move renumbers
-    // a column. Only once it has been opened: nobody else is drawing them.
+    // a column. Full reload (with message preload) only when the board itself
+    // has been opened; otherwise refresh the lightweight index only.
     const boardUnlisten = listen('board-updated', () => {
-      if (useBoardStore.getState().loaded) void useBoardStore.getState().load()
+      const board = useBoardStore.getState()
+      if (board.loaded) void board.load()
+      else if (board.indexLoaded) void board.loadIndex()
     })
 
     const compactStartUnlisten = listen('compact-start', (event) => {

@@ -223,16 +223,16 @@ export function AppShell(props: ShellProps) {
   const canHostSessions = platform !== 'android' || isRemote
   const boardTasks = useBoardStore((s) => s.tasks)
   const boardReviews = useBoardStore((s) => s.reviews)
-  const boardLoaded = useBoardStore((s) => s.loaded)
+  const boardIndexLoaded = useBoardStore((s) => s.indexLoaded)
   const [attachTarget, setAttachTarget] = useState<string | null>(null)
   const [attachError, setAttachError] = useState<string | null>(null)
   const [attachPending, setAttachPending] = useState(false)
 
   useEffect(() => {
-    if (canHostSessions && !boardLoaded) {
-      void useBoardStore.getState().load()
+    if (canHostSessions && !boardIndexLoaded) {
+      void useBoardStore.getState().loadIndex()
     }
-  }, [canHostSessions, boardLoaded])
+  }, [canHostSessions, boardIndexLoaded])
 
   const revealBoardTask = (taskId: string, stage: (typeof boardTasks)[number]['stage']) => {
     const board = useBoardStore.getState()
@@ -249,12 +249,12 @@ export function AppShell(props: ShellProps) {
         project_id: projectId,
         stage: 'running',
       })
-      await useBoardStore.getState().load()
+      const board = useBoardStore.getState()
+      await (board.loaded ? board.load() : board.loadIndex())
       if (projectId !== null) {
         await useConversationStore.getState().refreshConversations()
       }
       setActionError(null)
-      const board = useBoardStore.getState()
       board.setColumnOpen(task.stage, true)
       board.setFocused(task.id)
       return null

@@ -387,7 +387,10 @@ pub async fn delete_conversation(app: tauri::AppHandle, request: ConversationDel
     Box::pin(delete_conversation_tree(&services, &id)).await?;
     #[cfg(not(target_os = "android"))]
     if let Some(card_id) = attached_card_id {
-        crate::commands::board::detach_attached_card_on_conversation_delete(&services, &card_id).await?;
+        Box::pin(crate::commands::board::detach_attached_card_on_conversation_delete(
+            &services, &card_id,
+        ))
+        .await?;
     }
     Ok(())
 }
