@@ -4,7 +4,6 @@ import type {
   ChatStreamEvent,
   PlanReviewStatus,
   SandboxBackend,
-  SystemNoticeInfoResponse,
   UserCommandEvent,
   UserCommandResultResponse,
 } from '@/types'
@@ -65,10 +64,6 @@ export interface WindowInsetsEvent {
 }
 
 export type RemoteResyncEvent = Record<string, never>
-/** A launch request is waiting; `take_launch_request` says what it is. */
-export type LaunchRequestEvent = Record<string, never>
-
-export type SystemNoticeEvent = { type: 'upsert'; notice: SystemNoticeInfoResponse } | { type: 'dismiss'; id: string }
 
 export interface PlanReviewEvent {
   review_id: string
@@ -124,8 +119,6 @@ export interface AppEventPayloadMap {
   'voice-model-download-done': VoiceModelDownloadDoneEvent
   'insets-changed': WindowInsetsEvent
   'remote-resync': RemoteResyncEvent
-  'launch-request': LaunchRequestEvent
-  'system-notice': SystemNoticeEvent
   'plan-review-requested': PlanReviewEvent
   'plan-review-updated': PlanReviewEvent
   'media-generation-updated': MediaGenerationUpdatedEvent
@@ -382,68 +375,6 @@ export function parseWindowInsetsEvent(value: unknown): WindowInsetsEvent {
   }
 }
 
-function parseSystemNotice(value: unknown, label: string): SystemNoticeInfoResponse {
-  const notice = exactObject(value, ['id', 'started_at', 'finished_at', 'detail'], label)
-  if (typeof notice.detail !== 'object' || notice.detail === null || Array.isArray(notice.detail)) {
-    throw new Error(`${label}.detail must be an object`)
-  }
-  const kind = enumValue(
-    (notice.detail as Record<string, unknown>).kind,
-    ['ime_dictionary_upgrade'] as const,
-    `${label}.detail.kind`,
-  )
-  const base = {
-    id: stringValue(notice.id, `${label}.id`),
-    started_at: integerValue(notice.started_at, `${label}.started_at`, 0),
-    finished_at: nullableInteger(notice.finished_at, `${label}.finished_at`, 0),
-  }
-  const detail = exactObject(
-    notice.detail,
-    ['kind', 'state', 'dictionaries', 'upgraded', 'failures'],
-    `${label}.detail`,
-  )
-  if (!Array.isArray(detail.dictionaries)) throw new Error(`${label}.detail.dictionaries must be an array`)
-  if (!Array.isArray(detail.failures)) throw new Error(`${label}.detail.failures must be an array`)
-  return {
-    ...base,
-    detail: {
-      kind,
-      state: enumValue(detail.state, ['running', 'succeeded', 'failed'] as const, `${label}.detail.state`),
-      dictionaries: detail.dictionaries.map((name, i) => stringValue(name, `${label}.detail.dictionaries[${i}]`)),
-      upgraded: integerValue(detail.upgraded, `${label}.detail.upgraded`, 0),
-      failures: detail.failures.map((failure, i) => {
-        const f = exactObject(failure, ['name', 'error'], `${label}.detail.failures[${i}]`)
-        return {
-          name: stringValue(f.name, `${label}.detail.failures[${i}].name`),
-          error: stringValue(f.error, `${label}.detail.failures[${i}].error`),
-        }
-      }),
-    },
-  }
-}
-
-export function parseSystemNoticeEvent(value: unknown): SystemNoticeEvent {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new Error('system-notice payload must be an object')
-  }
-  const type = enumValue(
-    (value as Record<string, unknown>).type,
-    ['upsert', 'dismiss'] as const,
-    'system-notice payload.type',
-  )
-  if (type === 'upsert') {
-    const event = exactObject(value, ['type', 'notice'], 'system-notice upsert payload')
-    return { type, notice: parseSystemNotice(event.notice, 'system-notice upsert payload.notice') }
-  }
-  const event = exactObject(value, ['type', 'id'], 'system-notice dismiss payload')
-  return { type, id: stringValue(event.id, 'system-notice dismiss payload.id') }
-}
-
-export function parseLaunchRequestEvent(value: unknown): LaunchRequestEvent {
-  exactObject(value, [], 'launch-request payload')
-  return {}
-}
-
 export function parseRemoteResyncEvent(value: unknown): RemoteResyncEvent {
   exactObject(value, [], 'remote-resync payload')
   return {}
@@ -614,10 +545,6 @@ export function parseAppEventPayload(channel: string, value: unknown): unknown {
       return parseWindowInsetsEvent(value)
     case 'remote-resync':
       return parseRemoteResyncEvent(value)
-    case 'launch-request':
-      return parseLaunchRequestEvent(value)
-    case 'system-notice':
-      return parseSystemNoticeEvent(value)
     case 'plan-review-requested':
     case 'plan-review-updated':
       return parsePlanReviewEvent(value, channel)

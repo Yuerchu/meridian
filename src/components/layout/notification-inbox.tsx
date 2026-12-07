@@ -2,7 +2,6 @@ import './notification-inbox.css'
 import { useRef, useState, type ReactNode } from 'react'
 import { Dialog } from 'react-aria-components'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import { Bell } from '@keyline-icons/react/two-tone'
 
 import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
@@ -11,12 +10,9 @@ import { EmptyState } from '@/components/yuerchu-ui/components/empty-state/empty
 import { NotificationCard } from '@/components/yuerchu-ui/components/notification-stack/notification-stack'
 import { Popover } from '@/components/yuerchu-ui/components/popover/popover'
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
-import type { SettingsTab } from '@/components/settings/tabs'
 import { useRelativeTime } from '@/hooks/use-relative-time'
 import { requestPendingReveal } from '@/lib/pending-reveal'
 import { useConversationStore } from '@/stores/conversation-store'
-import { useSystemNoticeStore } from '@/stores/system-notice-store'
-import type { SystemNoticeInfoResponse } from '@/types'
 import { useDismissOnOutsidePress } from '@/utils/use-dismiss-on-outside-press'
 import { AttentionSummary } from './approval-notifications'
 import {
@@ -60,15 +56,12 @@ import {
  */
 export function NotificationInbox({
   onSelect,
-  onOpenSettingsTab,
   transcriptInert,
   boardOpen = false,
   isOpen: openProp,
   onOpenChange,
 }: {
   onSelect: (conversationId: string) => Promise<boolean>
-  /** Where a failed system notice sends the reader to fix it. */
-  onOpenSettingsTab: (tab: SettingsTab) => void
   transcriptInert: boolean
   /** The board is the page: its cards' questions are on it, and this says so. */
   boardOpen?: boolean
@@ -91,70 +84,54 @@ export function NotificationInbox({
   const conversations = useConversationStore((s) => s.conversations)
   const act = useAttentionActions(onSelect)
   const relativeTime = useRelativeTime()
-  const notices = useSystemNoticeStore((s) => s.notices)
-  const dismissNotice = useSystemNoticeStore((s) => s.dismiss)
 
   // A non-modal popover is not dismissed by a press outside it on its own.
   useDismissOnOutsidePress(isOpen, () => setIsOpen(false), [triggerRef, popoverRef])
 
-  const entries = ((): InboxEntry[] => {
-    const questions = listed.map<InboxEntry>((item) => {
-      const shape = attentionShape(item)
-      const title = conversations.find((c) => c.id === item.conversationId)?.title ?? t('chat.newChat')
-      return {
-        id: item.approvalId,
-        category: attentionCategory(item),
-        group: title,
-        pending: true,
-        card: (
-          <NotificationCard
-            key={item.approvalId}
-            heading={title}
-            description={
-              <>
-                <AttentionSummary item={item} shape={shape} />
-                {/* Unknown for a question rebuilt after a reload: the register
-                    does not say when it was asked, and "just now" would be a lie. */}
-                {item.askedAt !== null && <span className="m-inbox__time">{relativeTime(item.askedAt)}</span>}
-              </>
-            }
-            actions={attentionActionIds(shape).map((id) => (
-              <Button
-                key={id}
-                size="sm"
-                variant={ACTION_VARIANT[id]}
-                onPress={() => {
-                  // Leaving for the card closes the inbox; everything else is
-                  // answered in place and the list moves on under the reader.
-                  if (id === 'view') setIsOpen(false)
-                  act(item, id)
-                }}
-              >
-                {attentionActionLabel(t, item, id)}
-              </Button>
-            ))}
-          />
-        ),
-      }
-    })
-    const system = notices.map((notice) =>
-      systemEntry(notice, t, relativeTime, {
-        settings: (tab) => {
-          setIsOpen(false)
-          onOpenSettingsTab(tab)
-          void dismissNotice(notice.id).catch((err) => console.error('notice not dismissed', err))
-        },
-        dismiss: () => void dismissNotice(notice.id).catch((err) => console.error('notice not dismissed', err)),
-      }),
-    )
-    return [...questions, ...system]
-  })()
+  const entries = listed.map<InboxEntry>((item) => {
+    const shape = attentionShape(item)
+    const title = conversations.find((c) => c.id === item.conversationId)?.title ?? t('chat.newChat')
+    return {
+      id: item.approvalId,
+      category: attentionCategory(item),
+      group: title,
+      pending: true,
+      card: (
+        <NotificationCard
+          key={item.approvalId}
+          heading={title}
+          description={
+            <>
+              <AttentionSummary item={item} shape={shape} />
+              {/* Unknown for a question rebuilt after a reload: the register
+                  does not say when it was asked, and "just now" would be a lie. */}
+              {item.askedAt !== null && <span className="m-inbox__time">{relativeTime(item.askedAt)}</span>}
+            </>
+          }
+          actions={attentionActionIds(shape).map((id) => (
+            <Button
+              key={id}
+              size="sm"
+              variant={ACTION_VARIANT[id]}
+              onPress={() => {
+                // Leaving for the card closes the inbox; everything else is
+                // answered in place and the list moves on under the reader.
+                if (id === 'view') setIsOpen(false)
+                act(item, id)
+              }}
+            >
+              {attentionActionLabel(t, item, id)}
+            </Button>
+          ))}
+        />
+      ),
+    }
+  })
 
   const tabs = [
     { id: 'all', label: t('notifications.inbox.tabAll') },
     { id: 'approvals', label: t('notifications.inbox.tabApprovals') },
     { id: 'questions', label: t('notifications.inbox.tabQuestions') },
-    ...(notices.length > 0 ? [{ id: SYSTEM_CATEGORY, label: t('notifications.inbox.tabSystem') }] : []),
   ]
   const countOf = (id: string) => (id === 'all' ? entries.length : entries.filter((e) => e.category === id).length)
   // A tab that disappeared (the last notice was dismissed) must not leave the
@@ -279,8 +256,6 @@ export function NotificationInbox({
   )
 }
 
-const SYSTEM_CATEGORY = 'system'
-
 interface InboxEntry {
   id: string
   category: string
@@ -289,63 +264,4 @@ interface InboxEntry {
   /** Counts toward the header's "N waiting". */
   pending: boolean
   card: ReactNode
-}
-
-/**
- * One notice as a card. Pending while it is running or failed — those are the
- * two worth counting — and not once it succeeded, when it only reports.
- */
-function systemEntry(
-  notice: SystemNoticeInfoResponse,
-  t: TFunction,
-  relativeTime: (ms: number) => string,
-  on: { settings: (tab: SettingsTab) => void; dismiss: () => void },
-): InboxEntry {
-  const { detail } = notice
-  const names = detail.dictionaries.join('、')
-  const running = detail.state === 'running'
-  const failed = detail.state === 'failed'
-  return {
-    id: `system:${notice.id}`,
-    category: SYSTEM_CATEGORY,
-    group: t('notifications.system.group'),
-    pending: running || failed,
-    card: (
-      <NotificationCard
-        key={`system:${notice.id}`}
-        heading={t(`notifications.system.imeUpgrade.${detail.state}.title`)}
-        description={
-          <>
-            {failed ? (
-              <span className="m-inbox__lines">
-                {[
-                  t('notifications.system.imeUpgrade.failed.description', { count: detail.upgraded }),
-                  ...detail.failures.map((f) =>
-                    t('notifications.system.imeUpgrade.failure', { name: f.name, error: f.error }),
-                  ),
-                ].join('\n')}
-              </span>
-            ) : (
-              t(`notifications.system.imeUpgrade.${detail.state}.description`, { names })
-            )}
-            <span className="m-inbox__time">{relativeTime(notice.finished_at ?? notice.started_at)}</span>
-          </>
-        }
-        actions={
-          running ? null : (
-            <>
-              {failed && (
-                <Button size="sm" variant="secondary" onPress={() => on.settings('ime')}>
-                  {t('notifications.system.openSettings')}
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onPress={on.dismiss}>
-                {t('notifications.system.dismiss')}
-              </Button>
-            </>
-          )
-        }
-      />
-    ),
-  }
 }

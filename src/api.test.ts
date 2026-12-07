@@ -145,7 +145,7 @@ describe('api (API_REV 4 resource namespaces)', () => {
     })
   })
 
-  describe('consolidated domains (providers, approvals, memories, board, ime, remote, tools)', () => {
+  describe('consolidated domains (providers, approvals, memories, board, remote, tools)', () => {
     it('routes consolidated commands with exact snake_case DTOs', async () => {
       mockInvoke.mockResolvedValue(undefined)
 
@@ -156,7 +156,6 @@ describe('api (API_REV 4 resource namespaces)', () => {
       const memListReq = { filter: { kind: 'all' as const } }
       const memDeleteReq = { ids: ['m1'], permanent: false }
       const boardUpdateReq = { id: 'b1', position: { stage: 'running' as const, index: 0 } }
-      const imeDeleteReq = { word: null }
 
       await api.providers.listModels(modelsReq)
       await api.approvals.submitDecision(approveReq)
@@ -165,7 +164,6 @@ describe('api (API_REV 4 resource namespaces)', () => {
       await api.memories.list(memListReq)
       await api.memories.delete(memDeleteReq)
       await api.board.updateTask(boardUpdateReq)
-      await api.ime.deleteLearning(imeDeleteReq)
       await api.remote.getStatus()
       await api.preferences.get({ key: 'sandbox.enabled' })
       await api.preferences.set({ key: 'sandbox.enabled', value: 'auto' })
@@ -178,7 +176,6 @@ describe('api (API_REV 4 resource namespaces)', () => {
         ['list_memories', { request: memListReq }],
         ['delete_memories', { request: memDeleteReq }],
         ['update_board_task', { request: boardUpdateReq }],
-        ['delete_ime_learning', { request: imeDeleteReq }],
         ['get_remote_status'],
         ['get_preference', { request: { key: 'sandbox.enabled' } }],
         ['set_preference', { request: { key: 'sandbox.enabled', value: 'auto' } }],

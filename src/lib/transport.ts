@@ -40,8 +40,6 @@ const LOCAL_COMMANDS = new Set([
   'get_platform',
   'get_window_insets',
   'list_system_fonts',
-  // What this device was launched to show.
-  'take_launch_request',
   'get_manage_storage_status',
   'open_manage_storage_settings',
   'select_saf_directory',
@@ -58,13 +56,7 @@ const LOCAL_COMMANDS = new Set([
 ])
 
 /** Channels emitted by this device rather than by whatever it is connected to. */
-const LOCAL_CHANNELS = new Set([
-  'insets-changed',
-  'launch-request',
-  'system-notice',
-  'emoji-embedder-updated',
-  'acp-terminal-auth',
-])
+const LOCAL_CHANNELS = new Set(['insets-changed', 'emoji-embedder-updated', 'acp-terminal-auth'])
 
 /** Every channel the current desktop protocol can put on the remote socket. */
 const REMOTE_CHANNELS = new Set([

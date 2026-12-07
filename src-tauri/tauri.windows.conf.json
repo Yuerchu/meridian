@@ -8,6 +8,12 @@
       "resources/dxcompiler.dll": "./",
       "resources/dxil.dll": "./",
       "resources/litert-lm-LICENSE.txt": "./"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./nsis/cleanup-legacy-ime.nsh"
+      }
     }
   }
 }

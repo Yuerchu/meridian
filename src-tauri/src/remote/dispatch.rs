@@ -612,7 +612,6 @@ mod tests {
             // the storage grant, so these are answered locally on the client.
             "get_window_insets",
             "list_system_fonts",
-            "take_launch_request",
             "get_manage_storage_status",
             "open_manage_storage_settings",
             "select_saf_directory",
@@ -630,38 +629,6 @@ mod tests {
             // launch on this machine, which a socket must not be able to ask
             // for.
             "open_workspace_editor",
-            // The input method: this machine's keyboard. Importing reads a path
-            // here, downloading writes here, registering asks for elevation
-            // here, and the host is a process here. Filtered out by
-            // `COMMAND_NAMES` where a platform has no such command.
-            "set_ime_config",
-            "stage_ime_dictionary",
-            "import_ime_dictionaries",
-            "import_ime_rime_ice",
-            "cancel_ime_dictionary_staging",
-            // What this machine did on its own (a dictionary upgrade or sticker
-            // embedding index): shown in this window's inbox/settings, and not
-            // a remote client's business.
-            "list_system_notices",
-            "delete_system_notice",
-            "set_ime_dictionary_enabled",
-            "delete_ime_dictionary",
-            "get_ime_learning",
-            "delete_ime_learning",
-            // A dest on this machine, or a content:// document this process
-            // can write; a phone's save picker is not a path here.
-            "export_ime_learning",
-            "import_ime_learning",
-            "start_ime_host",
-            "stop_ime_host",
-            "set_ime_profile_enabled",
-            "register_ime",
-            "import_ime_lm",
-            "delete_ime_lm",
-            "invoke_ime_memory_hints_refresh",
-            "get_android_ime_status",
-            "open_android_ime_settings",
-            "open_android_ime_picker",
         ];
         expected.sort_unstable();
         expected.retain(|name| COMMAND_NAMES.contains(name));

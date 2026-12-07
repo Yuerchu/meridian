@@ -91,8 +91,6 @@ import type { DemoState } from './state'
 import {
   APP_INFO,
   CAPABILITIES,
-  IME_LM_STATUS,
-  IME_STATUS,
   SKILL_BODY,
   buildCatalog,
   buildMcpTools,
@@ -1766,35 +1764,6 @@ const integrations: Record<string, DemoHandler> = {
     return state.remote
   },
   list_remote_addresses: () => ['192.168.1.20', '100.64.0.7'],
-  get_ime_status: () => IME_STATUS,
-  get_ime_config: (_args, { state }) => state.ime,
-  set_ime_config: (args, { state }) => {
-    state.ime = { ...request<typeof state.ime>(args) }
-    return state.ime
-  },
-  list_ime_dictionaries: (_args, { state }) => state.imeDictionaries,
-  // The demo machine did nothing on its own, so the inbox has no system tab.
-  list_system_notices: () => [],
-  // A browser has typed nothing into the demo's keyboard.
-  get_ime_learning: () => ({ words: [], transitions: 0, pending: 0 }),
-  delete_ime_learning: () => ({ words: [], transitions: 0, pending: 0 }),
-  export_ime_learning: () => ({ path: '/tmp/meridian-ime-learn.zip' }),
-  import_ime_learning: () => ({ words: [], transitions: 0, pending: 1 }),
-  // A browser is launched by nobody's keyboard.
-  take_launch_request: () => null,
-  cancel_ime_dictionary_staging: () => null,
-  delete_system_notice: () => null,
-  set_ime_dictionary_enabled: (args, { state }) => {
-    const req = request<{ file: string; enabled: boolean }>(args)
-    const row = state.imeDictionaries.find((d) => d.file === req.file)
-    if (row) row.enabled = req.enabled
-    return state.imeDictionaries
-  },
-  get_ime_lm_status: () => IME_LM_STATUS,
-  invoke_ime_memory_hints_refresh: () => ({
-    count: 12,
-    path: `${IME_STATUS.data_dir}\\context\\memory-hints.json`,
-  }),
   list_acp_agents: () => [
     {
       id: 'claude_code',

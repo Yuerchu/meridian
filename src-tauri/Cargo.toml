@@ -1,14 +1,13 @@
 [workspace]
-# `crates/` (meridian-core) and `ime/` (FastIME) are git submodules, each a
-# standalone workspace of its own. A package may belong to one workspace only,
-# so both are excluded here and their crates are reached by path — which cargo
-# allows across a workspace boundary as long as nothing inside uses
-# `key.workspace = true` inheritance.
+# `crates/` (meridian-core) is a git submodule and a standalone workspace of
+# its own. A package may belong to one workspace only, so it is excluded here
+# and its crates are reached by path — which cargo allows across a workspace
+# boundary as long as nothing inside uses `key.workspace = true` inheritance.
 members = [
     ".",
     "foxline",
 ]
-exclude = ["crates", "ime"]
+exclude = ["crates"]
 
 [package]
 name = "meridian"
@@ -86,46 +85,8 @@ meridian-core = { path = "crates/core", features = ["test-support"] }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "test-util"] }
 tempfile = "3"
 
-[target.'cfg(windows)'.dev-dependencies]
-# Building a model bundle in the settings-side tests (the engine is a
-# dependency on both input-method platforms, below).
-sha2 = "0.10"
-
-# The input method: Meridian's side of it is a settings page, an importer and,
-# on Windows, a control client for the host process. The engine, the DLL, the
-# host and the Android keyboard's library are workspace members of their own
-# (`ime/`), built and shipped separately; the shell depends on the contract
-# crates, and on the engine only to read the learned tables, on the two
-# platforms that have an input method.
-[target.'cfg(any(windows, target_os = "android"))'.dependencies]
-fastime-config = { path = "ime/config" }
-fastime-dict = { path = "ime/dict" }
-# Bundle checking only: `runtime` (ONNX Runtime) belongs to the host.
-fastime-lm = { path = "ime/lm", default-features = false }
-# Reading what was learned, for the settings page to list: the keyboard's own
-# table reader (`FileLearner::read`), since a second parser would be a second
-# opinion on what the files mean. It never writes them; forgetting is a request
-# the keyboard carries out (`ime/config/src/forget.rs`).
-fastime-engine = { path = "ime/engine" }
-# Dictionary archives (a Rime dictionary is several files) and downloading
-# one. Same versions and features the tree already has.
-zip = { version = "2", default-features = false, features = ["deflate"] }
-reqwest = { version = "0.12", features = ["stream", "rustls-tls-webpki-roots"], default-features = false }
-futures-util = { version = "0.3", default-features = false }
-
 [target.'cfg(windows)'.dependencies]
-fastime-proto = { path = "ime/proto" }
-windows-registry = "0.6"
-windows-core = "0.62"
 windows = { version = "0.62", features = [
-    "Win32_Foundation",
-    "Win32_System_Com",
-    "Win32_System_RemoteDesktop",
-    "Win32_System_Threading",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_Shell",
-    "Win32_UI_TextServices",
-    "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_DirectWrite",
 ] }
 

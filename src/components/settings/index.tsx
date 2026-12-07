@@ -9,7 +9,6 @@ import { HooksSettings } from './hooks-settings'
 import { AcpSettings } from './acp-settings'
 import { RemoteAgentSettings } from './remote-agent-settings'
 import { RemoteAccessSettings } from './remote-access-settings'
-import { ImeSettings } from './ime-settings'
 import { ToolMarketplace } from './tool-marketplace'
 import { AutoReviewSettings } from './auto-review-settings'
 import { SkillSettings } from './skill-settings'
@@ -73,9 +72,6 @@ export default function SettingsPage({
       break
     case 'remote':
       panel = <RemoteAccessSettings />
-      break
-    case 'ime':
-      panel = <ImeSettings />
       break
     case 'general':
       panel = <GeneralSettings />

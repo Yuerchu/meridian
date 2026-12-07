@@ -4,10 +4,6 @@ import type {
   AssistantInfoResponse,
   CustomToolInfoResponse,
   HookConfigInfoResponse,
-  ImeConfigInfoResponse,
-  ImeDictionaryInfoResponse,
-  ImeLmStatusInfoResponse,
-  ImeStatusInfoResponse,
   LogEntryInfoResponse,
   LogRecordLevel,
   McpServerInfoResponse,
@@ -782,66 +778,6 @@ export function buildHooksConfig(): HookConfigInfoResponse {
 export function buildRemoteConfig(): RemoteConfigInfoResponse {
   return { enabled: false, host: '0.0.0.0', port: 8787, token: 'demo-listen-token-000000' }
 }
-
-export const IME_STATUS: ImeStatusInfoResponse = {
-  installed: true,
-  registered_x64: true,
-  registered_x86: false,
-  enabled_for_user: true,
-  host_running: true,
-  host_version: '0.3.0',
-  protocol_compatible: true,
-  sessions: 1,
-  data_dir: 'C:\\Users\\demo\\AppData\\Roaming\\Meridian\\ime',
-  host_path: 'C:\\Program Files\\Meridian\\meridian-ime-host.exe',
-  dll_path: 'C:\\Program Files\\Meridian\\meridian_ime_tsf.dll',
-  registered_dll_path: 'C:\\Program Files\\Meridian\\meridian_ime_tsf.dll',
-}
-
-export const IME_CONFIG: ImeConfigInfoResponse = {
-  scheme: 'pinyin',
-  page_size: 7,
-  punctuation: 'full_width',
-  learning: true,
-  private_apps: ['KeePassXC.exe'],
-  debug_log: false,
-  context_apps: [],
-  prediction: true,
-  haptic_feedback: true,
-  key_preview: true,
-  keyboard_height_percent: 100,
-  long_press_ms: 300,
-}
-
-export const IME_LM_STATUS: ImeLmStatusInfoResponse = {
-  dir: 'C:\\Users\\demo\\AppData\\Roaming\\Meridian\\ime\\models',
-  active: null,
-  runtime_found: true,
-  bundles: [],
-}
-
-export const IME_DICTIONARIES: ImeDictionaryInfoResponse[] = [
-  {
-    file: 'rime-ice.dict',
-    name: '雾凇拼音',
-    entries: 812_340,
-    size_bytes: 24_100_000,
-    enabled: true,
-    license: 'GPL-3.0',
-    source: 'bundle',
-    state: { kind: 'ready' },
-  },
-  {
-    file: 'tech.dict',
-    name: '技术词汇',
-    entries: 5_120,
-    size_bytes: 180_000,
-    enabled: false,
-    license: 'CC-BY-4.0',
-    source: 'import',
-    state: { kind: 'ready' },
-  },
-]
 
 export const APP_INFO: AppInfoResponse = {
   version: '0.3.0-demo',
