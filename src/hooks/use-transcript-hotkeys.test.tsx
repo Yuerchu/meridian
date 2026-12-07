@@ -1,9 +1,14 @@
 import { act, fireEvent, render } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api'
 import { buildTurns } from '@/lib/turns'
 import { useConversationStore } from '@/stores/conversation-store'
-import { lastKeyboard, targetApproval, targetApprovalTurnId, useTranscriptHotkeys } from './use-transcript-hotkeys'
+import {
+  APPROVAL_HOTKEY_DELAY_MS,
+  targetApproval,
+  targetApprovalTurnId,
+  useTranscriptHotkeys,
+} from './use-transcript-hotkeys'
 import type { ContentBlock, MessageViewModel, ToolCallDisplay } from '@/types'
 
 vi.mock('@/api', () => ({
@@ -34,9 +39,6 @@ function msg(role: MessageViewModel['role'], over: Partial<MessageViewModel> = {
     reasoning_content: null,
     rating: null,
     is_compact_summary: false,
-    cache_read_tokens: null,
-    cache_write_tokens: null,
-    provider_name: null,
     sender_id: null,
     parent_id: null,
     compact_anchor_id: null,
@@ -69,7 +71,6 @@ function tool(name: string, status: ToolCallDisplay['status'], over: Partial<Too
 }
 
 const text = (t: string): ContentBlock => ({ type: 'text', text: t })
-const thinking = (t: string): ContentBlock => ({ type: 'thinking', text: t })
 
 describe('targetApproval', () => {
   it('answers the unanswered call of the turn being worked on', () => {
@@ -114,6 +115,15 @@ describe('targetApproval', () => {
     expect(targetApproval(turns)).toEqual({ approvalId: 'nested-1' })
   })
 
+  it('excludes ask_user forms from Allow/Deny hotkeys while still locating their turn for the inbox', () => {
+    const turns = buildTurns([
+      msg('user', { content: 'q' }),
+      msg('assistant', { _blocks: [tool('ask_user', 'pending')] }),
+    ])
+    expect(targetApproval(turns)).toBeNull()
+    expect(targetApprovalTurnId(turns)).toBe(turns[0].id)
+  })
+
   it('finds nothing when nothing is waiting', () => {
     const turns = buildTurns([
       msg('user', { content: 'q' }),
@@ -124,7 +134,7 @@ describe('targetApproval', () => {
   })
 
   /** What the inbox's "go to the card" scrolls to: the turn holding the very
-   *  question the chords would answer, not merely the last turn. */
+   *  question the shortcuts would answer, not merely the last turn. */
   it('names the turn that holds the question', () => {
     const turns = buildTurns([
       msg('user', { content: 'one' }),
@@ -135,48 +145,42 @@ describe('targetApproval', () => {
   })
 })
 
-describe('lastKeyboard', () => {
-  it('names the panels of the last bubble that has any', () => {
-    const a = tool('write_file', 'completed')
-    const b = tool('ask_user', 'completed')
-    const turns = buildTurns([
-      msg('user', { content: 'q' }),
-      msg('assistant', { id: 'row', _blocks: [thinking('hmm'), text('look'), a, b] }),
-      msg('assistant', { _blocks: [text('done')] }),
-    ])
-    const keys = lastKeyboard(turns)!
-    const idOf = (block: ContentBlock) => (block.type === 'tool_call' ? block.data.call_id : '')
-    expect(keys.toolKeys).toEqual([idOf(a), `${idOf(b)}:ask`])
-    expect(keys.thinkingKey).toBe('row:0:thinking')
-  })
-})
-
 function Harness({ turns }: { turns: ReturnType<typeof buildTurns> }) {
-  useTranscriptHotkeys('conv', turns)
+  useTranscriptHotkeys(turns)
   return <div data-slot="message-scroller-viewport" />
 }
 
-const chord = (key: string, target: Element = document.body) =>
-  fireEvent.keyDown(target, { key, ctrlKey: true, shiftKey: true })
-
 describe('useTranscriptHotkeys', () => {
+  let now = 10_000
+
   beforeEach(() => {
+    now = 10_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
     vi.mocked(api.approvals.submitDecision).mockClear()
     useConversationStore.setState({ sessions: {}, activeId: 'conv', denyRequestApprovalId: null })
     useConversationStore.getState().ensureSession('conv')
   })
 
-  it('approves the waiting call, even from inside a text field', async () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('ignores Enter during the initial cooldown, then approves once armed', async () => {
     const pending = tool('run_command', 'pending')
     const turns = buildTurns([msg('user', { content: 'q' }), msg('assistant', { _blocks: [pending] })])
-    const { container } = render(
-      <>
-        <input aria-label="composer" />
-        <Harness turns={turns} />
-      </>,
-    )
+    render(<Harness turns={turns} />)
+
+    // In-flight Enter right after the approval appears must be ignored.
+    now += APPROVAL_HOTKEY_DELAY_MS - 50
     await act(async () => {
-      chord('y', container.querySelector('input')!)
+      fireEvent.keyDown(document.body, { key: 'Enter' })
+    })
+    expect(api.approvals.submitDecision).not.toHaveBeenCalled()
+
+    // Once the cooldown elapses, Enter approves cleanly.
+    now += 100
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'Enter' })
     })
     expect(api.approvals.submitDecision).toHaveBeenCalledWith({
       approval_id: pending.type === 'tool_call' ? pending.data.approval_id : '',
@@ -184,16 +188,99 @@ describe('useTranscriptHotkeys', () => {
     })
   })
 
-  it('asks the owning panel to take a refusal, since a reason has to be typed', async () => {
+  it('re-arms the cooldown when a second approval arrives so double-Enter cannot approve both', async () => {
+    const first = tool('run_command', 'pending')
+    const second = tool('run_command', 'pending')
+    const { rerender } = render(
+      <Harness turns={buildTurns([msg('user', { content: 'q' }), msg('assistant', { _blocks: [first] })])} />,
+    )
+    now += APPROVAL_HOTKEY_DELAY_MS + 10
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'Enter' })
+    })
+    expect(api.approvals.submitDecision).toHaveBeenCalledTimes(1)
+
+    rerender(<Harness turns={buildTurns([msg('user', { content: 'q' }), msg('assistant', { _blocks: [second] })])} />)
+    now += 50
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'Enter' })
+    })
+    expect(api.approvals.submitDecision).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores Enter right after typing in a text field even if the field just disabled', async () => {
+    const pending = tool('run_command', 'pending')
+    const idleTurns = buildTurns([msg('user', { content: 'q' })])
+    const pendingTurns = buildTurns([msg('user', { content: 'q' }), msg('assistant', { _blocks: [pending] })])
+    const { container, rerender } = render(
+      <>
+        <textarea aria-label="composer" />
+        <Harness turns={idleTurns} />
+      </>,
+    )
+
+    // User types in the composer right before the approval pops up.
+    await act(async () => {
+      fireEvent.keyDown(container.querySelector('textarea')!, { key: 'a' })
+    })
+    rerender(
+      <>
+        <textarea aria-label="composer" disabled />
+        <Harness turns={pendingTurns} />
+      </>,
+    )
+    now += APPROVAL_HOTKEY_DELAY_MS - 10
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'Enter' })
+    })
+    expect(api.approvals.submitDecision).not.toHaveBeenCalled()
+  })
+
+  it('asks the owning panel to take a refusal on Escape', async () => {
     const pending = tool('run_command', 'pending')
     const turns = buildTurns([msg('user', { content: 'q' }), msg('assistant', { _blocks: [pending] })])
     render(<Harness turns={turns} />)
     await act(async () => {
-      chord('n')
+      fireEvent.keyDown(document.body, { key: 'Escape' })
     })
     expect(useConversationStore.getState().denyRequestApprovalId).toBe(
       pending.type === 'tool_call' ? pending.data.approval_id : '',
     )
+  })
+
+  it('does not hijack Enter or Escape when focus is inside a text input, button, or open dialog', async () => {
+    const pending = tool('run_command', 'pending')
+    const turns = buildTurns([msg('user', { content: 'q' }), msg('assistant', { _blocks: [pending] })])
+    const { container } = render(
+      <>
+        <input aria-label="reason" />
+        <button type="button">Deny</button>
+        <Harness turns={turns} />
+      </>,
+    )
+    now += APPROVAL_HOTKEY_DELAY_MS + 10
+
+    await act(async () => {
+      fireEvent.keyDown(container.querySelector('input')!, { key: 'Enter' })
+      fireEvent.keyDown(container.querySelector('input')!, { key: 'Escape' })
+      fireEvent.keyDown(container.querySelector('button')!, { key: 'Enter' })
+    })
+    expect(api.approvals.submitDecision).not.toHaveBeenCalled()
+    expect(useConversationStore.getState().denyRequestApprovalId).toBeNull()
+
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    try {
+      await act(async () => {
+        fireEvent.keyDown(document.body, { key: 'Enter' })
+        fireEvent.keyDown(document.body, { key: 'Escape' })
+      })
+      expect(api.approvals.submitDecision).not.toHaveBeenCalled()
+      expect(useConversationStore.getState().denyRequestApprovalId).toBeNull()
+    } finally {
+      dialog.remove()
+    }
   })
 
   it('does nothing when the transcript is behind another page', async () => {
@@ -204,48 +291,10 @@ describe('useTranscriptHotkeys', () => {
         <Harness turns={turns} />
       </div>,
     )
+    now += APPROVAL_HOTKEY_DELAY_MS + 10
     await act(async () => {
-      chord('y')
+      fireEvent.keyDown(document.body, { key: 'Enter' })
     })
     expect(api.approvals.submitDecision).not.toHaveBeenCalled()
-  })
-
-  it('opens every panel of the last keyboard, then closes them', async () => {
-    const a = tool('write_file', 'completed')
-    const b = tool('edit_file', 'completed')
-    const turns = buildTurns([msg('user', { content: 'q' }), msg('assistant', { _blocks: [text('x'), a, b] })])
-    render(<Harness turns={turns} />)
-    const idOf = (block: ContentBlock) => (block.type === 'tool_call' ? block.data.call_id : '')
-
-    await act(async () => {
-      chord('o')
-    })
-    const panels = () => useConversationStore.getState().sessions.conv?.expandedPanels ?? {}
-    expect(panels()[idOf(a)]).toBe(true)
-    expect(panels()[idOf(b)]).toBe(true)
-
-    // Nothing on screen says open (this harness draws no keys), so the next
-    // press reads as "open" again rather than "close" — the toggle looks at
-    // the keys themselves, which the real transcript renders.
-    await act(async () => {
-      chord('o')
-    })
-    expect(panels()[idOf(a)]).toBe(true)
-  })
-
-  it('toggles the reasoning of the last bubble', async () => {
-    const turns = buildTurns([
-      msg('user', { content: 'q' }),
-      msg('assistant', { id: 'row', _blocks: [thinking('hmm'), text('answer')] }),
-    ])
-    render(<Harness turns={turns} />)
-    await act(async () => {
-      chord('t')
-    })
-    expect(useConversationStore.getState().sessions.conv?.expandedPanels['row:0:thinking']).toBe(true)
-    await act(async () => {
-      chord('t')
-    })
-    expect(useConversationStore.getState().sessions.conv?.expandedPanels['row:0:thinking']).toBe(false)
   })
 })

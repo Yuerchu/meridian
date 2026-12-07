@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/Yuerchu/ui",
     "path": "packages/ui/src",
-    "commit": "02d9611401eccd324f29eda4564a6cb00350144c"
+    "commit": "925431dff026fbf4eb5966bb3ff247b2a9c2ff86"
   },
   "entries": [
     "blocks/file-details/file-details.tsx",
@@ -110,7 +110,7 @@
     "components/chart/chart.tsx": "33d7d1bdd9f7dca9b0cadf2a602e94dc96a41ccff2a1b8994fb52ea40bc169c0",
     "components/chat-bubble/chat-bubble.css": "a4ca11e361c31e4d84464e085b2ffde2ecfb9579fabf830dfbe11795c94df6df",
     "components/chat-bubble/chat-bubble.tsx": "6e5da92dd0b9c803eb5a44ab2e50cd380ae4eb2a62de3eb0821b3b593348dc29",
-    "components/chat-tool/chat-tool.css": "7e1abff580fca8d1fb215538d171c3415badfe7b659bce93e47c81b119f539de",
+    "components/chat-tool/chat-tool.css": "7a64826aa33d5732c0fbee11f872b13bb7350101da84ded1f2e323ae683786ed",
     "components/chat-tool/chat-tool.strings.ts": "2400571c53044942db81d436690dc5909590091877c185efbe0babb6085b383d",
     "components/chat-tool/chat-tool.tsx": "407f5b062afe3c3d5ecc340ff7df8dad47c2b9a5988bb7808c715c0e7bf8ed09",
     "components/checkbox/checkbox.css": "e0d376e374dd90b2619980ed7bb3689094ed498c6806a7a4efdce1e49973f8d5",

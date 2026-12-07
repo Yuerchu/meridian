@@ -300,7 +300,7 @@ export function Composer({
   const swap = usePlaceholderSwap(placeholder)
   const sendLabel = t('chat.send')
   const stopLabel = t('chat.stop')
-  const sendDisabled = mode === 'wait' || (Boolean(disabled) && !(hasPayload && !streaming))
+  const sendDisabled = mode === 'wait' || (mode !== 'stop' && Boolean(disabled) && !(hasPayload && !streaming))
 
   return (
     <div

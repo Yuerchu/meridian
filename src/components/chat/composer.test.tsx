@@ -185,4 +185,24 @@ describe('Composer when Send turns into Stop under the pointer', () => {
 
     expect(onStop).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps Stop clickable while the textarea is disabled during a pending approval', async () => {
+    const user = userEvent.setup()
+    const onStop = vi.fn()
+    const { container } = render(
+      <Composer
+        value="draft kept"
+        onChange={() => {}}
+        onSubmit={() => {}}
+        onStop={onStop}
+        disabled
+        streaming
+        ariaLabel="Message"
+      />,
+    )
+    expect(container.querySelector('textarea')).toBeDisabled()
+    expect(container.querySelector('textarea')).toHaveValue('draft kept')
+    await user.click(screen.getByRole('button', { name: i18n.t('chat.stop') }))
+    expect(onStop).toHaveBeenCalledTimes(1)
+  })
 })

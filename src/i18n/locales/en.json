@@ -1511,6 +1511,7 @@
   "chat.placeholderVoice": "Send a message, or hold to talk...",
   "chat.placeholderSteer": "Say something to the run...",
   "chat.placeholderQueue": "Queue what to do next...",
+  "chat.placeholderApproval": "Respond to the approval above (Enter to allow, Esc to deny)",
   "chat.agentOptions": "Agent options",
   "chat.context.hostedAgent": "Claude Code",
   "chat.context.hostedCompaction": "The agent manages its own context.",

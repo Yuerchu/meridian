@@ -16,7 +16,7 @@ import { ErrorAlert } from '@/components/ui/error-alert'
 import { AcpNoticeActionsContext, type AcpNoticeActions } from './acp-notice-actions'
 import { placeNotices } from '@/lib/acp-notices'
 import { useTurns } from '@/hooks/use-turns'
-import { useTranscriptHotkeys } from '@/hooks/use-transcript-hotkeys'
+import { targetApproval, useTranscriptHotkeys } from '@/hooks/use-transcript-hotkeys'
 import { InputBar, type AttachedFile } from './input-bar'
 import { PromptQueue } from './prompt-queue'
 import { usePromptQueue } from '@/hooks/use-prompt-queue'
@@ -294,7 +294,8 @@ function ChatViewInner({
     [messages],
   )
   const allTurns = useTurns(visibleMessages, streaming, session?.turns, session?.liveTriggers)
-  useTranscriptHotkeys(conversationId, allTurns)
+  const awaitingApproval = useMemo(() => targetApproval(allTurns) !== null, [allTurns])
+  useTranscriptHotkeys(allTurns)
   // A run that failed says so under itself, from its record, once the reload
   // after it lands. The request that started it was rejected with the same
   // words, and saying them twice — once under the turn, once at the foot of the
@@ -1063,6 +1064,7 @@ function ChatViewInner({
             onVoiceSend={handleVoiceSend}
             onStop={handleStop}
             disabled={streaming || !!shellTurnId || commandPending}
+            awaitingApproval={awaitingApproval}
             streaming={streaming || !!shellTurnId}
             steerable={shellTurnId ? false : steerable}
             queueing={queueing}
