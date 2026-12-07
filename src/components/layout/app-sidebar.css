@@ -43,6 +43,7 @@
     min-width: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   .m-sidebar__section-header {

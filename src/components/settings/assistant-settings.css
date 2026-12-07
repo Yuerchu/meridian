@@ -53,6 +53,7 @@
     max-height: 10rem;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   .m-assistant__actions,

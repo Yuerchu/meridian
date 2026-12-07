@@ -29,6 +29,8 @@
     min-height: 12rem;
     max-height: 22rem;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     border: 1px solid var(--border);
     border-radius: var(--radius-item);
   }

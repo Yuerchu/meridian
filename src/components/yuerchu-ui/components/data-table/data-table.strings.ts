@@ -10,6 +10,8 @@ export const dataTableStrings = defineStrings(
     selectedPrefix: (v: { count: number }) => `已选 ${v.count} 项 · `,
     total: (v: { count: number }) => `共 ${v.count} 条`,
     pagination: (v: { table: string }) => `${v.table}的分页`,
+    expand: "展开子行",
+    collapse: "收起子行",
   },
   {
     retry: "Retry",
@@ -20,5 +22,7 @@ export const dataTableStrings = defineStrings(
     selectedPrefix: (v: { count: number }) => `${v.count} selected · `,
     total: (v: { count: number }) => `${v.count} ${v.count === 1 ? "row" : "rows"}`,
     pagination: (v: { table: string }) => `${v.table} pagination`,
+    expand: "Expand sub-rows",
+    collapse: "Collapse sub-rows",
   },
 );

@@ -101,18 +101,57 @@
 
   /* 底部抽屉可以往下拖关闭：拖动和弹回由 Motion 写 transform（见 drawer.tsx），这里不用过渡 */
 
-  /* 顶部的小横条：提示可以往下拖 */
-  .ui-drawer__grip {
+  /* 拖动把手与内部小横条：可由 DrawerHandle 独立放置，底部抽屉默认在顶部渲染一个 */
+  .ui-drawer__handle {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 20px;
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .ui-drawer__handle[data-swipe] {
+    cursor: grab;
+  }
+
+  .ui-drawer__handle[data-default] {
     position: absolute;
-    inset-block-start: var(--space-2);
+    inset-block-start: 0;
     left: 50%;
     z-index: 1;
+    width: 56px;
+    translate: -50% 0;
+  }
+
+  .ui-drawer[data-dragging] .ui-drawer__handle[data-swipe] {
+    cursor: grabbing;
+  }
+
+  .ui-drawer__handle[data-focus-visible] {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .ui-drawer__grip {
+    display: block;
     width: 36px;
     height: 4px;
     border-radius: var(--radius-pill);
     background: var(--border-strong);
-    translate: -50% 0;
     pointer-events: none;
+    transition: background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .ui-drawer__handle[data-hovered]:not([data-disabled]) .ui-drawer__grip {
+    background: var(--text-muted);
   }
 
   .ui-drawer__header[data-swipe] {
@@ -168,7 +207,25 @@
     padding-inline-end: calc(var(--ui-drawer-padding) + var(--space-8));
   }
 
+  .ui-drawer__header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    min-width: 0;
+  }
+
+  .ui-drawer__header-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 100%;
+  }
+
   .ui-drawer__title {
+    min-width: 0;
     margin: 0;
     font: var(--text-title-3);
   }
@@ -194,9 +251,20 @@
     flex-direction: column;
     gap: var(--space-4);
     min-height: 0;
-    padding: var(--space-3) var(--ui-drawer-padding) var(--ui-drawer-padding);
+    padding: var(--ui-drawer-body-padding, var(--space-3) var(--ui-drawer-padding) var(--ui-drawer-padding));
     overflow: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .ui-drawer[data-body-padding="none"] .ui-drawer__header {
+    border-block-end: 1px solid var(--border);
+  }
+
+  .ui-drawer[data-body-padding="none"] .ui-drawer__body {
+    gap: 0;
+    padding: 0;
+    scrollbar-gutter: auto;
   }
 
   .ui-drawer__footer {

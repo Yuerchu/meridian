@@ -105,7 +105,7 @@ export function DraftCard({
           <ComposerField
             value={value}
             setValue={(next) => setComposerText(draftId, next)}
-            ariaLabel={t('board.draft.title')}
+            aria-label={t('board.draft.title')}
             placeholder={t('board.draft.placeholder')}
             running={false}
             maxLines={6}

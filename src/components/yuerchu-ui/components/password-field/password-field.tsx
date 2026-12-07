@@ -32,9 +32,10 @@ export interface PasswordFieldProps
   /** 占位文字，密码输入框一般无需设置。 */
   placeholder?: string;
   /**
-   * 密码用途（必填）。登录场景传入 `current-password`，注册或修改密码传入 `new-password`，以便密码管理器正确填充或提示保存。
+   * 输入用途（必填）。账号登录传入 `current-password`，注册或修改密码传入 `new-password`，以便密码管理器正确填充或提示保存；
+   * 输入 API 密钥、访问令牌等非账号密码内容时传入 `secret`，组件会输出密码管理器忽略标记，避免被误存为站点登录密码或触发强密码建议。
    */
-  autoComplete: "current-password" | "new-password";
+  autoComplete: "current-password" | "new-password" | "secret";
   /**
    * 密码生成规则，供 Safari 在 `autoComplete="new-password"` 时自动生成强密码，如 `minlength: 12; required: lower; required: upper; required: digit;`。
    */
@@ -87,6 +88,7 @@ export function PasswordField({
   const [isSavedDiscarded, setSavedDiscarded] = useState(false);
   const value = props.value ?? uncontrolledValue;
   const isSaved = hasSavedPassword && !isSavedDiscarded && value === "";
+  const isSecret = autoComplete === "secret";
 
   // 业务代码重新给出保存的密码（例如切换账号）时，恢复显示
   useEffect(() => {
@@ -136,18 +138,23 @@ export function PasswordField({
       data-size={size}
       data-revealed={isRevealed || undefined}
       data-saved={isSaved || undefined}
+      data-secret={isSecret || undefined}
     >
       {label ? <Label>{label}</Label> : null}
       <div className="ui-text-field__control">
         <Input
           ref={setRefs}
           type={isRevealed ? "text" : "password"}
-          autoComplete={autoComplete}
+          autoComplete={isSecret ? "off" : autoComplete}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
           placeholder={isSaved ? undefined : placeholder}
-          {...(passwordRules ? { passwordrules: passwordRules } : null)}
+          data-1p-ignore={isSecret ? "true" : undefined}
+          data-lpignore={isSecret ? "true" : undefined}
+          data-bwignore={isSecret ? "true" : undefined}
+          data-form-type={isSecret ? "other" : undefined}
+          {...(!isSecret && passwordRules ? { passwordrules: passwordRules } : null)}
           onKeyDown={(e) => {
             checkCapsLock(e);
             if (e.key === "Backspace" || e.key === "Delete") discardSaved();
@@ -161,13 +168,13 @@ export function PasswordField({
               ••••••••
             </span>
             <span id={savedHintId} className="ui-password-field__saved-hint">
-              {t.saved}
+              {isSecret ? t.savedSecret : t.saved}
             </span>
           </>
         ) : (
           <AriaButton
             className="ui-password-field__toggle"
-            aria-label={isRevealed ? t.hide : t.show}
+            aria-label={isRevealed ? (isSecret ? t.hideSecret : t.hide) : (isSecret ? t.showSecret : t.show)}
             isDisabled={props.isDisabled}
             onPress={(e) => {
               const input = inputRef.current;

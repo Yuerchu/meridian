@@ -6,7 +6,7 @@
     z-index: var(--z-sticky);
     margin-bottom: var(--space-2);
     max-height: 18rem;
-    overflow-y: auto;
+    overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);
     background: var(--surface);
@@ -18,6 +18,8 @@
   .m-composer-suggestions__list {
     max-height: 17rem;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     outline: none;
   }
 

@@ -38,17 +38,23 @@ const SEARCH_PROVIDERS = [
 ] as const
 
 function InlineSelect<T extends string>({
+  ariaLabel,
   value,
   options,
   onChange,
 }: {
+  ariaLabel: string
   value: T
   options: readonly { value: T; label: string }[]
   onChange: (value: T) => void
 }) {
   return (
     <div className="m-general__select">
-      <Select selectedKey={value} onSelectionChange={(key) => typeof key === 'string' && onChange(key as T)}>
+      <Select
+        aria-label={ariaLabel}
+        selectedKey={value}
+        onSelectionChange={(key) => typeof key === 'string' && onChange(key as T)}
+      >
         {options.map((opt) => (
           <ListBoxItem key={opt.value} id={opt.value} textValue={opt.label}>
             {opt.label}
@@ -290,7 +296,12 @@ export function GeneralSettings() {
       {prefsState === 'ready' && platform !== null && platform !== 'android' && (
         <SettingsGroup heading={t('settings.general.terminalGroup')} headingLevel={3}>
           <SettingsRow label={t('settings.general.shell')} description={t('settings.general.shellHint')}>
-            <InlineSelect value={shell} options={SHELLS} onChange={handleShellChange} />
+            <InlineSelect
+              ariaLabel={t('settings.general.shell')}
+              value={shell}
+              options={SHELLS}
+              onChange={handleShellChange}
+            />
           </SettingsRow>
           <SettingsRow
             label={t('settings.general.sandbox')}
@@ -300,7 +311,12 @@ export function GeneralSettings() {
                 : t('settings.general.sandboxHint')
             }
           >
-            <InlineSelect value={sandboxMode} options={sandboxOptions} onChange={handleSandboxChange} />
+            <InlineSelect
+              ariaLabel={t('settings.general.sandbox')}
+              value={sandboxMode}
+              options={sandboxOptions}
+              onChange={handleSandboxChange}
+            />
           </SettingsRow>
         </SettingsGroup>
       )}

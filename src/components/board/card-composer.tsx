@@ -46,6 +46,7 @@ export function ComposerField({
   setValue,
   placeholder,
   ariaLabel,
+  'aria-label': ariaLabelAttr,
   running,
   maxLines,
   onSend,
@@ -56,6 +57,7 @@ export function ComposerField({
   setValue: (value: string) => void
   placeholder: string
   ariaLabel?: string
+  'aria-label'?: string
   running: boolean
   maxLines: number
   onSend: (text: string) => void
@@ -108,7 +110,7 @@ export function ComposerField({
       <AriaTextArea
         ref={textareaRef}
         rows={1}
-        aria-label={ariaLabel ?? t('board.composer.label')}
+        aria-label={ariaLabelAttr ?? ariaLabel ?? t('board.composer.label')}
         placeholder={placeholder}
         value={value}
         onChange={(e) => setValue(e.target.value)}
@@ -222,6 +224,7 @@ export function StartComposer({ task, onError }: { task: BoardTaskInfoResponse; 
         )}
       </div>
       <ComposerField
+        aria-label={t('board.composer.label')}
         value={value}
         setValue={(next) => setComposerText(task.id, next)}
         placeholder={t('board.composer.idle')}
@@ -313,6 +316,7 @@ export function ConversationComposer({
 
   return (
     <ComposerField
+      aria-label={t('board.composer.label')}
       value={value}
       setValue={(next) => setComposerText(task.id, next)}
       placeholder={placeholderFor(t, state)}

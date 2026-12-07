@@ -29,6 +29,7 @@
     align-items: flex-end;
     gap: var(--space-1);
     max-height: 60vh;
+    /* stylelint-disable-next-line ui/css-scrollbar-gutter -- 右侧悬浮刻度细条隐藏了滚动条，不需要预留槽位 */
     overflow-y: auto;
     padding-block: var(--space-1);
     pointer-events: auto;
@@ -70,6 +71,8 @@
     flex-direction: column;
     gap: 2px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     padding: var(--space-2);
     opacity: 0;
     border: 1px solid var(--border);

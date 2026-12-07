@@ -43,4 +43,26 @@
       translate: var(--ui-tooltip-from, 0 0);
     }
   }
+
+  .ui-truncated-text {
+    --ui-truncated-lines: 2;
+
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ui-truncated-text[data-lines="multi"] {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--ui-truncated-lines);
+  }
+
+  .ui-truncated-text[data-truncated] {
+    border-radius: calc(var(--radius-item) / 2);
+  }
 }

@@ -2,6 +2,7 @@
 src-tauri/
 # Yuerchu UI 原样复制，格式归它自己的仓库；pnpm ui:check 保证逐字一致
 src/components/yuerchu-ui/
+scripts/yuerchu-lint/
 yuerchu-ui.json
 dist/
 pnpm-lock.yaml

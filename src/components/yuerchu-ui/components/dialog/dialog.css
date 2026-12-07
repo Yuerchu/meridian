@@ -117,6 +117,8 @@
     min-height: 0;
     padding: var(--ui-dialog-padding);
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     outline: 1px solid transparent;
   }
 
@@ -140,7 +142,25 @@
     padding-inline-end: 0;
   }
 
+  .ui-dialog__header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    min-width: 0;
+  }
+
+  .ui-dialog__header-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 100%;
+  }
+
   .ui-dialog__title {
+    min-width: 0;
     margin: 0;
     font: var(--text-title-3);
   }
@@ -173,6 +193,29 @@
     flex-direction: column;
     gap: var(--space-4);
     min-width: 0;
+    padding: var(--ui-dialog-body-padding, 0);
+  }
+
+  .ui-dialog[data-body-padding="none"] .ui-dialog__content {
+    gap: 0;
+    padding: 0;
+  }
+
+  .ui-dialog[data-body-padding="none"] .ui-dialog__header {
+    inset-block-start: 0;
+    margin: 0;
+    padding: var(--ui-dialog-padding) calc(var(--ui-dialog-padding) + var(--space-8)) var(--space-3) var(--ui-dialog-padding);
+    border-block-end: 1px solid var(--border);
+  }
+
+  .ui-dialog[data-body-padding="none"] .ui-dialog__body {
+    gap: 0;
+    padding: 0;
+  }
+
+  .ui-dialog[data-body-padding="none"] .ui-dialog__content .ui-dialog__footer {
+    inset-block-end: 0;
+    margin: 0;
   }
 
   /* ---------- 底部按钮 ---------- */

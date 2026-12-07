@@ -66,6 +66,10 @@ export interface TableProps extends Omit<AriaTableProps, "children"> {
    */
   stickyFirstColumn?: boolean;
   /**
+   * 是否存在带 `data-pinned="start" | "end"` 的固定列（由 `DataTable` 的列 `pinned` 配置开启），容器宽度不足“固定列总宽 + 96px”时自动取消固定。
+   */
+  hasPinnedColumns?: boolean;
+  /**
    * 是否处于加载状态；开启后表头保持显示，若表体暂无数据行则呈现占位骨架并在容器上标记 `aria-busy`，若已有数据行则保留原有内容。
    */
   isLoading?: boolean;
@@ -237,6 +241,7 @@ export function Table({
   allowsColumnResizing = false,
   onColumnResizeEnd,
   stickyFirstColumn = false,
+  hasPinnedColumns = false,
   isLoading = false,
   loadingRowCount = 3,
   loadingLabel: loadingLabelProp,
@@ -249,7 +254,8 @@ export function Table({
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   containerRef.current = container;
-  useStickyColumn(stickyFirstColumn ? container : null);
+  const pinning = stickyFirstColumn || hasPinnedColumns;
+  useStickyColumn(pinning ? container : null, stickyFirstColumn);
   const marquee = allowsMarqueeSelection && props.selectionMode === "multiple";
   const selection = useOwnedSelection(props, marquee);
   const bodyItems = useRef<Iterable<object> | undefined>(undefined);
@@ -270,7 +276,8 @@ export function Table({
     className: "ui-table__container",
     "data-size": size,
     "data-sticky-header": maxHeight !== undefined || undefined,
-    "data-sticky-column": stickyFirstColumn || undefined,
+    "data-sticky-column": pinning || undefined,
+    "data-sticky-first": stickyFirstColumn || undefined,
     style: maxHeight !== undefined ? { maxHeight } : undefined,
     // React Aria 的 Table 不往 DOM 上传 aria-busy：写在外层
     "aria-busy": isLoading || undefined,
@@ -291,40 +298,69 @@ export function Table({
   );
 }
 
-/** 固定在左边的列：第一列；第一列是 DataTable 的勾选列时再加上后面一列 */
-function frozenHeaders(container: HTMLElement) {
+/** 固定列（支持 data-pinned="start" / "end" 与旧版 stickyFirstColumn）：返回起始侧和末尾侧各自的表头 */
+function pinnedHeaders(container: HTMLElement, stickyFirst: boolean) {
   const headers = [...container.querySelectorAll<HTMLElement>("[role=columnheader]")];
-  return headers.slice(0, headers[0]?.classList.contains("ui-data-table__select") ? 2 : 1);
+  const start = headers.filter((h) => h.dataset.pinned === "start");
+  const end = headers.filter((h) => h.dataset.pinned === "end");
+  if (start.length === 0 && end.length === 0 && stickyFirst) {
+    return {
+      start: headers.slice(0, headers[0]?.classList.contains("ui-data-table__select") ? 2 : 1),
+      end: [] as HTMLElement[],
+    };
+  }
+  return { start, end };
 }
 
 /**
- * 固定第一列：容器放得下"固定的列 + 96px"时才固定（data-sticky-column-active），不然手机上会被它占掉大半个屏幕；
- * 往后滚了（data-scrolled-start）固定列的边上画一条线。直接改属性，不触发重新渲染
+ * 固定首尾列：容器放得下“固定列总宽 + 96px”时才固定（data-sticky-column-active），不然手机上会被固定列占满屏幕；
+ * 同时按列序计算每列距离首/尾边的累计偏移量，并在横向滚动时维护 data-scrolled-start / data-scrolled-end。直接改属性，不触发重新渲染。
  */
-function useStickyColumn(container: HTMLDivElement | null) {
+function useStickyColumn(container: HTMLDivElement | null, stickyFirst: boolean) {
   useEffect(() => {
     if (!container) return;
-    const update = () => {
-      const frozen = frozenHeaders(container);
-      const width = frozen.reduce((sum, h) => sum + h.getBoundingClientRect().width, 0);
-      // 第二个固定列贴在第一个后面：写下第一个的宽度（DataTable 的勾选列）
-      container.style.setProperty("--ui-table-frozen-first", `${frozen[0]?.getBoundingClientRect().width ?? 0}px`);
-      container.toggleAttribute("data-sticky-column-active", frozen.length > 0 && container.clientWidth >= width + 96);
+    const updateScroll = () => {
+      // RTL 时 scrollLeft 是 0 到负数：取绝对值就是离开头的距离
+      const scrolledStart = Math.abs(container.scrollLeft) > 1;
+      const scrolledEnd = container.scrollWidth - container.clientWidth - Math.abs(container.scrollLeft) > 1;
+      container.toggleAttribute("data-scrolled-start", scrolledStart);
+      container.toggleAttribute("data-scrolled-end", scrolledEnd);
     };
-    // RTL 时 scrollLeft 是 0 到负数：取绝对值就是离开头的距离
-    const onScroll = () => container.toggleAttribute("data-scrolled-start", Math.abs(container.scrollLeft) > 1);
+    const update = () => {
+      const { start, end } = pinnedHeaders(container, stickyFirst);
+      let startOffset = 0;
+      for (let i = 0; i < start.length; i++) {
+        container.style.setProperty(`--ui-table-pin-start-${i}`, `${startOffset}px`);
+        startOffset += start[i]!.getBoundingClientRect().width;
+      }
+      // 保留旧变量名兼容单列/勾选列场景
+      container.style.setProperty("--ui-table-frozen-first", `${start[0]?.getBoundingClientRect().width ?? 0}px`);
+
+      let endOffset = 0;
+      for (let i = end.length - 1; i >= 0; i--) {
+        const idxFromEnd = end.length - 1 - i;
+        container.style.setProperty(`--ui-table-pin-end-${idxFromEnd}`, `${endOffset}px`);
+        endOffset += end[i]!.getBoundingClientRect().width;
+      }
+
+      const totalPinned = startOffset + endOffset;
+      container.toggleAttribute("data-sticky-column-active", totalPinned > 0 && container.clientWidth >= totalPinned + 96);
+      updateScroll();
+    };
     update();
-    onScroll();
-    container.addEventListener("scroll", onScroll, { passive: true });
+    container.addEventListener("scroll", updateScroll, { passive: true });
     const observer = new ResizeObserver(update);
     observer.observe(container);
-    for (const h of frozenHeaders(container)) observer.observe(h);
+    const { start, end } = pinnedHeaders(container, stickyFirst);
+    for (const h of [...start, ...end]) observer.observe(h);
     return () => {
       observer.disconnect();
-      container.removeEventListener("scroll", onScroll);
+      container.removeEventListener("scroll", updateScroll);
       container.removeAttribute("data-sticky-column-active");
+      container.removeAttribute("data-scrolled-start");
+      container.removeAttribute("data-scrolled-end");
     };
-  }, [container]);
+  }, [container, stickyFirst]);
 }
 
 /** 列内容的自然宽度（不换行）：表头的文字和这一列已渲染的单元格里最宽的，加上左右内边距 */

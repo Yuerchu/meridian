@@ -59,8 +59,11 @@ and rewritten code follows these rules:
   being asked; the library announces only with `shouldAnnounce`, so every alert
   whose caller had not repeated the role went silent, and two tests out of
   thirty-five call sites were all that noticed.
-- The CSS gate is the library's stylelint rules, once they accept a consumer's
-  prefix and token files (Yuerchu/ui#564). Until then, review against this list.
+- The CSS and app-level a11y gates come from Yuerchu UI's `@yuerchu/lint/app`
+  preset synced into `scripts/yuerchu-lint/` by `pnpm ui:sync`, wired in
+  `stylelint.config.js` (`pnpm lint:css` + `lint-staged` + CI) and
+  `eslint.config.js` (`pnpm lint`). Legacy CSS migration rules still being
+  burned down are explicitly listed in `stylelint.config.js`.
 
 # The boardui system (being removed)
 

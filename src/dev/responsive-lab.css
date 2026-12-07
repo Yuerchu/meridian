@@ -8,6 +8,7 @@
   .m-dev-responsive-frame {
     height: 100svh;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     background: var(--background);
     color: var(--text);
   }
@@ -50,6 +51,8 @@
     width: 18rem;
     flex-shrink: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     border-inline-end: 1px solid var(--border);
     padding: var(--space-3);
     font: var(--text-caption);
@@ -80,6 +83,8 @@
     min-width: 0;
     flex: 1;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     background: var(--surface-sunken);
     padding: var(--space-4);
   }

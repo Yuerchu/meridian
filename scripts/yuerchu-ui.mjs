@@ -109,22 +109,21 @@ export function closure(entries, read, has) {
 
 /** Where `check` reads this repository from: the working tree, or the index. */
 function repoView(staged) {
-  const relTarget = path.relative(ROOT, TARGET).split(path.sep).join('/')
   if (!staged) {
     return {
       text: (rel) => readFileSync(path.join(ROOT, rel), 'utf8'),
       bytes: (rel) => readFileSync(path.join(ROOT, rel)),
-      copied: localFiles,
+      copied: (targetDir) => localFiles(path.join(ROOT, targetDir)),
     }
   }
   return {
     text: (rel) => git(ROOT, ['show', `:${rel}`]),
     bytes: (rel) => git(ROOT, ['show', `:${rel}`], 'buffer'),
-    copied: () =>
-      git(ROOT, ['ls-files', '--cached', '--', `${relTarget}/`])
+    copied: (targetDir) =>
+      git(ROOT, ['ls-files', '--cached', '--', `${targetDir}/`])
         .split('\n')
         .filter(Boolean)
-        .map((file) => file.slice(relTarget.length + 1))
+        .map((file) => file.slice(targetDir.length + 1))
         .sort(),
   }
 }
@@ -145,43 +144,51 @@ function git(dir, args, encoding = 'utf8') {
   return execFileSync('git', ['-C', dir, ...args], { encoding, maxBuffer: 64 * 1024 * 1024 })
 }
 
-/** A read-only view of the library at one commit. */
-function upstreamAt(rev) {
+/** A read-only view of one package inside the library at one commit. */
+function upstreamAt(rev, sourcePrefix = SOURCE_PREFIX, packageJsonPath = 'packages/ui/package.json') {
   const dir = sourceDir()
   if (!existsSync(path.join(dir, '.git'))) {
     throw new Error(`no Yuerchu UI checkout at ${dir} (set YUERCHU_UI_DIR)`)
   }
   const commit = git(dir, ['rev-parse', '--verify', `${rev}^{commit}`]).trim()
-  const listed = git(dir, ['ls-tree', '-r', '--name-only', commit, `${SOURCE_PREFIX}/`])
+  const listed = git(dir, ['ls-tree', '-r', '--name-only', commit, `${sourcePrefix}/`])
     .split('\n')
     .filter(Boolean)
-    .map((file) => file.slice(SOURCE_PREFIX.length + 1))
+    .map((file) => file.slice(sourcePrefix.length + 1))
   const known = new Set(listed)
   const cache = new Map()
   const bytes = (file) => {
-    if (!cache.has(file)) cache.set(file, git(dir, ['show', `${commit}:${SOURCE_PREFIX}/${file}`], 'buffer'))
+    if (!cache.has(file)) cache.set(file, git(dir, ['show', `${commit}:${sourcePrefix}/${file}`], 'buffer'))
     return cache.get(file)
   }
-  const upstreamPackage = JSON.parse(git(dir, ['show', `${commit}:packages/ui/package.json`]))
+  const upstreamPackage = JSON.parse(git(dir, ['show', `${commit}:${packageJsonPath}`]))
   return {
     commit,
     has: (file) => known.has(file),
     read: (file) => bytes(file).toString('utf8'),
     bytes,
-    dependencies: upstreamPackage.dependencies ?? {},
+    dependencies: {
+      ...(upstreamPackage.peerDependencies ?? {}),
+      ...(upstreamPackage.dependencies ?? {}),
+    },
   }
 }
 
-function localFiles() {
-  if (!existsSync(TARGET)) return []
-  return readdirSync(TARGET, { recursive: true, withFileTypes: true })
+function localFiles(targetDir = TARGET) {
+  if (!existsSync(targetDir)) return []
+  return readdirSync(targetDir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(TARGET, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .map((entry) => path.relative(targetDir, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
     .sort()
 }
 
 /** Packages the copy imports that this app does not depend on, or pins differently. */
-function dependencyProblems(packages, upstreamDependencies, app = appDependencies(repoView(false))) {
+function dependencyProblems(
+  packages,
+  upstreamDependencies,
+  app = appDependencies(repoView(false)),
+  { allowRangeMatch = false } = {},
+) {
   const problems = []
   for (const name of packages) {
     if (name === 'react' || name === 'react-dom') {
@@ -193,6 +200,7 @@ function dependencyProblems(packages, upstreamDependencies, app = appDependencie
       problems.push(`${name} is imported but not a dependency${wanted ? ` (the library uses ${wanted})` : ''}`)
       continue
     }
+    if (allowRangeMatch) continue
     const wanted = upstreamDependencies?.[name]
     if (wanted !== undefined && wanted !== app[name]) {
       problems.push(`${name}: the library pins ${wanted}, this app has ${app[name]}`)
@@ -201,8 +209,37 @@ function dependencyProblems(packages, upstreamDependencies, app = appDependencie
   return problems
 }
 
-function appDependencies(view) {
-  return JSON.parse(view.text('package.json')).dependencies ?? {}
+function appDependencies(view, includeDev = false) {
+  const pkg = JSON.parse(view.text('package.json'))
+  return includeDev ? { ...(pkg.devDependencies ?? {}), ...(pkg.dependencies ?? {}) } : (pkg.dependencies ?? {})
+}
+
+function syncTree(upstream, entries, targetDir) {
+  const result = closure(entries, upstream.read, upstream.has)
+  if (result.unresolved.length > 0) {
+    for (const { from, spec } of result.unresolved) console.error(`unresolved: ${spec} (from ${from})`)
+    throw new Error('the closure has unresolved imports; nothing was written')
+  }
+
+  const keep = new Set(result.files)
+  for (const file of localFiles(targetDir)) {
+    if (!keep.has(file)) rmSync(path.join(targetDir, file))
+  }
+  const files = {}
+  for (const file of result.files) {
+    const bytes = upstream.bytes(file)
+    const destination = path.join(targetDir, file)
+    mkdirSync(path.dirname(destination), { recursive: true })
+    writeFileSync(destination, bytes)
+    files[file] = sha256(bytes)
+  }
+  removeEmptyDirectories(targetDir, targetDir)
+
+  const dependencies = {}
+  for (const name of result.packages) {
+    if (upstream.dependencies[name] !== undefined) dependencies[name] = upstream.dependencies[name]
+  }
+  return { result, files, dependencies }
 }
 
 function sync(args) {
@@ -214,102 +251,158 @@ function sync(args) {
   for (const entry of options(args, '--remove')) entries.delete(entry)
   const sorted = [...entries].sort()
 
-  const result = closure(sorted, upstream.read, upstream.has)
-  if (result.unresolved.length > 0) {
-    for (const { from, spec } of result.unresolved) console.error(`unresolved: ${spec} (from ${from})`)
-    throw new Error('the closure has unresolved imports; nothing was written')
+  const uiSync = syncTree(upstream, sorted, TARGET)
+  const problems = dependencyProblems(uiSync.result.packages, upstream.dependencies)
+
+  let lintSection = ledger.lint
+  if (ledger.lint) {
+    const lintSourcePrefix = ledger.lint.sourcePath ?? 'packages/lint/src'
+    const lintTargetDir = path.join(ROOT, ledger.lint.targetDir ?? 'scripts/yuerchu-lint')
+    const lintEntries = [...ledger.lint.entries].sort()
+    const lintUpstream = upstreamAt(upstream.commit, lintSourcePrefix, 'packages/lint/package.json')
+    const lintSync = syncTree(lintUpstream, lintEntries, lintTargetDir)
+    lintSection = {
+      ...ledger.lint,
+      entries: lintEntries,
+      dependencies: lintSync.dependencies,
+      files: lintSync.files,
+    }
+    problems.push(
+      ...dependencyProblems(
+        lintSync.result.packages,
+        lintUpstream.dependencies,
+        appDependencies(repoView(false), true),
+        { allowRangeMatch: true },
+      ),
+    )
+    console.log(`yuerchu-lint: ${lintSync.result.files.length} files from ${upstream.commit.slice(0, 12)}`)
   }
 
-  const keep = new Set(result.files)
-  for (const file of localFiles()) {
-    if (!keep.has(file)) rmSync(path.join(TARGET, file))
-  }
-  const files = {}
-  for (const file of result.files) {
-    const bytes = upstream.bytes(file)
-    const destination = path.join(TARGET, file)
-    mkdirSync(path.dirname(destination), { recursive: true })
-    writeFileSync(destination, bytes)
-    files[file] = sha256(bytes)
-  }
-  removeEmptyDirectories(TARGET)
-
-  const dependencies = {}
-  for (const name of result.packages) {
-    if (upstream.dependencies[name] !== undefined) dependencies[name] = upstream.dependencies[name]
-  }
   writeLedger({
     ...ledger,
     source: { ...ledger.source, commit: upstream.commit },
     entries: sorted,
-    dependencies,
-    files,
+    dependencies: uiSync.dependencies,
+    files: uiSync.files,
+    ...(lintSection ? { lint: lintSection } : {}),
   })
-  console.log(`yuerchu-ui: ${result.files.length} files from ${upstream.commit.slice(0, 12)}`)
-  const problems = dependencyProblems(result.packages, upstream.dependencies)
+  console.log(`yuerchu-ui: ${uiSync.result.files.length} files from ${upstream.commit.slice(0, 12)}`)
   for (const problem of problems) console.error(`dependency: ${problem}`)
   if (problems.length > 0) process.exitCode = 1
+}
+
+function checkTree({
+  label,
+  view,
+  relTarget,
+  entries,
+  recorded,
+  recordedDependencies,
+  commit,
+  includeDevDeps = false,
+  allowRangeMatch = false,
+  upstreamCheck,
+}) {
+  const failures = []
+  const present = view.copied(relTarget)
+  const presentSet = new Set(present)
+
+  for (const file of present) {
+    if (!(file in recorded)) failures.push(`${label}: ${file} is not in yuerchu-ui.json (copied by hand?)`)
+  }
+  for (const [file, hash] of Object.entries(recorded)) {
+    if (!presentSet.has(file)) {
+      failures.push(`${label}: ${file} is in yuerchu-ui.json but missing`)
+      continue
+    }
+    if (sha256(view.bytes(`${relTarget}/${file}`)) !== hash) {
+      failures.push(`${label}: ${file} differs from Yuerchu UI ${commit.slice(0, 12)} — fix it upstream and sync`)
+    }
+  }
+
+  const read = (file) => view.text(`${relTarget}/${file}`)
+  const local = closure(entries, read, (file) => presentSet.has(file))
+  for (const { from, spec } of local.unresolved) failures.push(`${label}: unresolved: ${spec} (from ${from})`)
+  for (const file of present) {
+    if (!local.files.includes(file)) failures.push(`${label}: ${file} is not reachable from any entry`)
+  }
+  failures.push(
+    ...dependencyProblems(local.packages, recordedDependencies, appDependencies(view, includeDevDeps), {
+      allowRangeMatch,
+    }).map((p) => `${label}: dependency: ${p}`),
+  )
+
+  if (upstreamCheck) {
+    const upstream = upstreamAt(commit, upstreamCheck.sourcePrefix, upstreamCheck.packageJsonPath)
+    const expected = closure(entries, upstream.read, upstream.has)
+    const expectedSet = new Set(expected.files)
+    for (const file of expected.files) {
+      if (!(file in recorded)) failures.push(`${label}: upstream closure has ${file}, the ledger does not`)
+      else if (sha256(upstream.bytes(file)) !== recorded[file]) {
+        failures.push(`${label}: ${file}: ledger hash is not upstream's`)
+      }
+    }
+    for (const file of Object.keys(recorded)) {
+      if (!expectedSet.has(file)) failures.push(`${label}: the ledger has ${file}, the upstream closure does not`)
+    }
+  }
+
+  return { failures, count: present.length }
 }
 
 function check(args) {
   const view = repoView(args.includes('--staged'))
   const ledger = JSON.parse(view.text('yuerchu-ui.json'))
   const relTarget = path.relative(ROOT, TARGET).split(path.sep).join('/')
-  const failures = []
-  const recorded = ledger.files ?? {}
-  const present = view.copied()
-  const presentSet = new Set(present)
+  const withUpstream = args.includes('--upstream')
+  const ui = checkTree({
+    label: 'yuerchu-ui',
+    view,
+    relTarget,
+    entries: ledger.entries,
+    recorded: ledger.files ?? {},
+    recordedDependencies: ledger.dependencies,
+    commit: ledger.source.commit,
+    upstreamCheck: withUpstream ? { sourcePrefix: SOURCE_PREFIX, packageJsonPath: 'packages/ui/package.json' } : null,
+  })
+  const failures = [...ui.failures]
 
-  for (const file of present) {
-    if (!(file in recorded)) failures.push(`${file} is not in yuerchu-ui.json (copied by hand?)`)
-  }
-  for (const [file, hash] of Object.entries(recorded)) {
-    if (!presentSet.has(file)) {
-      failures.push(`${file} is in yuerchu-ui.json but missing`)
-      continue
-    }
-    if (sha256(view.bytes(`${relTarget}/${file}`)) !== hash) {
-      failures.push(`${file} differs from Yuerchu UI ${ledger.source.commit.slice(0, 12)} — fix it upstream and sync`)
-    }
-  }
-
-  const read = (file) => view.text(`${relTarget}/${file}`)
-  const local = closure(ledger.entries, read, (file) => presentSet.has(file))
-  for (const { from, spec } of local.unresolved) failures.push(`unresolved: ${spec} (from ${from})`)
-  for (const file of present) {
-    if (!local.files.includes(file)) failures.push(`${file} is not reachable from any entry`)
-  }
-  failures.push(
-    ...dependencyProblems(local.packages, ledger.dependencies, appDependencies(view)).map((p) => `dependency: ${p}`),
-  )
-
-  if (args.includes('--upstream')) {
-    const upstream = upstreamAt(ledger.source.commit)
-    const expected = closure(ledger.entries, upstream.read, upstream.has)
-    const expectedSet = new Set(expected.files)
-    for (const file of expected.files) {
-      if (!(file in recorded)) failures.push(`upstream closure has ${file}, the ledger does not`)
-      else if (sha256(upstream.bytes(file)) !== recorded[file]) failures.push(`${file}: ledger hash is not upstream's`)
-    }
-    for (const file of Object.keys(recorded)) {
-      if (!expectedSet.has(file)) failures.push(`the ledger has ${file}, the upstream closure does not`)
-    }
+  let lintCount = 0
+  if (ledger.lint) {
+    const lintRelTarget = ledger.lint.targetDir ?? 'scripts/yuerchu-lint'
+    const lint = checkTree({
+      label: 'yuerchu-lint',
+      view,
+      relTarget: lintRelTarget,
+      entries: ledger.lint.entries,
+      recorded: ledger.lint.files ?? {},
+      recordedDependencies: ledger.lint.dependencies,
+      commit: ledger.source.commit,
+      includeDevDeps: true,
+      allowRangeMatch: true,
+      upstreamCheck: withUpstream
+        ? { sourcePrefix: ledger.lint.sourcePath ?? 'packages/lint/src', packageJsonPath: 'packages/lint/package.json' }
+        : null,
+    })
+    failures.push(...lint.failures)
+    lintCount = lint.count
   }
 
   if (failures.length > 0) {
-    for (const failure of failures) console.error(`yuerchu-ui: ${failure}`)
+    for (const failure of failures) console.error(failure)
     process.exitCode = 1
     return
   }
-  console.log(`yuerchu-ui: ${present.length} files match ${ledger.source.commit.slice(0, 12)}`)
+  const suffix = ledger.lint ? ` (+ ${lintCount} lint files)` : ''
+  console.log(`yuerchu-ui: ${ui.count} files${suffix} match ${ledger.source.commit.slice(0, 12)}`)
 }
 
-function removeEmptyDirectories(dir) {
+function removeEmptyDirectories(dir, rootDir = TARGET) {
   if (!existsSync(dir)) return
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) removeEmptyDirectories(path.join(dir, entry.name))
+    if (entry.isDirectory()) removeEmptyDirectories(path.join(dir, entry.name), rootDir)
   }
-  if (dir !== TARGET && readdirSync(dir).length === 0) rmSync(dir, { recursive: true })
+  if (dir !== rootDir && readdirSync(dir).length === 0) rmSync(dir, { recursive: true })
 }
 
 function option(args, name) {

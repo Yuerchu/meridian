@@ -155,6 +155,7 @@ export function CommandPalette({
       placeholder={t('palette.placeholder')}
       inputValue={query}
       onInputChange={setQuery}
+      filter="none"
       isLoading={searching}
       onAction={(key) => act(String(key))}
     >

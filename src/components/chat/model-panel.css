@@ -217,6 +217,8 @@
     flex-direction: column;
     gap: var(--space-1);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     padding-bottom: var(--space-1);
   }
 
@@ -267,7 +269,9 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-2);
+    /* stylelint-disable-next-line ui/css-scrollbar-gutter -- 42px 窄图标栏预留槽位会挤压图标按钮宽度 */
     overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: var(--radius-panel);
     background: var(--surface-inset);
     padding: var(--space-1);

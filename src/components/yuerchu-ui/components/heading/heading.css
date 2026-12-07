@@ -1,0 +1,51 @@
+@layer components {
+  .ui-heading {
+    margin: 0;
+    color: var(--text);
+    font: var(--text-title-2);
+    text-wrap: balance;
+  }
+
+  .ui-heading[data-size="title-1"] {
+    font: var(--text-title-1);
+    letter-spacing: var(--tracking-tight);
+  }
+
+  .ui-heading[data-size="title-2"] {
+    font: var(--text-title-2);
+    letter-spacing: var(--tracking-tight);
+  }
+
+  .ui-heading[data-size="title-3"] {
+    font: var(--text-title-3);
+    letter-spacing: normal;
+  }
+
+  .ui-heading[data-size="headline"] {
+    font: var(--text-headline);
+    letter-spacing: normal;
+  }
+
+  .ui-heading[data-tone="secondary"] {
+    color: var(--text-secondary);
+  }
+
+  .ui-heading[data-align="start"] {
+    text-align: start;
+  }
+
+  .ui-heading[data-align="center"] {
+    text-align: center;
+  }
+
+  .ui-heading[data-align="end"] {
+    text-align: end;
+  }
+
+  .ui-heading[data-truncate] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-wrap: nowrap;
+  }
+}

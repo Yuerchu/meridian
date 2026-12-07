@@ -348,6 +348,7 @@ export function Composer({
                   onChange={(e) => onChange(e.target.value)}
                   onKeyDownCapture={guardEnter}
                   onKeyDown={handleKeyDown}
+                  // eslint-disable-next-line ui/no-block-paste -- 仅拦截图片/文件粘贴以走附件上传，纯文本粘贴直接放行
                   onPaste={(event) => {
                     const files = onPasteFiles && filesFromPaste(event.clipboardData)
                     if (!files) return

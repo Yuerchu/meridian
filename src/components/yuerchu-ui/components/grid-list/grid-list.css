@@ -6,6 +6,7 @@
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
+    /* stylelint-disable-next-line ui/css-scrollbar-gutter -- 默认按内容自然撑开不设固定高度，留槽会让普通卡片列表右侧多出空缝 */
     overflow: auto;
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);

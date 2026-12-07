@@ -147,6 +147,8 @@
     max-height: 20rem;
     min-height: 2.5rem;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     padding: 0.625rem var(--space-3);
     font: var(--text-code);
     white-space: pre-wrap;

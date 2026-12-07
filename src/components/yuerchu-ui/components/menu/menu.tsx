@@ -20,6 +20,7 @@ import {
 import { withUiClass } from "../../lib/class-name";
 import { CheckIcon, ChevronRightIcon } from "../../lib/icons";
 import { Popover } from "../popover/popover";
+import { Spinner } from "../spinner/spinner";
 import "./menu.css";
 
 export { MenuTrigger, SubmenuTrigger } from "react-aria-components";
@@ -145,6 +146,11 @@ export function MenuItem<T extends object = object>({
 export interface MenuSectionProps<T extends object> extends Omit<AriaMenuSectionProps<T>, "children"> {
   /** 分组标题（命名为 header 以避免与原生 title 属性混淆）。 */
   header?: ReactNode;
+  /**
+   * 该分组是否正在异步加载条目；开启后在分组标题右侧显示加载指示器并标记 `aria-busy`。
+   * @default false
+   */
+  isLoading?: boolean;
   /** 组内菜单项，可静态传入 MenuItem 或配合 items 使用渲染函数。 */
   children?: ReactNode | ((item: T) => ReactNode);
 }
@@ -152,10 +158,20 @@ export interface MenuSectionProps<T extends object> extends Omit<AriaMenuSection
 /**
  * 带分组标题的一组菜单项，可在组内单独配置 selectionMode（如“排序方式”单选组）。
  */
-export function MenuSection<T extends object>({ header, children, items, className, ...props }: MenuSectionProps<T>) {
+export function MenuSection<T extends object>({ header, isLoading = false, children, items, className, ...props }: MenuSectionProps<T>) {
   return (
-    <AriaMenuSection {...props} className={className ? `ui-menu-section ${className}` : "ui-menu-section"}>
-      {header ? <Header className="ui-menu-section__header">{header}</Header> : null}
+    <AriaMenuSection
+      {...props}
+      aria-busy={isLoading || undefined}
+      data-loading={isLoading || undefined}
+      className={className ? `ui-menu-section ${className}` : "ui-menu-section"}
+    >
+      {header || isLoading ? (
+        <Header className="ui-menu-section__header">
+          <span>{header}</span>
+          {isLoading ? <Spinner size="sm" /> : null}
+        </Header>
+      ) : null}
       <Collection items={items}>{children as (item: T) => ReactNode}</Collection>
     </AriaMenuSection>
   );

@@ -8,6 +8,8 @@
     min-height: 0;
     padding: var(--space-4);
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   .m-board-page__header {
@@ -155,5 +157,7 @@
     gap: calc(var(--space-1) + 2px);
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 }

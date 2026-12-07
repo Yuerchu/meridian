@@ -81,6 +81,8 @@
     max-height: 15rem;
     flex-direction: column;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     outline: none;
   }
 

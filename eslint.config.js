@@ -3,6 +3,7 @@ import tseslint from 'typescript-eslint'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import meridianUi from './scripts/eslint-rules/index.mjs'
+import { createAppEslintConfig } from './scripts/yuerchu-lint/app.ts'
 
 // The machine-checkable half of BoardUI's design rules (docs/agent-rules.md in
 // the registry), which are this project's constitution. A gate that fires on
@@ -245,7 +246,16 @@ export const uiRestrictions = {
 
 export default tseslint.config(
   // Copied from Yuerchu UI and held to its own lint there; `pnpm ui:check` keeps it verbatim.
-  { ignores: ['dist', 'src-tauri', 'src/components/yuerchu-ui', '**/*.test.ts', '**/*.test.tsx'] },
+  {
+    ignores: [
+      'dist',
+      'src-tauri',
+      'src/components/yuerchu-ui',
+      'scripts/yuerchu-lint',
+      '**/*.test.ts',
+      '**/*.test.tsx',
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -263,6 +273,20 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
+  // Yuerchu UI 下游应用规范检查器预设（由 `pnpm ui:sync` 同步）。
+  // 开启 field-label / no-block-paste / no-native-widget / password-native /
+  // password-reveal-safe / otp-single-input / no-zoom-lock。
+  createAppEslintConfig({
+    rules: {
+      // Meridian 刻意保留原生 title 用于截断溢出提示（见 .claude/rules/ui-conventions.md）。
+      'ui/no-title-attr': 'off',
+      // Meridian 的图标按钮封装（ActionButton / FormatButton）通过 `label` prop 转发 aria-label，
+      // 图标按钮命名由 meridian-ui/icon-only-needs-name 负责检查。
+      'ui/icon-button-label': 'off',
+      // 非登录/密码类输入框（搜索过滤、审批备注、环境变量）刻意关闭浏览器历史自动填充。
+      'ui/no-autocomplete-off': 'off',
+    },
+  }),
   // The UI conventions that need to see more than one node, or a stylesheet:
   // the local plugin under scripts/eslint-rules/.
   {

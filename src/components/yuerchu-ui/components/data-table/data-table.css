@@ -13,35 +13,60 @@
     padding-inline: var(--space-3) 0;
   }
 
-  /* 固定第一列时，勾选列和第一个数据列一起固定：数据列贴在勾选列后面 */
-  .ui-table__container[data-sticky-column-active] :is(.ui-table__column, .ui-table__cell).ui-data-table__select + :is(.ui-table__column, .ui-table__cell) {
-    position: sticky;
-    inset-inline-start: var(--ui-table-frozen-first, 0); /* 勾选列的宽度，由 Table 量出来写进去 */
-    z-index: 1;
-    background: var(--ui-table-row-bg, var(--ui-table-bg, var(--background)));
+  /* ---------- 树形子行（treegrid）：层级缩进与展开箭头 ---------- */
+  .ui-data-table__tree-cell {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding-inline-start: calc((var(--table-row-level, 1) - 1) * var(--space-5));
   }
 
-  .ui-table__container[data-sticky-column-active] .ui-table__column.ui-data-table__select + .ui-table__column {
-    z-index: var(--z-sticky);
+  .ui-data-table__tree-content {
+    min-width: 0;
   }
 
-  /* 有勾选列时，滚动后的分隔线画在数据列边上，不画在勾选列边上 */
-  .ui-table__container[data-sticky-column-active][data-scrolled-start] .ui-table__cell.ui-data-table__select {
-    box-shadow: none;
+  .ui-data-table__chevron {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-6);
+    height: var(--space-6);
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
   }
 
-  .ui-table__container[data-sticky-column-active][data-scrolled-start] .ui-table__column.ui-data-table__select {
-    box-shadow: inset 0 -1px 0 var(--border-strong);
+  .ui-data-table__chevron[data-hovered]:not([data-disabled]) {
+    background: var(--surface-muted);
+    color: var(--text);
   }
 
-  .ui-table__container[data-sticky-column-active][data-scrolled-start] .ui-table__cell.ui-data-table__select + .ui-table__cell {
-    box-shadow: inset -1px 0 0 var(--border-strong);
+  .ui-data-table__chevron[data-focus-visible] {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
   }
 
-  .ui-table__container[data-sticky-column-active][data-scrolled-start] .ui-table__column.ui-data-table__select + .ui-table__column {
-    box-shadow:
-      inset -1px 0 0 var(--border-strong),
-      inset 0 -1px 0 var(--border-strong);
+  .ui-data-table__chevron svg {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    transition: rotate var(--dur-fast) var(--ease-standard);
+  }
+
+  .ui-table__row[data-expanded] .ui-data-table__chevron svg {
+    rotate: 90deg;
+  }
+
+  .ui-data-table__chevron-spacer {
+    display: inline-block;
+    flex: none;
+    width: var(--space-6);
+    height: var(--space-6);
   }
 
   /* 数字、金额右对齐（DESIGN.md：等宽数字） */
@@ -67,6 +92,8 @@
   .ui-data-table .ui-data-table__virtual {
     display: block;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     border-block-end: 1px solid var(--border);
   }
 
