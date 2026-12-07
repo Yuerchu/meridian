@@ -178,13 +178,16 @@ impl RemoteAgentConnection for FoxlineWsConnection {
     }
 
     async fn request_completion(&self, request_id: &str, exposed_tools: &[ExposedToolSpec]) -> Result<(), String> {
-        let mcp_servers = build_mode2_mcp_servers(exposed_tools)?;
+        let payload = if exposed_tools.is_empty() {
+            json!({})
+        } else {
+            let mcp_servers = build_mode2_mcp_servers(exposed_tools)?;
+            json!({ "mcp_servers": mcp_servers })
+        };
         let envelope = json!({
             "type": "request_completion",
             "request_id": request_id,
-            "payload": {
-                "mcp_servers": mcp_servers,
-            }
+            "payload": payload,
         });
         self.send_json(&envelope).await
     }
@@ -350,8 +353,16 @@ pub fn translate_inbound_frame(msg_type: &str, value: &Value) -> Option<RemoteAg
                     }
                 }
             }
-            let input_tokens = value.get("prompt_tokens").and_then(Value::as_i64).map(|n| n as i32);
-            let output_tokens = value.get("completion_tokens").and_then(Value::as_i64).map(|n| n as i32);
+            let input_tokens = value
+                .get("prompt_tokens")
+                .and_then(Value::as_i64)
+                .filter(|&n| n >= 0)
+                .and_then(|n| i32::try_from(n).ok());
+            let output_tokens = value
+                .get("completion_tokens")
+                .and_then(Value::as_i64)
+                .filter(|&n| n >= 0)
+                .and_then(|n| i32::try_from(n).ok());
             Some(RemoteAgentEvent::AssistantRoundComplete {
                 remote_message_id,
                 remote_sequence,
@@ -567,5 +578,18 @@ mod tests {
                 reason: RemoteCloseReason::SessionBusy
             }
         ));
+    }
+
+    #[tokio::test]
+    async fn request_completion_omits_mcp_servers_when_no_tools_exposed() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let conn = FoxlineWsConnection { tx };
+        conn.request_completion("req-1", &[]).await.unwrap();
+        let Some(OutboundFrame::Text(raw)) = rx.recv().await else {
+            panic!("expected text frame");
+        };
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["type"], "request_completion");
+        assert!(v["payload"].get("mcp_servers").is_none());
     }
 }
