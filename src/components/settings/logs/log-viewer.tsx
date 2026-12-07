@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { save } from '@tauri-apps/plugin-dialog'
 import { ChevronLeft, Download, RefreshCw } from '@keyline-icons/react/two-tone'
+import { useHeaderTrailHost } from '@/components/layout/header-trail'
 import { useTemporaryFlag } from '@/hooks/use-temporary-flag'
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
@@ -17,6 +18,7 @@ import { MAX_RENDERED, useAppLogs, type LevelFilter, type RangeFilter } from './
 
 export function LogViewer({ onBack }: { onBack: () => void }) {
   const { t } = useTranslation()
+  const hasHeaderTrail = useHeaderTrailHost()
   const logs = useAppLogs()
   const [exported, markExported] = useTemporaryFlag(3000)
   const [exportError, setExportError] = useState<string | null>(null)
@@ -59,9 +61,11 @@ export function LogViewer({ onBack }: { onBack: () => void }) {
   return (
     <div data-slot="log-viewer" className="m-log-viewer">
       <div data-slot="log-viewer-header" className="m-log-viewer__header">
-        <Button icon={<ChevronLeft />} variant="secondary" size="sm" onPress={onBack}>
-          {t('settings.about.logs.back')}
-        </Button>
+        {!hasHeaderTrail && (
+          <Button icon={<ChevronLeft />} variant="secondary" size="sm" onPress={onBack}>
+            {t('settings.about.logs.back')}
+          </Button>
+        )}
         <h2 data-slot="log-viewer-title" className="m-log-viewer__title">
           {t('settings.about.logs.title')}
         </h2>

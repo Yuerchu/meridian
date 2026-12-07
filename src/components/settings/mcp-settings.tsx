@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 import { api } from '@/api'
 import { SettingsStack, useSettingsStack } from './settings-stack'
 import type { McpServersJson } from './mcp/import-json'
@@ -15,11 +16,21 @@ import { McpServerPage } from './mcp/server-page'
  * shell's leave guard through `useSettingsDraft`, and each page fetches what
  * it shows by id.
  */
-type McpLevel = { kind: 'server'; serverId: string } | { kind: 'import' }
+type McpLevel = { kind: 'server'; serverId: string; serverName?: string } | { kind: 'import' }
 
 export function McpSettings() {
+  const { t } = useTranslation()
   const stack = useSettingsStack<McpLevel>()
   const { push, reset } = stack
+
+  const getLabel = useCallback(
+    (level: McpLevel | null) => {
+      if (level === null) return t('settings.mcp.title')
+      if (level.kind === 'import') return t('settings.mcp.importJson')
+      return level.serverName ?? t('settings.mcp.title')
+    },
+    [t],
+  )
 
   const handleCreate = useCallback(async () => {
     const server = await api.mcp.createServer({
@@ -31,12 +42,12 @@ export function McpSettings() {
       url: null,
       headers: null,
     })
-    push({ kind: 'server', serverId: server.id })
+    push({ kind: 'server', serverId: server.id, serverName: server.name })
   }, [push])
 
   const handleImport = useCallback(
     async (data: McpServersJson) => {
-      let lastId: string | null = null
+      let lastServer: { id: string; name: string } | null = null
       for (const [name, cfg] of Object.entries(data.mcpServers)) {
         const server = await api.mcp.createServer({
           name,
@@ -47,23 +58,23 @@ export function McpSettings() {
           url: cfg.url ?? null,
           headers: cfg.headers ?? null,
         })
-        lastId = server.id
+        lastServer = { id: server.id, name: server.name }
       }
       // The import page has nothing left to say once it has worked, so it
       // is swapped for the last server it made rather than left under it.
       reset()
-      if (lastId) push({ kind: 'server', serverId: lastId })
+      if (lastServer) push({ kind: 'server', serverId: lastServer.id, serverName: lastServer.name })
     },
     [push, reset],
   )
 
   return (
-    <SettingsStack stack={stack}>
+    <SettingsStack stack={stack} getLabel={getLabel}>
       {(level) => {
         if (level === null) {
           return (
             <McpServerListPage
-              onOpen={(serverId) => push({ kind: 'server', serverId })}
+              onOpen={(serverId, serverName) => push({ kind: 'server', serverId, serverName })}
               onCreate={handleCreate}
               onImport={() => push({ kind: 'import' })}
             />

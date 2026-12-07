@@ -1,5 +1,5 @@
 import './about.css'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronRight, Copy, FileText, TriangleAlert } from '@keyline-icons/react/two-tone'
 import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
@@ -11,8 +11,10 @@ import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/s
 import { CopyAnnouncement } from '@/components/ui/copy-button'
 import { Hint } from '@/components/ui/hint'
 import { api } from '@/api'
+import { useRegisterHeaderTrail, type HeaderTrail } from '@/components/layout/header-trail'
 import { MeridianMark } from '@/components/ui/meridian-mark'
 import { useHistoryLevel } from '@/hooks/use-history-level'
+import { useHotkey } from '@/hooks/use-hotkey'
 import { useCopy } from '@/hooks/use-copy'
 import type { AppInfoResponse } from '@/types'
 import { LogViewer } from './logs/log-viewer'
@@ -80,6 +82,34 @@ export function About() {
 
   // So the back gesture leaves the log list before it leaves settings.
   useHistoryLevel(showLogs, () => setShowLogs(false))
+
+  useHotkey(
+    'escape',
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest('[role="dialog"], [role="alertdialog"]')) return
+      setShowLogs(false)
+    },
+    { enabled: showLogs },
+  )
+
+  const logsTrail = useMemo<HeaderTrail | null>(
+    () =>
+      showLogs
+        ? {
+            segments: [
+              { id: 'about', label: t('settings.about.title') },
+              { id: 'logs', label: t('settings.about.logs.title') },
+            ],
+            pop: () => setShowLogs(false),
+            popTo: (index) => {
+              if (index === 0) setShowLogs(false)
+            },
+          }
+        : null,
+    [showLogs, t],
+  )
+  useRegisterHeaderTrail(logsTrail)
 
   // A view swap rather than a dialog: the log list needs the full width, and
   // About is deliberately narrow.

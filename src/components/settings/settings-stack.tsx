@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { useRegisterHeaderTrail, type HeaderTrail } from '@/components/layout/header-trail'
 import { useConfirm } from '@/hooks/use-confirm'
 import { useHistoryLevel } from '@/hooks/use-history-level'
 import { useHotkey } from '@/hooks/use-hotkey'
@@ -40,6 +41,7 @@ interface StackInternals {
   markDirty: (index: number, source: string, dirty: boolean) => void
   pop: () => Promise<boolean>
   depth: number
+  setLevelLabel?: (index: number, label: string | null) => void
 }
 
 const SettingsStackContext = createContext<StackInternals | null>(null)
@@ -246,17 +248,54 @@ function HistoryClaim({ isOpen, onBack }: { isOpen: boolean; onBack: () => void 
 
 export function SettingsStack<L>({
   stack,
+  getLabel,
   className,
   children,
 }: {
   stack: SettingsStack<L>
+  /** Optional fallback label per level while an async sub-page is still loading. */
+  getLabel?: (level: L | null, index: number) => string | undefined
   className?: string
   children: (level: L | null, index: number) => React.ReactNode
 }) {
   const { levels, depth, _internal } = stack
   const [root, setRoot] = useState<HTMLElement | null>(null)
+  const [levelLabels, setLevelLabels] = useState<Record<number, string>>({})
   useLevelScroll(root, depth, _internal.generation)
   useLevelFocus(root, depth, _internal.generation)
+
+  const setLevelLabel = useCallback((index: number, label: string | null) => {
+    setLevelLabels((current) => {
+      if (label === null || label === '') {
+        if (!(index in current)) return current
+        const next = { ...current }
+        delete next[index]
+        return next
+      }
+      if (current[index] === label) return current
+      return { ...current, [index]: label }
+    })
+  }, [])
+
+  const contextValue = useMemo<StackInternals>(
+    () => ({ ..._internal.internals, setLevelLabel }),
+    [_internal.internals, setLevelLabel],
+  )
+
+  const headerTrail = useMemo<HeaderTrail | null>(() => {
+    if (depth === 0) return null
+    const segments = [null as L | null, ...levels].map((level, index) => ({
+      id: `settings-level-${index}`,
+      label: levelLabels[index] ?? getLabel?.(level, index) ?? '',
+    }))
+    return {
+      segments,
+      pop: stack.pop,
+      popTo: stack.popTo,
+    }
+  }, [depth, levels, levelLabels, getLabel, stack.pop, stack.popTo])
+
+  useRegisterHeaderTrail(headerTrail)
 
   /**
    * Escape goes back one page on a desktop, where there is no back gesture.
@@ -288,7 +327,7 @@ export function SettingsStack<L>({
           onBack={() => _internal.onHistoryBack(index)}
         />
       ))}
-      <SettingsStackContext.Provider value={_internal.internals}>
+      <SettingsStackContext.Provider value={contextValue}>
         {[null as L | null, ...levels].map((level, index) => (
           <div
             key={index}
@@ -321,6 +360,18 @@ export function useSettingsDraft(tab: SettingsTab, source: string, dirty: boolea
     stack?.markDirty(index, source, dirty)
     return () => stack?.markDirty(index, source, false)
   }, [stack, index, source, dirty])
+}
+
+/** Reports the active page's display title to its stack level for the app header trail. */
+export function useSettingsLevelLabel(label: string | null): void {
+  const index = useContext(SettingsLevelContext)
+  const stack = useContext(SettingsStackContext)
+  const setLevelLabel = stack?.setLevelLabel
+  useLayoutEffect(() => {
+    if (!setLevelLabel || !label) return
+    setLevelLabel(index, label)
+    return () => setLevelLabel(index, null)
+  }, [setLevelLabel, index, label])
 }
 
 /** What a page needs to know about where it sits. */

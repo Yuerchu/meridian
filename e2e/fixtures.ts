@@ -101,7 +101,7 @@ export async function openConversation(page: Page, title: string): Promise<void>
 export async function openSettings(page: Page, section?: string, heading = section): Promise<void> {
   await revealSidebar(page)
   await sidebarScope(page).getByRole('button', { name: '设置', exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1, name: '设置' })).toBeVisible()
+  await expect(page.locator('[data-slot="settings-layer"]')).toBeVisible()
   if (section) {
     await revealSidebar(page)
     await sidebarScope(page)
