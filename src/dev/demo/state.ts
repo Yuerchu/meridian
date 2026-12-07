@@ -9,8 +9,6 @@ import type {
   DreamConfigInfoResponse,
   DreamRunInfoResponse,
   HookConfigInfoResponse,
-  ImeConfigInfoResponse,
-  ImeDictionaryInfoResponse,
   LogEntryInfoResponse,
   LogLevel,
   McpDefaultPolicyInfoResponse,
@@ -41,8 +39,6 @@ import {
 } from './conversations'
 import { ago } from './factories'
 import {
-  IME_CONFIG,
-  IME_DICTIONARIES,
   buildAssistants,
   buildCustomTools,
   buildHooksConfig,
@@ -98,8 +94,6 @@ export interface DemoState {
   hooks: HookConfigInfoResponse
   remote: RemoteConfigInfoResponse
   remoteRunning: boolean
-  ime: ImeConfigInfoResponse
-  imeDictionaries: ImeDictionaryInfoResponse[]
   preferences: { [K in keyof PreferenceInfoValueByKey]: PreferenceInfoValueByKey[K] }
   serviceKeys: Set<string>
   planReview: PlanReviewInfoResponse
@@ -435,8 +429,6 @@ export function createDemoState(options: DemoOptions = {}, now = Date.now()): De
     hooks: buildHooksConfig(),
     remote: buildRemoteConfig(),
     remoteRunning: false,
-    ime: { ...IME_CONFIG },
-    imeDictionaries: IME_DICTIONARIES.map((d) => ({ ...d })),
     preferences: buildPreferences(),
     serviceKeys: new Set(['tavily']),
     planReview: buildPlanReview(now),

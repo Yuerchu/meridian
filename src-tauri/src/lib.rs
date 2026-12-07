@@ -8,13 +8,6 @@ mod commands;
 /// Installed font families for the settings picker. DirectWrite on Windows,
 /// a directory walk everywhere else.
 mod fonts;
-/// Meridian's side of the input method: the settings for the Windows text
-/// service and host, and for the Android keyboard (all separate binaries).
-#[cfg(any(windows, target_os = "android"))]
-mod ime;
-/// The keyboard's font, written out for the input method's process.
-#[cfg(any(test, target_os = "android"))]
-mod keyboard_font;
 mod platform;
 /// Serving another device. Desktop only: Android is the client here, never the
 /// host.
@@ -22,7 +15,6 @@ mod platform;
 mod remote;
 /// When the launch screen goes away, and why it always does.
 mod splash;
-mod system_notice;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -162,23 +154,6 @@ pub fn run() {
             }
             let data_dir = app.path().app_data_dir().expect("failed to resolve app data dir");
 
-            // The keyboard (process `:ime`) draws with a typeface this process
-            // can copy out of the app assets; see keyboard_font. `ime` is the
-            // input method's data directory, as meridian-ime-config names it.
-            #[cfg(target_os = "android")]
-            {
-                let resolver = app.asset_resolver();
-                let ime_dir = data_dir.join("ime");
-                std::thread::spawn(move || {
-                    let asset = |path: &str| resolver.get(path.to_string()).map(|a| a.bytes);
-                    match keyboard_font::install(asset, &ime_dir, env!("CARGO_PKG_VERSION")) {
-                        Ok(true) => tracing::info!("keyboard font written"),
-                        Ok(false) => {}
-                        Err(error) => tracing::warn!(%error, "keyboard font not written; the keyboard keeps the system font"),
-                    }
-                });
-            }
-
             // Registered before anything can emit, and critical: the desktop's
             // events are its answer, so a turn whose progress never reached the
             // window fails rather than carrying on talking to nobody.
@@ -203,12 +178,6 @@ pub fn run() {
             // it panicking — see the note on the slot.
             publish_services(services.clone());
             app.manage(services.clone());
-            // The front end asks for its notices on mount, before anything a
-            // person does — the same early IPC that reaches Services reaches
-            // this, and a missing state is the same SIGABRT. It only needs the
-            // handle, so it is registered right here rather than below the
-            // config reads.
-            app.manage(system_notice::SystemNotices::to_window(app.handle().clone()));
 
             // The stored configs are read on the same crossing: three awaits
             // inside the one `block_on`, not three crossings.
@@ -249,34 +218,6 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     handle.manage(remote::maybe_start(services, remote_config, handle.clone()).await);
                 });
-            }
-
-            // The input method's data directory, its memory hints and, on
-            // Windows, its host — which belongs to the login session, not to
-            // this window: started here if the DLL is registered and nothing is
-            // serving the pipe yet, and never stopped on exit.
-            #[cfg(any(windows, target_os = "android"))]
-            {
-                let services = services.clone();
-                let handle = app.handle().clone();
-                // Android's WebView can invoke before this spawn runs. Opening
-                // IME settings (including from the keyboard) calls get_ime_learning
-                // at once; `app.state::<AppIme>()` then SIGABRTs. Register it
-                // before setup returns. Windows keeps the spawn: starting the
-                // host must not hold the window.
-                #[cfg(target_os = "android")]
-                {
-                    handle.manage(tauri::async_runtime::block_on(ime::maybe_start(
-                        services,
-                        handle.clone(),
-                    )));
-                }
-                #[cfg(windows)]
-                {
-                    tauri::async_runtime::spawn(async move {
-                        handle.manage(ime::maybe_start(services, handle.clone()).await);
-                    });
-                }
             }
 
             // Registered even when the watcher is switched off, so the IPC

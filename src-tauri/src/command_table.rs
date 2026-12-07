@@ -421,7 +421,6 @@ macro_rules! with_all_commands {
             // with the fonts on the phone, not the host's, so the picker lists
             // here.
             local fonts => list_system_fonts(),
-            local platform => take_launch_request(),
             local platform => get_manage_storage_status(),
             local platform => open_manage_storage_settings(),
             local platform => select_saf_directory(),
@@ -744,91 +743,6 @@ macro_rules! with_all_commands {
             #[cfg(not(target_os = "android"))]
             sync commands::remote => list_remote_addresses(),
 
-            // The input method. All `local` but the reads: what they configure is
-            // this machine's keyboard, and on Windows several run a process or ask
-            // for elevation on it. Configuration, dictionaries, models and hints
-            // are the same on Windows and Android; the TSF registration and host
-            // are Windows', the keyboard's system state Android's.
-            #[cfg(windows)]
-            async commands::ime => get_ime_status(),
-            #[cfg(any(windows, target_os = "android"))]
-            async commands::ime => get_ime_config(),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => set_ime_config(
-                request: $crate::commands::ime::ImeConfigUpdateRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            async commands::ime => list_ime_dictionaries(),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => stage_ime_dictionary(
-                request: $crate::commands::ime::ImeDictionaryStageRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => import_ime_dictionaries(
-                request: $crate::commands::ime::ImeDictionaryStagedImportRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => cancel_ime_dictionary_staging(
-                request: $crate::commands::ime::ImeDictionaryStagedCancelRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => import_ime_rime_ice(),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => set_ime_dictionary_enabled(
-                request: $crate::commands::ime::ImeDictionaryToggleRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            // What was typed on this machine: never answered to a remote client.
-            local commands::ime => get_ime_learning(),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => delete_ime_learning(
-                request: $crate::commands::ime::ImeLearningDeleteRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => export_ime_learning(
-                request: $crate::commands::ime::ImeLearningExportRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => import_ime_learning(
-                request: $crate::commands::ime::ImeLearningImportRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => delete_ime_dictionary(
-                request: $crate::commands::ime::ImeDictionaryDeleteRequest,
-            ),
-            local commands::system_notice => list_system_notices(),
-            local commands::system_notice => delete_system_notice(
-                request: $crate::commands::system_notice::SystemNoticeDeleteRequest,
-            ),
-            #[cfg(windows)]
-            local commands::ime => start_ime_host(),
-            #[cfg(windows)]
-            local commands::ime => stop_ime_host(),
-            #[cfg(windows)]
-            local commands::ime => set_ime_profile_enabled(
-                request: $crate::commands::ime::ImeProfileUpdateRequest,
-            ),
-            #[cfg(windows)]
-            local commands::ime => register_ime(),
-            #[cfg(any(windows, target_os = "android"))]
-            async commands::ime => get_ime_lm_status(),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => import_ime_lm(
-                request: $crate::commands::ime::ImeLmImportRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => delete_ime_lm(
-                request: $crate::commands::ime::ImeLmDeleteRequest,
-            ),
-            #[cfg(any(windows, target_os = "android"))]
-            local commands::ime => invoke_ime_memory_hints_refresh(),
-            #[cfg(target_os = "android")]
-            local commands::ime => get_android_ime_status(),
-            #[cfg(target_os = "android")]
-            local commands::ime => open_android_ime_settings(),
-            #[cfg(target_os = "android")]
-            local commands::ime => open_android_ime_picker(),
-
             local commands::dev => test_voice_echo(
                 request: $crate::commands::dev::VoiceProbeEchoRequest,
             ),
@@ -971,7 +885,7 @@ mod tests {
     #[test]
     fn every_row_of_a_platform_module_carries_its_own_cfg() {
         let gated = gated_modules(include_str!("commands/mod.rs"));
-        assert!(gated.contains(&"ime") && gated.contains(&"acp"), "{gated:?}");
+        assert!(gated.contains(&"acp") && gated.contains(&"hooks"), "{gated:?}");
         let bare = bare_rows(include_str!("command_table.rs"), &gated);
         assert!(bare.is_empty(), "rows without a #[cfg] of their own: {bare:#?}");
     }

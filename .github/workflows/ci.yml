@@ -64,12 +64,6 @@ jobs:
       - name: Install Rust toolchain
         run: rustup toolchain install
 
-      # The input method's TSF DLL ships as x86 too (32-bit apps load a
-      # 32-bit text service), and nothing else in CI compiles for it.
-      - name: Add the 32-bit target
-        if: matrix.os == 'windows-latest'
-        run: rustup target add i686-pc-windows-msvc
-
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
@@ -218,20 +212,8 @@ jobs:
         working-directory: src-tauri
         run: cargo test
 
-      # The one target the release build uses that nothing above compiles
-      # for. A check rather than a build: the DLL's 32-bit linkage is what
-      # can rot unnoticed, and it is the same source as the x64 one.
-      - name: Check IME TSF (x86)
-        if: matrix.os == 'windows-latest'
-        working-directory: src-tauri/ime
-        run: cargo check -p fastime-tsf --target i686-pc-windows-msvc --target-dir ../target
-
       - name: Rust tests (core)
         working-directory: src-tauri/crates
-        run: cargo test --workspace --target-dir ../target
-
-      - name: Rust tests (ime)
-        working-directory: src-tauri/ime
         run: cargo test --workspace --target-dir ../target
 
   android-check:
@@ -271,9 +253,6 @@ jobs:
           export AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android34-clang
           cargo check --target aarch64-linux-android
-          # The keyboard engine is a separate submodule workspace the root package does not
-          # depend on, so the line above never compiles its JNI entry points.
-          cargo clippy --manifest-path ime/Cargo.toml --target-dir target --target aarch64-linux-android -p fastime-android -- -D warnings
 
   # The web bundle a release ships, built and inspected on its own: nothing in
   # `test` runs `vite build`, and the one guard keeping the dev fixture backend

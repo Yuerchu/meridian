@@ -8,7 +8,6 @@ import { isPermissionGranted, requestPermission, sendNotification } from '@tauri
 import { useConversationStore } from '@/stores/conversation-store'
 import { isAskTool } from '@/lib/tool-catalog'
 import { receivePlanReview } from '@/lib/plan-review-sync'
-import { useSystemNoticeStore } from '@/stores/system-notice-store'
 import { useBoardStore } from '@/stores/board-store'
 import type { ChatStreamEvent } from '@/types'
 
@@ -363,14 +362,6 @@ export function useGlobalEventListener() {
     // nobody.
     useConversationStore.getState().loadAllPending()
 
-    // This machine's own notices (a dictionary upgrade started at launch may
-    // already be done by the time the window listens). Device-local: the
-    // channel never reaches a remote client and the store does not ask.
-    void useSystemNoticeStore.getState().load()
-    const systemNoticeUnlisten = listen('system-notice', (event) => {
-      useSystemNoticeStore.getState().receive(event.payload)
-    })
-
     // The board reads its cards whole again on any change — a move renumbers
     // a column. Full reload (with message preload) only when the board itself
     // has been opened; otherwise refresh the lightweight index only.
@@ -409,7 +400,6 @@ export function useGlobalEventListener() {
       backgroundTasksUnlisten.then((fn) => fn())
       userCommandUnlisten.then((fn) => fn())
       resyncUnlisten.then((fn) => fn())
-      systemNoticeUnlisten.then((fn) => fn())
       boardUnlisten.then((fn) => fn())
       compactStartUnlisten.then((fn) => fn())
       compactDoneUnlisten.then((fn) => fn())

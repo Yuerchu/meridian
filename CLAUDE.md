@@ -38,14 +38,6 @@ src-tauri/
         bootstrap.rs        # bootstrap(data_dir, events) -> Services
     sandbox-types/          # sandbox policy types
     sandbox-windows/        # Windows sandbox implementation
-  ime/                      # git submodule: github.com/Yuerchu/fastime (GPL-3.0-only, standalone workspace)
-    dict/ engine/ session/  # platform-free: .mdict v3 + Rime import, keys→candidates, the key state machine
-    proto/ config/          # the pipe protocol; host.json and the data directory
-    tsf/                    # fastime_tsf.dll: the TSF text service (no engine inside)
-    host/                   # data dir → engine (lib, both hosts); fastime-host.exe: pipe server, candidate window
-    lm/                     # the language model scorer: bundles, ONNX Runtime loaded at run time
-    cli/                    # fastime: import / lookup / type / keys / bench, with no OS in the loop
-    android/                # libfastime.so: the Android keyboard's engine and its JNI surface
 ```
 
 **`src-tauri/crates` is another repository.** Everything below the Tauri line is
@@ -94,9 +86,8 @@ A new decision about one subsystem goes into that subsystem's file.
 | [`container.md`](.claude/rules/container.md) | `crate::container`, sandbox settings, a hosted agent in Docker | container execution, cancellation, no host fallback |
 | [`remote.md`](.claude/rules/remote.md) | `src-tauri/src/remote/`, `lib/transport.ts`, `command_table.rs` | remote access |
 | [`ipc.md`](.claude/rules/ipc.md) | `command_table.rs`, `commands/**`, `src/api.ts`, `src/types.ts`, `lib/transport.ts` | IPC Verb-Noun command naming, single `request` DTOs, Rust-first `snake_case`, return conventions |
-| [`ime.md`](.claude/rules/ime.md) | `src-tauri/ime/`, `src/ime/` | the input method |
-| [`android.md`](.claude/rules/android.md) | `gen/android/`, `android_bridge.rs`, `platform.rs`, the keyboard's Kotlin | file access, the keyboard process, insets, back gesture |
-| [`packaging.md`](.claude/rules/packaging.md) | `tauri*.conf.json`, `nsis/`, `wix/`, release workflow, sherpa-onnx, IME builds | what each platform ships, the IME installers, the Android keyboard build |
+| [`android.md`](.claude/rules/android.md) | `gen/android/`, `android_bridge.rs`, `platform.rs` | file access, insets, back gesture |
+| [`packaging.md`](.claude/rules/packaging.md) | `tauri*.conf.json`, `nsis/`, release workflow, sherpa-onnx | what each platform ships, legacy IME upgrade cleanup |
 | [`schema-canvas.md`](.claude/rules/schema-canvas.md) | any migration, `schema-data.ts` | the schema canvas and its checker |
 | [`board.md`](.claude/rules/board.md) | `components/board/`, `board_tasks`, `worktree.rs`, `commands/board.rs` | the agent board: columns vs state, answering in place, worktrees and their removal, no `.git` in the sandbox |
 | [`roadmap.md`](.claude/rules/roadmap.md) | planning multi-agent or remote work | the desktop as a control plane |
@@ -272,14 +263,6 @@ A new decision about one subsystem goes into that subsystem's file.
 - **Codex CLI** (`codex-rs/`): Apache 2.0. Port provider abstraction, SSE parsing, MCP patterns. Don't depend on it directly.
 - **foxline-pro-backend-server**: Our Python SaaS backend. Borrow provider design (STI polymorphism), streaming architecture (Kafka+Redis), tool system patterns. Rewrite in Rust.
 - **Cherry Studio**: AGPL, do NOT use any code. Reference for feature scope only.
-- **sunime** (`~/Documents/Code/sunime`): the author's own 2026-07 input method
-  prototype (GPL-3.0-only, sole author). Its FST dictionary, syllable DAG and
-  beam search were the starting point of `ime/dict` and `ime/engine`; its IPC
-  and host were replaced.
-- **qingjian** (`~/Documents/Code/qingjian`): GPL-3.0-or-later. Design read for
-  the input method — engine out of the DLL, host-drawn candidates, settings
-  over the protocol, asynchronous edit sessions, Windows packaging pitfalls —
-  no code taken.
 
 ## Development
 
@@ -301,9 +284,8 @@ for every `cargo` here, and CI installs it with a bare `rustup toolchain install
 rather than `stable`. A floating `stable` failed CI twice on code nobody had
 touched, each time a release added a clippy lint that an older local stable
 could not see. Upgrading is its own change: bump both files and fix what the new
-clippy reports, in the same commit. Android and 32-bit input-method builds need
-their target added to that toolchain once (`rustup target add
-aarch64-linux-android i686-pc-windows-msvc`).
+clippy reports, in the same commit. Android builds need their target added to
+that toolchain once (`rustup target add aarch64-linux-android`).
 
 **boardui is source in the tree, not a dependency.** `npx boardui add -d src <name>`
 writes a registry item under `src/components/base/<group>/` and installs its npm

@@ -11,8 +11,6 @@ buildscript {
         // and fails their build scripts, 2.2 only warns. Measured 2026-09-25.
         // Tauri's dev branch has moved to compilerOptions; lift this with it.
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.21")
-        classpath("org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.2.21")
-        classpath("org.jetbrains.kotlin:kotlin-serialization:2.2.21")
     }
 }
 

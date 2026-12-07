@@ -5,7 +5,6 @@ import {
   Cpu,
   FlaskConical,
   Info,
-  Keyboard,
   Lightbulb,
   Link,
   Mic,
@@ -44,7 +43,6 @@ export type SettingsTab =
   | 'acp'
   | 'remote_agents'
   | 'remote'
-  | 'ime'
   | 'general'
   | 'developer'
   | 'about'
@@ -71,7 +69,6 @@ const TAB_DEFS: Record<SettingsTab, Omit<SettingsTabDef, 'id'>> = {
   acp: { labelKey: 'settings.acp', icon: Terminal },
   remote_agents: { labelKey: 'settings.remoteAgentsTab', icon: Cloud },
   remote: { labelKey: 'settings.remote', icon: Smartphone },
-  ime: { labelKey: 'settings.ime', icon: Keyboard },
   general: { labelKey: 'settings.general', icon: SlidersHorizontal },
   developer: { labelKey: 'settings.developer', icon: FlaskConical },
   about: { labelKey: 'settings.about', icon: Info },
@@ -131,8 +128,8 @@ export const settingsTabGroups: readonly SettingsTabGroupDef[] = [
     id: 'integrations',
     labelKey: 'settings.group.integrations',
     // Hook endpoint and remote access are local listening servers; `acp` runs a
-    // local coding-agent child process; `ime` sits by voice as an input surface.
-    tabs: ['voice', 'ime', 'hooks', 'acp', 'remote_agents', 'remote'],
+    // local coding-agent child process.
+    tabs: ['voice', 'hooks', 'acp', 'remote_agents', 'remote'],
   },
   { id: 'app', labelKey: 'settings.group.app', tabs: ['general', 'developer', 'about'] },
 ]
@@ -148,21 +145,9 @@ const settingsTabs: SettingsTabDef[] = settingsTabGroups.flatMap((group) =>
  */
 const DESKTOP_ONLY: SettingsTab[] = ['hooks', 'acp', 'remote']
 
-/**
- * The input method exists on Windows (a text service) and Android (the
- * keyboard in this APK); there is nothing to show for it anywhere else, and a
- * remote client is looking at a desktop whose keyboard is not the one in its
- * hand. `platform` is null for the first frame and that frame shows the row.
- */
-const INPUT_METHOD: SettingsTab[] = ['ime']
-const INPUT_METHOD_PLATFORMS = ['windows', 'android']
-
 function hiddenTabs(platform: string | null): Set<SettingsTab> {
   const hidden = new Set<SettingsTab>()
   if (platform === 'android' || !can.manageServers) DESKTOP_ONLY.forEach((id) => hidden.add(id))
-  if ((platform !== null && !INPUT_METHOD_PLATFORMS.includes(platform)) || !can.manageServers) {
-    INPUT_METHOD.forEach((id) => hidden.add(id))
-  }
   return hidden
 }
 
