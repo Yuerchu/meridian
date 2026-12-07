@@ -370,6 +370,8 @@
     min-height: 0;
     flex: 1;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     padding-block-end: var(--space-10);
   }
 

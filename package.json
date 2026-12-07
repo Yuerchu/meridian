@@ -13,6 +13,7 @@
     "tauri": "tauri",
     "typecheck": "tsc -b",
     "lint": "eslint src",
+    "lint:css": "stylelint --max-warnings=0 \"src/**/*.css\"",
     "ui:sync": "node scripts/yuerchu-ui.mjs sync",
     "ui:check": "node scripts/yuerchu-ui.mjs check",
     "lint:rules": "node --test scripts/eslint-rules.test.mjs scripts/model-contract-rules.test.mjs scripts/ipc-wire-parity.test.mjs scripts/check-rust-invented-default.test.mjs scripts/fetch-litert-runtime.test.mjs scripts/build-ime-android.test.mjs scripts/transaction-graph.test.mjs scripts/android-cfg.test.mjs scripts/generate-invoke-response-schema.test.mjs scripts/check-tauri-versions.test.mjs scripts/require-sherpa-libs.test.mjs scripts/yuerchu-ui.test.mjs scripts/check-windows-no-window.test.mjs",
@@ -49,7 +50,11 @@
       "eslint --fix",
       "prettier --write"
     ],
-    "!(*.ts|*.tsx|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico)": [
+    "*.css": [
+      "stylelint --max-warnings=0 --allow-empty-input",
+      "prettier --write"
+    ],
+    "!(*.ts|*.tsx|*.css|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico)": [
       "prettier --write --ignore-unknown"
     ]
   },
@@ -77,6 +82,7 @@
     "@types/d3-shape": "^3.2.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@typescript-eslint/utils": "8.72.1",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitejs/plugin-react": "^6.1.2",
     "eslint": "^10.13.0",
@@ -85,8 +91,12 @@
     "husky": "^9.1.7",
     "jsdom": "^30.1.3",
     "lint-staged": "^17.6.0",
+    "postcss": "8.5.32",
+    "postcss-selector-parser": "7.1.7",
+    "postcss-value-parser": "4.2.0",
     "prettier": "^3.9.10",
     "react-doctor": "0.9.11",
+    "stylelint": "17.16.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.72.1",
     "vite": "^8.3.5",

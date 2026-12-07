@@ -15,6 +15,7 @@ import {
 import { useOverlayTriggerState } from "react-stately";
 import { useStrings } from "../../lib/i18n";
 import { useCompositionFilter } from "../../lib/composition-filter";
+import { loadPinyin, looksLikePinyin } from "../../lib/pinyin";
 import { SearchIcon } from "../../lib/icons";
 import { Kbd } from "../kbd/kbd";
 import { Spinner } from "../spinner/spinner";
@@ -57,21 +58,26 @@ export interface CommandPaletteProps {
    * @default "命令面板"（英文界面 "Command palette"）
    */
   "aria-label"?: string;
-  /** 搜索框当前输入内容（受控），通常配合 onInputChange 实现服务端搜索。 */
+  /** 搜索框当前输入内容（受控），可配合 onInputChange 发起异步检索。 */
   inputValue?: string;
   /**
-   * 搜索框输入变化时调用。传入该回调后，组件将停止本地筛选 children，改由接入方提供结果。
+   * 搜索框输入变化时调用。默认仍保留本地筛选，如需完全由服务端返回结果请同时传入 `filter="none"`。
    */
   onInputChange?: (value: string) => void;
+  /**
+   * 列表筛选策略。`"local"` 按包含匹配、拼音与 `keywords` 本地筛选；`"none"` 关闭本地筛选，原样展示外部传入的结果；也可传入自定义筛选函数。
+   * @default "local"
+   */
+  filter?: "local" | "none" | ((textValue: string, inputValue: string, node?: CommandPaletteFilterNode) => boolean);
   /** 正在加载结果时设为 true：搜索框右侧显示加载指示器，列表为空时显示“搜索中…”而非“没有找到结果”。 */
   isLoading?: boolean;
 }
 
 /** Autocomplete 筛选时拿到的集合节点（它的 props 就是 MenuItem 的 props） */
-type FilterNode = Parameters<NonNullable<AutocompleteProps<unknown>["filter"]>>[2];
+export type CommandPaletteFilterNode = Parameters<NonNullable<AutocompleteProps<unknown>["filter"]>>[2];
 
 /** MenuItem 上写的 keywords（拼音、英文、别名）也参与筛选 */
-function keywordsOf(node: FilterNode | undefined): string[] {
+function keywordsOf(node: CommandPaletteFilterNode | undefined): string[] {
   const keywords = (node?.props as { keywords?: unknown } | undefined)?.keywords;
   return Array.isArray(keywords) ? keywords.filter((k): k is string => typeof k === "string") : [];
 }
@@ -91,6 +97,7 @@ export function CommandPalette({
   "aria-label": ariaLabelProp,
   inputValue,
   onInputChange,
+  filter: filterProp = "local",
   isLoading = false,
 }: CommandPaletteProps) {
   const t = useStrings(commandPaletteStrings);
@@ -98,7 +105,17 @@ export function CommandPalette({
   const placeholder = placeholderProp === undefined ? t.placeholder : placeholderProp;
   const state = useOverlayTriggerState({ isOpen, defaultOpen, onOpenChange });
   // 输入法组字时不按拼音字母筛选（见 lib/composition-filter.ts）
-  const { filter, inputProps } = useCompositionFilter();
+  const { filter: matchText, inputProps } = useCompositionFilter();
+  // 受控传入字母搜索词时同样按需加载拼音字典（非受控由 inputProps.onInput 触发）
+  useEffect(() => {
+    if (filterProp === "local" && inputValue && looksLikePinyin(inputValue)) void loadPinyin();
+  }, [filterProp, inputValue]);
+  const autocompleteFilter: AutocompleteProps<unknown>["filter"] =
+    filterProp === "none"
+      ? undefined
+      : typeof filterProp === "function"
+        ? filterProp
+        : (text, input, node) => matchText(text, input) || keywordsOf(node).some((k) => matchText(k, input));
 
   useEffect(() => {
     if (!shortcut) return;
@@ -119,12 +136,7 @@ export function CommandPalette({
           <Autocomplete
             inputValue={inputValue}
             onInputChange={onInputChange}
-            // 服务端搜索时结果由使用方给出，不在本地再筛一遍
-            filter={
-              onInputChange
-                ? undefined
-                : (text, input, node) => filter(text, input) || keywordsOf(node).some((k) => filter(k, input))
-            }
+            filter={autocompleteFilter}
           >
             {/* eslint-disable-next-line jsx-a11y/no-autofocus -- 命令面板打开时焦点必须在搜索框里（对话框里的组合框模式） */}
             <SearchField aria-label={t.search} autoFocus className="ui-command-palette__search">

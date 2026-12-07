@@ -122,6 +122,10 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: pnpm lint
 
+      - name: Stylelint
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm lint:css
+
       # The local rules and selectors that ESLint runs above are themselves
       # pinned to fixtures; a selector that stops matching is invisible to
       # `pnpm lint` and only this step notices.

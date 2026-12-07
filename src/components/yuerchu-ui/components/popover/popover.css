@@ -8,6 +8,7 @@
     min-width: var(--ui-popover-min-width, var(--trigger-width, auto));
     max-width: calc(100vw - 2 * var(--space-4));
     padding: var(--ui-popover-padding, var(--space-3));
+    /* stylelint-disable-next-line ui/css-scrollbar-gutter -- 紧凑自适应弹层（菜单/提示/卡片），内部长列表由自身滚动容器预留槽位 */
     overflow: auto;
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);

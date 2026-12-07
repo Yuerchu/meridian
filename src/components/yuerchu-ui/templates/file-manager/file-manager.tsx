@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Heading } from "../../components/heading/heading";
 import { Pagination } from "../../components/pagination/pagination";
+import { Text } from "../../components/text/text";
 import "./file-manager.css";
 
 /**
@@ -62,7 +64,6 @@ export function FileManager({
   embedded = false,
   className,
 }: FileManagerProps) {
-  const Heading = `h${headingLevel}` as "h1";
   const Main = embedded ? "div" : "main";
   const showPages = page != null && totalPages != null && totalPages > 1 && onPageChange != null;
   return (
@@ -70,8 +71,8 @@ export function FileManager({
       <Main className="ui-template-file-manager__main">
         <header className="ui-template-file-manager__header">
           <div className="ui-template-file-manager__titles">
-            <Heading className="ui-template-file-manager__heading">{heading}</Heading>
-            {description ? <p className="ui-template-file-manager__description">{description}</p> : null}
+            <Heading level={headingLevel} size="title-1" className="ui-template-file-manager__heading">{heading}</Heading>
+            {description ? <Text tone="secondary" size="small" className="ui-template-file-manager__description">{description}</Text> : null}
           </div>
           {actions ? <div className="ui-template-file-manager__actions">{actions}</div> : null}
         </header>

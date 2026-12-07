@@ -52,9 +52,100 @@
     outline-offset: calc(-1 * var(--focus-ring-width));
   }
 
+  /* ---------- 页边浮动细条（variant="rail"）：收起时按层级与距当前节距离画短横线，悬停或 Tab 聚焦展开浮层 ---------- */
+  .ui-toc[data-variant="rail"] {
+    position: relative;
+    display: inline-flex;
+    align-items: flex-start;
+  }
+
+  .ui-toc__bars {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-1);
+    transition: opacity var(--dur-standard) var(--ease-standard);
+  }
+
+  .ui-toc[data-variant="rail"][data-side="start"] .ui-toc__bars {
+    align-items: flex-start;
+  }
+
+  .ui-toc[data-variant="rail"][data-expanded] .ui-toc__bars {
+    opacity: 0;
+  }
+
+  .ui-toc__bar {
+    display: block;
+    width: 14px;
+    height: 2px;
+    border-radius: var(--radius-pill);
+    background: var(--border-strong);
+    transition:
+      width var(--dur-standard) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .ui-toc__bar[data-level="3"] {
+    width: 8px;
+  }
+
+  .ui-toc__bar[data-near] {
+    width: 18px;
+  }
+
+  .ui-toc__bar[data-level="3"][data-near] {
+    width: 12px;
+  }
+
+  .ui-toc__bar[data-active] {
+    width: 24px;
+    background: var(--control-on);
+  }
+
+  .ui-toc__panel {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    z-index: var(--z-overlay);
+    box-sizing: border-box;
+    width: min(240px, calc(100vw - var(--space-8)));
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    box-shadow: var(--shadow-floating);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(var(--enter-distance)) scale(var(--enter-scale));
+    transform-origin: top right;
+    transition:
+      opacity var(--dur-standard) var(--ease-enter),
+      transform var(--dur-standard) var(--ease-enter);
+  }
+
+  .ui-toc[data-variant="rail"][data-side="start"] .ui-toc__panel {
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    transform: translateX(calc(-1 * var(--enter-distance))) scale(var(--enter-scale));
+    transform-origin: top left;
+  }
+
+  .ui-toc[data-variant="rail"][data-expanded] .ui-toc__panel {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(0) scale(1);
+  }
+
   @media (forced-colors: active) {
-    .ui-toc__link::before {
+    .ui-toc__link::before,
+    .ui-toc__bar[data-active] {
       background: Highlight;
+    }
+
+    .ui-toc__bar {
+      background: CanvasText;
     }
   }
 }

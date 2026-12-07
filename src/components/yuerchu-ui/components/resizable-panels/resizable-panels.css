@@ -21,6 +21,7 @@
   .ui-resizable__panel {
     min-width: 0;
     min-height: 0;
+    /* stylelint-disable-next-line ui/css-scrollbar-gutter -- 分栏面板通常承载自带滚动的子视图，外层预留槽位会导致双层留槽 */
     overflow: auto;
   }
 

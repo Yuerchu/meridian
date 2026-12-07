@@ -24,6 +24,7 @@ import { Switch } from "../../components/switch/switch";
 import { Tab, TabList, TabPanel, Tabs } from "../../components/tabs/tabs";
 import { TagField } from "../../components/tag-field/tag-field";
 import type { TimelineItem } from "../../components/timeline/timeline";
+import { Text } from "../../components/text/text";
 import { Timeline } from "../../components/timeline/timeline";
 import { Tray, TrayPanel } from "../../components/tray/tray";
 import { useStrings } from "../../lib/i18n";
@@ -239,7 +240,7 @@ function DetailsContent({ preview, info, media, tags, tagOptions, onTagsChange, 
       ) : null}
       {activity ? (
         <TabPanel id="activity">
-          {activity.length ? <Timeline items={activity} aria-label={t.activity} /> : <p>{t.noActivity}</p>}
+          {activity.length ? <Timeline items={activity} aria-label={t.activity} /> : <Text tone="secondary" size="small">{t.noActivity}</Text>}
         </TabPanel>
       ) : null}
     </Tabs>

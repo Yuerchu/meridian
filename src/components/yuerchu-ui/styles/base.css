@@ -15,6 +15,9 @@
     text-size-adjust: 100%;
     /* 长网址、长英文单词换行，不撑破 Toast、Alert、对话框；break-word 不影响最小宽度计算，全局加是安全的 */
     overflow-wrap: break-word;
+    /* 经典滚动条下预留右侧槽位，避免长短页切换、筛选增删或打开弹窗锁滚动时页面横向跳动；
+       应用自身设 html { overflow: hidden } 时浏览器自动忽略此属性 */
+    scrollbar-gutter: stable;
   }
 
   body {

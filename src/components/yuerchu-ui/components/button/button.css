@@ -137,9 +137,15 @@
   }
 
   .ui-button__icon svg,
+  .ui-button__icon img,
   .ui-button__pending svg {
     width: var(--icon-size);
     height: var(--icon-size);
+  }
+
+  .ui-button__icon img {
+    display: block;
+    object-fit: contain;
   }
 
   /* 图标换成加载图标时，旧图标脱离文档流（Motion 的 popLayout），叠在原位置上淡出 */

@@ -42,6 +42,7 @@
     .ui-sidebar-layout[data-variant="inset"]:not([data-drawer-below="lg"]) > .ui-sidebar-layout__main {
       min-height: 0;
       overflow: auto;
+      scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, stable);
       border-radius: var(--radius-panel);
       background: var(--surface);
       box-shadow: var(--shadow-resting);
@@ -75,6 +76,7 @@
     .ui-sidebar-layout[data-drawer-below="lg"][data-variant="inset"] > .ui-sidebar-layout__main {
       min-height: 0;
       overflow: auto;
+      scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, stable);
       border-radius: var(--radius-panel);
       background: var(--surface);
       box-shadow: var(--shadow-resting);
@@ -93,6 +95,7 @@
 
   .ui-sidebar-layout[data-embedded] > .ui-sidebar-layout__main {
     overflow: auto;
+    scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, stable);
   }
 
   /* 非内嵌宽屏贴边布局：面板内容让出上下与左侧安全区，背景仍铺满边缘 */
@@ -195,6 +198,7 @@
     padding: var(--space-2);
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: var(--ui-sidebar-scrollbar-gutter, stable);
   }
 
   .ui-sidebar__footer {
@@ -223,6 +227,10 @@
     .ui-sidebar-layout:has(> .ui-sidebar > .ui-sidebar__panel[data-collapsed]) {
       --ui-sidebar-width: calc(var(--icon-md) + 2 * var(--space-3) + 2 * var(--space-2));
     }
+  }
+
+  .ui-sidebar__panel[data-collapsed] .ui-sidebar__body {
+    scrollbar-gutter: auto;
   }
 
   .ui-sidebar__panel[data-collapsed] .ui-sidebar__header {

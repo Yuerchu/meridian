@@ -16,6 +16,7 @@
   .m-dev-webview-lab {
     height: 100%;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     background: var(--background);
     color: var(--text);
   }
@@ -73,6 +74,8 @@
     margin: 0;
     max-height: 24rem;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     border: 1px solid var(--border);
     border-radius: var(--radius-item);
     background: color-mix(in srgb, var(--surface-muted) 30%, transparent);
@@ -266,6 +269,8 @@
   .m-dev-webview-lab__perf {
     max-height: 8rem;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     border: 1px solid var(--border);
     border-radius: var(--radius-item);
     padding: var(--space-2);

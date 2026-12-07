@@ -200,6 +200,8 @@
   .m-plan-review__scroll {
     height: 100%;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   .m-plan-review__diff {

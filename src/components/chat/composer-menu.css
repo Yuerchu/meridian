@@ -59,6 +59,8 @@
   .m-composer-menu__submenu {
     max-height: min(20rem, 60svh);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   .m-composer-menu__item-label {

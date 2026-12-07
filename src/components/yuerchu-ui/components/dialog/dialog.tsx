@@ -25,10 +25,17 @@ export { DialogTrigger } from "react-aria-components";
 export interface DialogProps extends Omit<ModalOverlayProps, "children" | "className" | "style"> {
   /** 对话框标题（必填），打开时读屏器会优先播报；为避免与原生 `title` 悬停提示冲突而命名为 `heading`。 */
   heading: ReactNode;
+  /** 标题行右侧、关闭按钮左侧的操作区（如模式切换、下载或“在新窗口打开”按钮）；传入渲染函数时可接收 `close` 方法。 */
+  headerActions?: ReactNode | ((opts: { close: () => void }) => ReactNode);
   /** 标题下方的辅助说明，读屏器会在标题之后播报；传入纯文本时渲染为段落，传入列表等复杂元素时自动改用 `div` 容器。 */
   description?: ReactNode;
   /** 对话框主体内容，也可传入渲染函数接收 `close` 方法用于手动关闭。 */
   children?: ReactNode | ((opts: { close: () => void }) => ReactNode);
+  /**
+   * 正文区域内边距。`default` 保留标准留白；`none` 去掉正文内边距并在标题下加分隔线，适合贴边展示文件预览、代码或表格。
+   * @default "default"
+   */
+  bodyPadding?: "default" | "none";
   /**
    * 宽度尺寸。`sm`（400px）适合简短表单，`md`（520px）为默认尺寸，`lg`（720px）适合字段较多的编辑场景，小屏上会自动适配为视口宽度减去边距；
    * `xl`（1200px 宽、接近全屏高度）与 `full`（铺满窗口、无边距与圆角）适用于文档或媒体预览。
@@ -45,30 +52,46 @@ export interface DialogProps extends Omit<ModalOverlayProps, "children" | "class
  *
  * @promote isOpen, defaultOpen, onOpenChange, isDismissable, isKeyboardDismissDisabled
  */
-export function Dialog({ heading, description, children, size = "md", isDismissable = true, className, ...props }: DialogProps) {
+export function Dialog({
+  heading,
+  headerActions,
+  description,
+  children,
+  bodyPadding = "default",
+  size = "md",
+  isDismissable = true,
+  className,
+  ...props
+}: DialogProps) {
   const t = useStrings(dialogStrings);
   const descriptionId = useId();
   return (
     <ModalOverlay {...props} isDismissable={isDismissable} className="ui-dialog-overlay" data-size={size}>
-      <Modal className={className ? `ui-dialog ${className}` : "ui-dialog"} data-size={size}>
+      <Modal className={className ? `ui-dialog ${className}` : "ui-dialog"} data-size={size} data-body-padding={bodyPadding}>
         <AriaDialog className="ui-dialog__content" aria-describedby={description ? descriptionId : undefined}>
-          {({ close }) => (
-            <>
-              <div className="ui-dialog__header">
-                <Heading slot="title" className="ui-dialog__title">
-                  {heading}
-                </Heading>
-                {description ? (
-                  <TextBlock id={descriptionId} className="ui-dialog__description">
-                    {description}
-                  </TextBlock>
-                ) : null}
-              </div>
-              <div className="ui-dialog__body">{typeof children === "function" ? children({ close }) : children}</div>
-              {/* 视觉上在右上角，DOM 里放最后：Tab 先进入内容，最后才到关闭按钮 */}
-              <Button className="ui-dialog__close" variant="ghost" size="sm" icon={<XIcon />} aria-label={t.close} onPress={close} />
-            </>
-          )}
+          {({ close }) => {
+            const actions = typeof headerActions === "function" ? headerActions({ close }) : headerActions;
+            return (
+              <>
+                <div className="ui-dialog__header">
+                  <div className="ui-dialog__header-row">
+                    <Heading slot="title" className="ui-dialog__title">
+                      {heading}
+                    </Heading>
+                    {actions ? <div className="ui-dialog__header-actions">{actions}</div> : null}
+                  </div>
+                  {description ? (
+                    <TextBlock id={descriptionId} className="ui-dialog__description">
+                      {description}
+                    </TextBlock>
+                  ) : null}
+                </div>
+                <div className="ui-dialog__body">{typeof children === "function" ? children({ close }) : children}</div>
+                {/* 视觉上在右上角，DOM 里放最后：Tab 先进入内容，最后才到关闭按钮 */}
+                <Button className="ui-dialog__close" variant="ghost" size="sm" icon={<XIcon />} aria-label={t.close} onPress={close} />
+              </>
+            );
+          }}
         </AriaDialog>
       </Modal>
     </ModalOverlay>

@@ -22,6 +22,14 @@
     overflow-anchor: none;
   }
 
+  /* Match the centered composer bar's horizontal axis on desktop viewports so
+     classic scrollbars do not shift the transcript column relative to InputBar. */
+  @media (width >= 768px) {
+    .m-message-scroller__viewport {
+      scrollbar-gutter: stable both-edges;
+    }
+  }
+
   .m-message-scroller__viewport[data-autoscrolling] {
     scrollbar-color: transparent transparent;
   }

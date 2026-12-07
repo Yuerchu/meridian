@@ -99,6 +99,7 @@
     padding: var(--ui-popover-padding);
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   .ui-command-palette__empty {

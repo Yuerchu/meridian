@@ -65,6 +65,8 @@
   .m-file-preview__source {
     height: 100%;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     background-color: var(--surface);
   }
 
@@ -106,6 +108,8 @@
   .m-file-preview__markdown {
     height: 100%;
     overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     background-color: var(--surface);
     padding: var(--space-4) var(--space-6);
   }

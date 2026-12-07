@@ -1,13 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnProps, Key, Selection, SortDescriptor } from "react-aria-components";
 import { useCollator, useIsSSR, VisuallyHidden } from "react-aria";
-import { Collection, TableLayout, TableLoadMoreItem, Virtualizer } from "react-aria-components";
+import { Button as AriaButton, Collection, TableLayout, TableLoadMoreItem, Virtualizer } from "react-aria-components";
 import { useStrings } from "../../lib/i18n";
 import { announce } from "../../lib/announce";
-import { CircleAlertIcon } from "../../lib/icons";
+import { ChevronRightIcon, CircleAlertIcon } from "../../lib/icons";
 import { Button } from "../button/button";
 import { Checkbox } from "../checkbox/checkbox";
 import { Pagination } from "../pagination/pagination";
@@ -80,6 +80,10 @@ export interface DataTableColumn<T> {
    */
   allowsResizing?: boolean;
   /**
+   * 横向滚动时固定该列到起始侧（`"start"`）或末尾侧（`"end"`），RTL 下自动镜像；容器宽度不足“固定列总宽 + 96px”时自动取消固定。不支持与 `virtualized` 同时启用。
+   */
+  pinned?: "start" | "end";
+  /**
    * 行内编辑配置（基于 InlineEdit）；若同时提供了 `cell`，非编辑态仍按 `cell` 渲染。
    */
   editable?: DataTableEditable<T>;
@@ -136,8 +140,18 @@ export interface DataTableProps<T extends object> {
   onLoadMore?: () => void;
   /** 表格最大高度（像素）；超出后内部纵向滚动并固定表头。 */
   maxHeight?: number;
-  /** 横向滚动时是否将首列固定在左侧（容器过窄时自动取消固定）；不支持与 `virtualized` 同时使用。 */
-  stickyFirstColumn?: boolean;
+  /**
+   * 树形子行提取函数；传入后表格升级为 `treegrid` 语义，支持点击箭头或按 `→` / `←` 展开与收起子行，排序在同级内进行。
+   */
+  getChildren?: (row: T) => T[] | undefined;
+  /** 树形表格中承载缩进与展开箭头的列 `id`；未传时默认使用行标题列（`isRowHeader`）或第一列。 */
+  treeColumn?: string;
+  /** 受控的已展开父行键集合。 */
+  expandedKeys?: Iterable<Key>;
+  /** 非受控模式下默认展开的父行键集合。 */
+  defaultExpandedKeys?: Iterable<Key>;
+  /** 展开行集合变化时触发。 */
+  onExpandedChange?: (keys: Set<Key>) => void;
   /**
    * 批量操作区渲染函数；仅在 `selectionMode="multiple"` 时生效，选中行后在表格上方展示操作栏与“清除选择”按钮。
    */
@@ -177,10 +191,28 @@ function sortRows<T extends object>(rows: T[], columns: DataTableColumn<T>[], so
   });
 }
 
+function collectRowIds<T>(rows: T[], getRowId: (row: T) => Key, getChildren?: (row: T) => T[] | undefined, out = new Set<Key>()): Set<Key> {
+  for (const row of rows) {
+    out.add(getRowId(row));
+    const kids = getChildren?.(row);
+    if (kids && kids.length > 0) collectRowIds(kids, getRowId, getChildren, out);
+  }
+  return out;
+}
+
+function collectSelectedRows<T>(rows: T[], selected: Set<Key>, getRowId: (row: T) => Key, getChildren?: (row: T) => T[] | undefined, out: T[] = []): T[] {
+  for (const row of rows) {
+    if (selected.has(getRowId(row))) out.push(row);
+    const kids = getChildren?.(row);
+    if (kids && kids.length > 0) collectSelectedRows(kids, selected, getRowId, getChildren, out);
+  }
+  return out;
+}
+
 const defaultRowId = (row: unknown) => (row as { id: Key }).id;
 
 /**
- * 渲染支持排序、行选择、分页、虚拟滚动、列宽调整及行内编辑的数据表格。
+ * 渲染支持排序、行选择、分页、虚拟滚动、首尾固定列、树形子行、列宽调整及行内编辑的数据表格。
  */
 export function DataTable<T extends object>({
   "aria-label": ariaLabel,
@@ -204,7 +236,11 @@ export function DataTable<T extends object>({
   onRetry,
   onLoadMore,
   maxHeight,
-  stickyFirstColumn = false,
+  getChildren,
+  treeColumn,
+  expandedKeys,
+  defaultExpandedKeys,
+  onExpandedChange,
   bulkActions,
   allowsColumnResizing = false,
   onColumnResizeEnd,
@@ -216,8 +252,8 @@ export function DataTable<T extends object>({
   const sort = sortDescriptor ?? ownSort;
   const [page, setPage] = useState(1);
   const [ownSelection, setOwnSelection] = useState<Set<Key>>(() => new Set(defaultSelectedKeys));
-  // 已经不在 rows 里的行（被删掉了）不算选中：数量、批量操作、onSelectionChange 都只看还在的行
-  const rowIds = useMemo(() => new Set(rows.map(getRowId)), [rows, getRowId]);
+  // 已经不在 rows（含子行）里的行不算选中：数量、批量操作、onSelectionChange 都只看还在的行
+  const rowIds = useMemo(() => collectRowIds(rows, getRowId, getChildren), [rows, getRowId, getChildren]);
   const selection = new Set([...(selectedKeys ?? ownSelection)].filter((k) => rowIds.has(k)));
   const tableRef = useRef<HTMLTableElement>(null);
 
@@ -246,7 +282,7 @@ export function DataTable<T extends object>({
 
   // React Aria 只知道当前页的行："全选""清空"只作用于当前页，其他页选中的保留
   const handleSelection = (keys: Selection) => {
-    const pageKeys = new Set(visible.map(getRowId));
+    const pageKeys = collectRowIds(visible, getRowId, getChildren);
     const next = new Set([...selection].filter((k) => !pageKeys.has(k)));
     for (const k of keys === "all" ? pageKeys : keys) if (pageKeys.has(k) || selectionMode === "single") next.add(k);
     if (selectionMode === "single") {
@@ -258,6 +294,48 @@ export function DataTable<T extends object>({
   };
 
   const isMultiple = selectionMode === "multiple";
+  const effectiveTreeColumn = getChildren ? (treeColumn ?? columns.find((c) => c.isRowHeader)?.id ?? columns[0]?.id) : undefined;
+
+  // 计算每列的固定位置和累计偏移 CSS 变量（虚拟滚动下不启用固定列）
+  const hasStartPin = !virtualized && columns.some((c) => c.pinned === "start");
+  const hasEndPin = !virtualized && columns.some((c) => c.pinned === "end");
+  const hasPinnedColumns = hasStartPin || hasEndPin;
+  const startPinIds = hasStartPin ? columns.filter((c) => c.pinned === "start").map((c) => c.id) : [];
+  const endPinIds = hasEndPin ? columns.filter((c) => c.pinned === "end").map((c) => c.id) : [];
+  const lastStartPinId = startPinIds.at(-1);
+  const firstEndPinId = endPinIds[0];
+
+  const pinAttrsFor = (colId: string) => {
+    if (!hasPinnedColumns) return undefined;
+    const sIdx = startPinIds.indexOf(colId);
+    if (sIdx >= 0) {
+      const idx = isMultiple ? sIdx + 1 : sIdx;
+      return {
+        "data-pinned": "start" as const,
+        "data-pinned-edge": colId === lastStartPinId ? ("start" as const) : undefined,
+        style: { "--ui-pin-offset": idx === 0 ? "0px" : `var(--ui-table-pin-start-${idx}, 0px)` } as CSSProperties,
+      };
+    }
+    const eIdx = endPinIds.indexOf(colId);
+    if (eIdx >= 0) {
+      const idxFromEnd = endPinIds.length - 1 - eIdx;
+      return {
+        "data-pinned": "end" as const,
+        "data-pinned-edge": colId === firstEndPinId ? ("end" as const) : undefined,
+        style: { "--ui-pin-offset": idxFromEnd === 0 ? "0px" : `var(--ui-table-pin-end-${idxFromEnd}, 0px)` } as CSSProperties,
+      };
+    }
+    return undefined;
+  };
+
+  const selectPinAttrs =
+    isMultiple && hasStartPin
+      ? {
+          "data-pinned": "start" as const,
+          style: { "--ui-pin-offset": "0px" } as CSSProperties,
+        }
+      : undefined;
+
   const skeletonRows = Math.min(pageSize ?? 5, 8);
   const { phase: loadingPhase } = useLoadingPhase(isLoading);
   const emptyState = error
@@ -286,12 +364,57 @@ export function DataTable<T extends object>({
           </div>
         )
       : renderEmptyState;
+
+  const renderRow = (row: T): ReactNode => {
+    const rawChildren = getChildren?.(row);
+    const childRows = rawChildren && rawChildren.length > 0 ? (onSortChange ? rawChildren : sortRows(rawChildren, columns, sort, collator)) : undefined;
+    const hasChildRows = Boolean(childRows && childRows.length > 0);
+    return (
+      <Row key={getRowId(row)} id={getRowId(row)}>
+        {isMultiple ? (
+          <Cell className="ui-data-table__select" {...selectPinAttrs}>
+            <Checkbox slot="selection" />
+          </Cell>
+        ) : null}
+        {columns.map((c) => {
+          const content = c.editable ? (
+            <EditableCell row={row} column={c} editable={c.editable} />
+          ) : c.cell ? (
+            c.cell(row)
+          ) : (
+            String((row as Record<string, unknown>)[c.id] ?? "")
+          );
+          const isTreeCol = effectiveTreeColumn === c.id;
+          return (
+            <Cell key={c.id} data-align={c.align} {...pinAttrsFor(c.id)}>
+              {isTreeCol ? (
+                <div className="ui-data-table__tree-cell">
+                  {hasChildRows ? (
+                    <AriaButton slot="chevron" className="ui-data-table__chevron" aria-label={t.expand}>
+                      <ChevronRightIcon />
+                    </AriaButton>
+                  ) : (
+                    <span className="ui-data-table__chevron-spacer" aria-hidden="true" />
+                  )}
+                  <span className="ui-data-table__tree-content">{content}</span>
+                </div>
+              ) : (
+                content
+              )}
+            </Cell>
+          );
+        })}
+        {childRows ? <Collection items={childRows} dependencies={[columns, sort]}>{renderRow}</Collection> : null}
+      </Row>
+    );
+  };
+
   const table = (
     <Table
       ref={tableRef}
       aria-label={ariaLabel}
       maxHeight={virtualized ? undefined : maxHeight}
-      stickyFirstColumn={virtualized ? false : stickyFirstColumn}
+      hasPinnedColumns={hasPinnedColumns}
       size={size}
       selectionMode={selectionMode}
       selectedKeys={selection}
@@ -299,6 +422,10 @@ export function DataTable<T extends object>({
       sortDescriptor={sort}
       onSortChange={handleSort}
       onRowAction={onRowAction}
+      treeColumn={effectiveTreeColumn}
+      expandedKeys={expandedKeys}
+      defaultExpandedKeys={defaultExpandedKeys}
+      onExpandedChange={onExpandedChange}
       className={virtualized ? "ui-data-table__virtual" : undefined}
       style={virtualized ? { height: virtualized.height } : undefined}
       allowsColumnResizing={allowsColumnResizing}
@@ -310,7 +437,7 @@ export function DataTable<T extends object>({
     >
       <TableHeader>
         {isMultiple ? (
-          <Column width={44} className="ui-data-table__select">
+          <Column width={44} className="ui-data-table__select" {...selectPinAttrs}>
             <Checkbox slot="selection" />
           </Column>
         ) : null}
@@ -324,33 +451,15 @@ export function DataTable<T extends object>({
             // 可调列宽时 width 只是初始宽度，之后由拖动决定
             {...(allowsColumnResizing ? { defaultWidth: c.width, minWidth: c.minWidth, maxWidth: c.maxWidth } : { width: c.width })}
             data-align={c.align}
+            {...pinAttrsFor(c.id)}
           >
             {c.header}
           </Column>
         ))}
       </TableHeader>
       <TableBody renderEmptyState={emptyState}>
-        <Collection items={visible} dependencies={[columns]}>
-          {(row) => (
-            <Row id={getRowId(row)}>
-              {isMultiple ? (
-                <Cell className="ui-data-table__select">
-                  <Checkbox slot="selection" />
-                </Cell>
-              ) : null}
-              {columns.map((c) => (
-                <Cell key={c.id} data-align={c.align}>
-                  {c.editable ? (
-                    <EditableCell row={row} column={c} editable={c.editable} />
-                  ) : c.cell ? (
-                    c.cell(row)
-                  ) : (
-                    String((row as Record<string, unknown>)[c.id] ?? "")
-                  )}
-                </Cell>
-              ))}
-            </Row>
-          )}
+        <Collection items={visible} dependencies={[columns, sort, getChildren]}>
+          {renderRow}
         </Collection>
         {onLoadMore && visible.length > 0 ? (
           <TableLoadMoreItem onLoadMore={onLoadMore} isLoading={isLoading} className="ui-data-table__load-more">
@@ -363,7 +472,7 @@ export function DataTable<T extends object>({
 
   const selectedCount = selection.size;
   const showBulk = Boolean(bulkActions) && isMultiple;
-  const selectedRows = showBulk && selectedCount ? rows.filter((r) => selection.has(getRowId(r))) : [];
+  const selectedRows = showBulk && selectedCount ? collectSelectedRows(rows, selection, getRowId, getChildren) : [];
   const busyWithRows = isLoading && !onLoadMore && visible.length > 0;
   // 首次加载、出错时还没有可数的行：不显示"共 0 条"
   const showStatus = visible.length > 0 || (!isLoading && !error);

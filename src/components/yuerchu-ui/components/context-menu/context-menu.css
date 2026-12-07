@@ -1,7 +1,18 @@
 @layer components {
-  /* 菜单的外观沿用 Menu。目标元素上长按时不要选中文字、不要弹出系统的放大镜和菜单 */
-  .ui-context-menu-target {
-    -webkit-touch-callout: none;
-    user-select: none;
+  /* 仅在触屏粗指针设备且由组件接管长按时抑制系统放大镜和选词；桌面端始终允许正常划选文字 */
+  @media (pointer: coarse) {
+    .ui-context-menu-target:not([data-touch-behavior="native"]),
+    [data-context-menu-trigger][data-touch-behavior="menu"] {
+      -webkit-touch-callout: none;
+      user-select: none;
+    }
+  }
+
+  /* render / 自定义触发模式下的虚拟指针锚点，不占布局空间 */
+  .ui-context-menu-anchor {
+    position: fixed;
+    width: 0;
+    height: 0;
+    pointer-events: none;
   }
 }

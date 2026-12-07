@@ -85,6 +85,8 @@
     flex-direction: column;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     margin: calc(-1 * var(--space-3)) calc(-1 * var(--ui-drawer-padding)) calc(-1 * var(--ui-drawer-padding));
     padding: var(--space-4) var(--ui-drawer-padding);
     border-block-start: 1px solid var(--border);

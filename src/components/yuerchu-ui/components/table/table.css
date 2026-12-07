@@ -120,6 +120,7 @@
   .ui-table__container[data-sticky-header] {
     overflow: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
 
   .ui-table__container[data-sticky-header] .ui-table__column {
@@ -139,43 +140,82 @@
     min-width: 100%;
   }
 
-  /* ---------- 固定第一列（stickyFirstColumn）：容器放得下时（data-sticky-column-active）贴在左边 ----------
-     要不透明才能盖住滚过去的内容：底色跟着行（悬停、选中），没有时用表格的底色 */
-  .ui-table__container[data-sticky-column-active] :is(.ui-table__column, .ui-table__cell):first-child {
+  /* ---------- 固定列（stickyFirstColumn 与 data-pinned="start" | "end"）----------
+     容器放得下“固定列总宽 + 96px”时（data-sticky-column-active）生效；isolation: isolate 防止滚过的内容穿透 */
+  .ui-table__container[data-sticky-column-active][data-sticky-first] :is(.ui-table__column, .ui-table__cell):first-child,
+  .ui-table__container[data-sticky-column-active] :is(.ui-table__column, .ui-table__cell)[data-pinned] {
     position: sticky;
-    inset-inline-start: 0;
     z-index: 1;
+    isolation: isolate;
     background: var(--ui-table-row-bg, var(--ui-table-bg, var(--background)));
     transition: background-color var(--dur-fast) var(--ease-standard);
   }
 
-  /* 表头的第一格同时固定在顶部和左边：别的表头横着滚过来时要从它下面过去（降到 2，仍然盖住内容里固定的格子） */
-  .ui-table__container[data-sticky-column-active] .ui-table__column:first-child {
-    z-index: var(--z-sticky);
+  .ui-table__container[data-sticky-column-active][data-sticky-first] :is(.ui-table__column, .ui-table__cell):first-child {
+    inset-inline-start: 0;
   }
 
-  .ui-table__container[data-sticky-column-active] .ui-table__column:not(:first-child) {
+  .ui-table__container[data-sticky-column-active] :is(.ui-table__column, .ui-table__cell)[data-pinned="start"] {
+    inset-inline-start: var(--ui-pin-offset, 0px);
+  }
+
+  .ui-table__container[data-sticky-column-active] :is(.ui-table__column, .ui-table__cell)[data-pinned="end"] {
+    inset-inline-end: var(--ui-pin-offset, 0px);
+  }
+
+  /* 固定表头同时钉在顶部与首/尾侧：其余表头降到 2，固定表头维持 --z-sticky */
+  .ui-table__container[data-sticky-column-active] .ui-table__column {
     z-index: 2;
   }
 
-  /* 往后滚了：固定列的边上一条线，表示后面的内容滚到了它下面 */
-  .ui-table__container[data-sticky-column-active][data-scrolled-start] .ui-table__cell:first-child {
+  .ui-table__container[data-sticky-column-active][data-sticky-first] .ui-table__column:first-child,
+  .ui-table__container[data-sticky-column-active] .ui-table__column[data-pinned] {
+    z-index: var(--z-sticky);
+  }
+
+  /* 往后滚了：起始侧固定列的内侧边缘画分隔线 */
+  .ui-table__container[data-sticky-column-active][data-scrolled-start][data-sticky-first] .ui-table__cell:first-child,
+  .ui-table__container[data-sticky-column-active][data-scrolled-start] .ui-table__cell[data-pinned-edge="start"] {
     box-shadow: inset -1px 0 0 var(--border-strong);
   }
 
-  .ui-table__container[data-sticky-column-active][data-scrolled-start] .ui-table__column:first-child {
+  .ui-table__container[data-sticky-column-active][data-scrolled-start][data-sticky-first] .ui-table__column:first-child,
+  .ui-table__container[data-sticky-column-active][data-scrolled-start] .ui-table__column[data-pinned-edge="start"] {
     box-shadow:
       inset -1px 0 0 var(--border-strong),
       inset 0 -1px 0 var(--border-strong);
   }
 
-  .ui-table__container[data-sticky-column-active][data-scrolled-start]:dir(rtl) .ui-table__cell:first-child {
+  .ui-table__container[data-sticky-column-active][data-scrolled-start][data-sticky-first]:dir(rtl) .ui-table__cell:first-child,
+  .ui-table__container[data-sticky-column-active][data-scrolled-start]:dir(rtl) .ui-table__cell[data-pinned-edge="start"] {
     box-shadow: inset 1px 0 0 var(--border-strong);
   }
 
-  .ui-table__container[data-sticky-column-active][data-scrolled-start]:dir(rtl) .ui-table__column:first-child {
+  .ui-table__container[data-sticky-column-active][data-scrolled-start][data-sticky-first]:dir(rtl) .ui-table__column:first-child,
+  .ui-table__container[data-sticky-column-active][data-scrolled-start]:dir(rtl) .ui-table__column[data-pinned-edge="start"] {
     box-shadow:
       inset 1px 0 0 var(--border-strong),
+      inset 0 -1px 0 var(--border-strong);
+  }
+
+  /* 末尾还有可滚内容：末尾侧固定列的内侧边缘画分隔线 */
+  .ui-table__container[data-sticky-column-active][data-scrolled-end] .ui-table__cell[data-pinned-edge="end"] {
+    box-shadow: inset 1px 0 0 var(--border-strong);
+  }
+
+  .ui-table__container[data-sticky-column-active][data-scrolled-end] .ui-table__column[data-pinned-edge="end"] {
+    box-shadow:
+      inset 1px 0 0 var(--border-strong),
+      inset 0 -1px 0 var(--border-strong);
+  }
+
+  .ui-table__container[data-sticky-column-active][data-scrolled-end]:dir(rtl) .ui-table__cell[data-pinned-edge="end"] {
+    box-shadow: inset -1px 0 0 var(--border-strong);
+  }
+
+  .ui-table__container[data-sticky-column-active][data-scrolled-end]:dir(rtl) .ui-table__column[data-pinned-edge="end"] {
+    box-shadow:
+      inset -1px 0 0 var(--border-strong),
       inset 0 -1px 0 var(--border-strong);
   }
 

@@ -1,5 +1,11 @@
 @layer components {
   .ui-scroll-area {
+    --ui-scroll-area-fade: var(--space-6);
+    --ui-scroll-overflow-top: 0px;
+    --ui-scroll-overflow-bottom: 0px;
+    --ui-scroll-overflow-start: 0px;
+    --ui-scroll-overflow-end: 0px;
+
     min-width: 0;
     min-height: 0;
     overscroll-behavior: contain;
@@ -8,6 +14,7 @@
 
   .ui-scroll-area[data-orientation="vertical"] {
     overflow: hidden auto;
+    scrollbar-gutter: stable;
   }
 
   .ui-scroll-area[data-orientation="horizontal"] {
@@ -16,9 +23,143 @@
 
   .ui-scroll-area[data-orientation="both"] {
     overflow: auto;
+    scrollbar-gutter: stable;
+  }
+
+  /* 边缘渐隐：按实际溢出像素平滑过渡，不耦合容器底色；滚动到尽头时不施加对应端遮罩 */
+  .ui-scroll-area[data-fade-edges] {
+    mask-clip: padding-box;
+    mask-repeat: no-repeat;
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="vertical"][data-overflow-bottom]:not([data-overflow-top]) {
+    mask-image: linear-gradient(
+      to bottom,
+      black,
+      black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-bottom))),
+      transparent
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="vertical"][data-overflow-top]:not([data-overflow-bottom]) {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-top)),
+      black
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="vertical"][data-overflow-top][data-overflow-bottom] {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-top)),
+      black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-bottom))),
+      transparent
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="horizontal"][data-overflow-end]:not([data-overflow-start]) {
+    mask-image: linear-gradient(
+      to right,
+      black,
+      black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-end))),
+      transparent
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="horizontal"][data-overflow-start]:not([data-overflow-end]) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-start)),
+      black
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="horizontal"][data-overflow-start][data-overflow-end] {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-start)),
+      black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-end))),
+      transparent
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="horizontal"][data-overflow-end]:not([data-overflow-start]):dir(rtl) {
+    mask-image: linear-gradient(
+      to left,
+      black,
+      black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-end))),
+      transparent
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="horizontal"][data-overflow-start]:not([data-overflow-end]):dir(rtl) {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-start)),
+      black
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="horizontal"][data-overflow-start][data-overflow-end]:dir(rtl) {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-start)),
+      black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-end))),
+      transparent
+    );
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="both"]:is([data-overflow-top], [data-overflow-bottom], [data-overflow-start], [data-overflow-end]) {
+    mask-image:
+      linear-gradient(
+        to bottom,
+        transparent,
+        black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-top)),
+        black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-bottom))),
+        transparent
+      ),
+      linear-gradient(
+        to right,
+        transparent,
+        black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-start)),
+        black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-end))),
+        transparent
+      );
+    mask-composite: intersect;
+  }
+
+  .ui-scroll-area[data-fade-edges][data-orientation="both"]:is([data-overflow-top], [data-overflow-bottom], [data-overflow-start], [data-overflow-end]):dir(rtl) {
+    mask-image:
+      linear-gradient(
+        to bottom,
+        transparent,
+        black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-top)),
+        black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-bottom))),
+        transparent
+      ),
+      linear-gradient(
+        to left,
+        transparent,
+        black min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-start)),
+        black calc(100% - min(var(--ui-scroll-area-fade), var(--ui-scroll-overflow-end))),
+        transparent
+      );
   }
 
   .ui-scroll-area[data-focus-visible] {
     outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+
+  @media (forced-colors: active) {
+    .ui-scroll-area[data-fade-edges] {
+      mask-image: none;
+    }
   }
 }
