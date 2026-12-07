@@ -780,14 +780,14 @@ describe('ChatView failures', () => {
 
   it('says a failure once: under the failed turn, not again at the foot of the transcript', () => {
     mocks.sessions['conversation-1'].error = '401 Unauthorized'
-    mocks.turns = [{ failure: '401 Unauthorized' }]
+    mocks.turns = [{ failure: '401 Unauthorized', assistantMessages: [] }]
     render(<ChatView conversationId="conversation-1" />)
     expect(latestStatus().error).toBeNull()
   })
 
   it('keeps an error no turn accounts for at the foot of the transcript', () => {
     mocks.sessions['conversation-1'].error = 'upload failed'
-    mocks.turns = [{ failure: '401 Unauthorized' }]
+    mocks.turns = [{ failure: '401 Unauthorized', assistantMessages: [] }]
     render(<ChatView conversationId="conversation-1" />)
     expect(latestStatus().error).toBe('upload failed')
   })

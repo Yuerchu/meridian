@@ -1421,6 +1421,10 @@ export function PendingApproval({
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'Enter') deny()
+          else if (e.key === 'Escape') {
+            e.preventDefault()
+            setUi('idle')
+          }
         }}
         placeholder={t('chat.tool.denyReasonPlaceholder')}
         autoFocus
@@ -1572,21 +1576,38 @@ function WebSearchBlock({ data }: { data: ToolCallDisplay }) {
           {() => (
             <>
               {data.status === 'pending' && data.approval_id && (
-                <PendingApproval key={data.approval_id} approvalId={data.approval_id} retry={data.retry} />
+                <ChatToolPanelFooter>
+                  <PendingApproval key={data.approval_id} approvalId={data.approval_id} retry={data.retry} />
+                </ChatToolPanelFooter>
               )}
-              {data.status === 'orphaned' && <OrphanedNotice reason={data.answer_error} />}
+              {data.status === 'orphaned' && (
+                <div data-slot="web-search-outcome" className="m-tool-call-block__bubble-section">
+                  <OrphanedNotice reason={data.answer_error} />
+                </div>
+              )}
               {!settled && data.status !== 'pending' && (
-                <div data-slot="web-search-searching" className="m-tool-call-block__inline-status">
+                <div
+                  data-slot="web-search-searching"
+                  className="m-tool-call-block__inline-status m-tool-call-block__bubble-section"
+                >
                   <span aria-hidden>
                     <Spinner size="sm" />
                   </span>
                   <span data-slot="web-search-searching-text">{t('chat.tool.webSearch.searching')}</span>
                 </div>
               )}
-              {data.status === 'denied' && <CardOutcome status="denied" detail={data.result} />}
+              {data.status === 'denied' && (
+                <div data-slot="web-search-outcome" className="m-tool-call-block__bubble-section">
+                  <CardOutcome status="denied" detail={data.result} />
+                </div>
+              )}
               {failed && (
                 <>
-                  <div data-slot="web-search-failed" data-tone="danger" className="m-tool-call-block__inline-status">
+                  <div
+                    data-slot="web-search-failed"
+                    data-tone="danger"
+                    className="m-tool-call-block__inline-status m-tool-call-block__bubble-section"
+                  >
                     <Globe data-tone="danger" className="m-tool-call-block__icon-sm" />
                     <span data-slot="web-search-failed-text">{t('chat.tool.webSearch.failed')}</span>
                   </div>
@@ -1594,13 +1615,19 @@ function WebSearchBlock({ data }: { data: ToolCallDisplay }) {
                 </>
               )}
               {emptyReplay && (
-                <div data-slot="web-search-completed" className="m-tool-call-block__inline-status">
+                <div
+                  data-slot="web-search-completed"
+                  className="m-tool-call-block__inline-status m-tool-call-block__bubble-section"
+                >
                   <Globe className="m-tool-call-block__icon-sm" />
                   <span data-slot="web-search-completed-text">{domain ? `${query} (${domain})` : query}</span>
                 </div>
               )}
               {sources && sources.length === 0 && (
-                <div data-slot="web-search-empty" className="m-tool-call-block__inline-status">
+                <div
+                  data-slot="web-search-empty"
+                  className="m-tool-call-block__inline-status m-tool-call-block__bubble-section"
+                >
                   <Globe className="m-tool-call-block__icon-sm" />
                   <span data-slot="web-search-empty-text">{t('chat.tool.webSearch.noResults')}</span>
                 </div>
@@ -2337,14 +2364,16 @@ export function ToolArgsSummary({
     const { head, more } = commandHeadline(arg.value)
     return (
       <span data-slot="tool-arg" data-layout="command" className={joinClasses('m-tool-call-block__arg', className)}>
-        <span data-slot="tool-arg-head" className="m-tool-call-block__arg-head">
-          {head}
-        </span>
-        {more > 0 && (
-          <span aria-hidden data-slot="tool-arg-more" className="m-tool-call-block__arg-more">
-            ⏎ +{more}
+        <span className="m-tool-call-block__arg-command">
+          <span data-slot="tool-arg-head" className="m-tool-call-block__arg-head">
+            {head}
           </span>
-        )}
+          {more > 0 && (
+            <span aria-hidden data-slot="tool-arg-more" className="m-tool-call-block__arg-more">
+              ⏎ +{more}
+            </span>
+          )}
+        </span>
       </span>
     )
   }
@@ -2760,7 +2789,14 @@ export function ToolCallBlock({
   const arg = identifyingArg(data.tool_name, parsedArgs)
 
   const parsedOk = Object.keys(parsedArgs).length > 0
+  const isCommandTool = toolUi(data.tool_name)?.args === 'command'
   const isCommand = arg?.kind === 'command'
+  // Commands always show the full highlighted command inside `<CommandCode>`
+  // when expanded. Showing the raw command on the trigger as well repeats
+  // multi-line shell text above the code block and clutters collapsed rows;
+  // show only the human reason when present, and fall back to a compact
+  // single-line command headline when no reason was provided.
+  const commandUsesReason = isCommandTool && description !== null
 
   // What came back, with the turn-level truncation taken off the front so the
   // renderers below see what the tool wrote. Errors and denials carry the
@@ -2806,9 +2842,14 @@ export function ToolCallBlock({
 
   return (
     <ChatTool state={state} {...expansion} className={className}>
-      {/* Both, on two lines: what this call is, and what it is for. Neither
-          displaces the other — see `toolDescription`. */}
-      <ChatToolTrigger subtitle={description} endContent={triggerEnd.length > 0 ? triggerEnd : undefined}>
+      {/* Non-command tools keep both on separate lines (what the call touches
+          and why — see `toolDescription`). Command cards show the reason alone
+          on the trigger when present, since `<CommandCode>` renders the full
+          command inside the panel. */}
+      <ChatToolTrigger
+        subtitle={commandUsesReason ? undefined : description}
+        endContent={triggerEnd.length > 0 ? triggerEnd : undefined}
+      >
         <ChatToolStatusIcon />
         {mcp ? (
           <span data-slot="tool-label" className="m-tool-call-block__trigger-title m-tool-call-block__mcp-title">
@@ -2824,11 +2865,18 @@ export function ToolCallBlock({
             {label}
           </span>
         )}
-        <ToolArgsSummary
-          toolName={data.tool_name}
-          args={parsedArgs}
-          compact={compact || (presentation === 'bubble' && isCommand)}
-        />
+        {commandUsesReason ? (
+          <span
+            data-slot="tool-arg"
+            data-kind="reason"
+            onPointerEnter={titleIfTruncated}
+            className="m-tool-call-block__command-reason"
+          >
+            {description}
+          </span>
+        ) : (
+          <ToolArgsSummary toolName={data.tool_name} args={parsedArgs} compact={compact || isCommand} />
+        )}
         {/* In the trigger, not the body: a queued card is collapsed, and a
             standing clock beside a spinning one is too fine a distinction to
             rest the whole answer on. The summary stays — with three commands
@@ -2861,17 +2909,20 @@ export function ToolCallBlock({
 
           // Only show a panel heading when it adds information the trigger did not
           // already display in full:
-          // - Commands already show their full code in `<CommandCode>`, so only a
-          //   human `description` hidden in the bubble trigger's tooltip belongs here.
+          // - Commands show their reason on the trigger (and full code in
+          //   `<CommandCode>`), so only a long/multi-line reason truncated in a
+          //   compact single-line bubble trigger repeats here.
           // - Known identifying args only repeat when long enough to truncate in a
           //   compact single-line bubble trigger.
           // - Unknown tools (MCP / custom) have no trigger arg, so the first short arg
           //   headlines the expanded panel.
-          const unknownTitleArg = arg === null ? panelTitleArg(data.tool_name, parsedArgs) : null
-          const showExpandedLongArg = !isCommand && arg !== null && compact && arg.value.length > 36
-          const titleArg = isCommand ? null : showExpandedLongArg ? arg : unknownTitleArg
-          const title = isCommand ? (
-            compact && description !== null ? (
+          const unknownTitleArg = arg === null && !isCommandTool ? panelTitleArg(data.tool_name, parsedArgs) : null
+          const showExpandedLongArg = !isCommandTool && arg !== null && compact && arg.value.length > 36
+          const titleArg = isCommandTool ? null : showExpandedLongArg ? arg : unknownTitleArg
+          const showExpandedLongReason =
+            commandUsesReason && compact && (description.length > 80 || description.includes('\n'))
+          const title = isCommandTool ? (
+            showExpandedLongReason ? (
               description
             ) : null
           ) : titleArg === null ? null : titleArg.kind === 'path' ? (
@@ -2881,7 +2932,7 @@ export function ToolCallBlock({
               {titleArg.value}
             </span>
           )
-          const headerDescription = compact && !isCommand ? description : null
+          const headerDescription = compact && !isCommandTool ? description : null
           // Exclude arguments already rendered by the trigger, panel heading, diff, or
           // command block so neither bubble nor card mode repeats them as meta fields.
           const shownKeys = new Set<string>(['description', 'Description', 'toolSummary', 'toolAction'])

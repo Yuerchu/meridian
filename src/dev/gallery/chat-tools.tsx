@@ -31,6 +31,7 @@ import {
 import { ToolCallBlock } from '@/components/chat/tool-call-block'
 import { ToolFields } from '@/components/ui/tool-value'
 import { parsePartialObject } from '@/lib/partial-json'
+import type { AutoReviewVerdictInfoResponse } from '@/types'
 import {
   ASK_USER_ARGS,
   CODEX_PATCH,
@@ -84,6 +85,42 @@ const WEBFETCH_MD_RESULT = [
   '- Keyboard: `Enter` or `Space` toggles the panel.',
   '- ARIA: Automatically links `aria-controls` and `aria-expanded`.',
 ].join('\n')
+
+const AUTO_REVIEW_ALLOW: AutoReviewVerdictInfoResponse = {
+  outcome: 'allow',
+  risk: 'low',
+  authorization: 'high',
+  rationale: '只读检查命令，且与用户当前排查目标一致。',
+  stage: 'quick',
+  model: 'claude-haiku-5',
+  evidence: [],
+}
+
+const AUTO_REVIEW_DENY: AutoReviewVerdictInfoResponse = {
+  outcome: 'deny',
+  risk: 'high',
+  authorization: 'low',
+  rationale: '尝试强制推送当前分支，用户未要求修改远端历史。',
+  stage: 'investigate',
+  model: 'claude-haiku-5',
+  evidence: [{ tool: 'read_file', arguments: '{"path":".git/HEAD"}' }],
+}
+
+const AUTO_REVIEW_UNREADABLE: AutoReviewVerdictInfoResponse = {
+  outcome: 'unreadable',
+  risk: null,
+  authorization: null,
+  rationale: '自动审查模型返回了无法解析的响应，已回退为人工确认。',
+  stage: 'quick',
+  model: 'claude-haiku-5',
+  evidence: [],
+}
+
+const DEMO_GENERATED_IMAGE_URI =
+  'data:image/svg+xml;charset=utf-8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1e293b"/><stop offset="100%" stop-color="#334155"/></linearGradient></defs><rect width="480" height="300" fill="url(#g)"/><circle cx="150" cy="140" r="64" fill="#38bdf8" opacity="0.85"/><rect x="240" y="88" width="160" height="104" rx="18" fill="#818cf8" opacity="0.85"/></svg>',
+  )
 
 function ToolShowcaseGroup({
   label,
@@ -280,7 +317,7 @@ export default function ChatTools() {
           <div data-slot="gallery-tool-states" className="m-gallery-tools__stack">
             {/* 1. 文件读取与检索 */}
             <ToolShowcaseGroup
-              label="1. 文件读取、搜索与目录（read_file / search_files / glob / list_directory）"
+              label="1. 文件读取、搜索与目录（read_file / 范围读取 / search_files / glob / list_directory）"
               presentation={presentation}
             >
               <ToolCallBlock
@@ -290,6 +327,26 @@ export default function ChatTools() {
                   call_id: 'pg-cat-read',
                   arguments: JSON.stringify({ path: 'C:/Users/dev/project/vite.config.ts' }),
                   result: READ_RESULT,
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'read_file',
+                  status: 'completed',
+                  call_id: 'pg-cat-read-range',
+                  arguments: JSON.stringify({
+                    Path: 'C:/Users/dev/project/src/components/chat/tool-call-block.tsx',
+                    StartLine: 2760,
+                    EndLine: 2766,
+                  }),
+                  result: [
+                    'Showing lines 2760-2766 of 3040',
+                    '2760:   const description = toolDescription(parsedArgs)',
+                    '2761:   const arg = identifyingArg(data.tool_name, parsedArgs)',
+                    "2762:   const isCommandTool = toolUi(data.tool_name)?.args === 'command'",
+                    "2763:   const isCommand = arg?.kind === 'command'",
+                    '2764:   const commandUsesReason = isCommandTool && description !== null',
+                  ].join('\n'),
                 })}
               />
               <ToolCallBlock
@@ -418,9 +475,36 @@ export default function ChatTools() {
 
             {/* 3. 终端命令 */}
             <ToolShowcaseGroup
-              label="3. 终端命令（run_command / Bash：成功、stderr、运行、排队、提权审批、失效）"
+              label="3. 终端命令（run_command / PowerShell：待审批带原因与无原因、成功、stderr、运行、排队、自动审查、沙箱提权、失效）"
               presentation={presentation}
             >
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'run_command',
+                  status: 'pending',
+                  call_id: 'pg-cat-cmd-pending-reason',
+                  approval_id: 'pg-approval-cmd-reason',
+                  arguments: JSON.stringify({
+                    CommandLine:
+                      'Set-Location "C:/Users/dev/project/worktrees/prompt-cache-anomaly-watch"; Select-String -Path "sqlmodels\\llm\\cache_watch.py" -Pattern "from pydantic import|NonNegativeInt|PositiveInt" -Context 0,1',
+                    WaitMsBeforeAsync: 5000,
+                    toolSummary: 'Check integer type imports in cache_watch.py',
+                  }),
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'run_command',
+                  status: 'pending',
+                  call_id: 'pg-cat-cmd-pending-no-reason',
+                  approval_id: 'pg-approval-cmd-no-reason',
+                  arguments: JSON.stringify({
+                    CommandLine:
+                      'Set-Location "C:/Users/dev/project/worktrees/prompt-cache-anomaly-watch"\nSelect-String -Path "sqlmodels\\llm\\cache_watch.py" -Pattern "NonNegativeInt"\npnpm vitest run src/components/chat/tool-call-block.test.tsx',
+                    WaitMsBeforeAsync: 5000,
+                  }),
+                })}
+              />
               <ToolCallBlock
                 data={tool({
                   tool_name: 'run_command',
@@ -428,6 +512,19 @@ export default function ChatTools() {
                   call_id: 'pg-cat-cmd-ok',
                   arguments: JSON.stringify({ command: 'cargo check', description: '检查 Rust 核心编译' }),
                   result: COMMAND_RESULT,
+                  auto_review: AUTO_REVIEW_ALLOW,
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'PowerShell',
+                  status: 'completed',
+                  call_id: 'pg-cat-cmd-ps',
+                  arguments: JSON.stringify({
+                    command: 'Get-ChildItem src/components/chat -Filter *.test.tsx | Measure-Object',
+                    description: '统计聊天目录测试文件数',
+                  }),
+                  result: 'Count: 18',
                 })}
               />
               <ToolCallBlock
@@ -458,7 +555,7 @@ export default function ChatTools() {
                   tool_name: 'run_command',
                   status: 'running',
                   call_id: 'pg-cat-cmd-queued',
-                  arguments: JSON.stringify({ command: 'pnpm vitest run' }),
+                  arguments: JSON.stringify({ command: 'pnpm vitest run', description: '运行前端单元测试' }),
                 })}
               />
               <ToolCallBlock
@@ -466,6 +563,7 @@ export default function ChatTools() {
                   tool_name: 'run_command',
                   status: 'pending',
                   call_id: 'pg-escalation',
+                  approval_id: 'pg-approval-cmd-escalation',
                   retry: { kind: 'sandbox_denied', reason: 'sandbox denied' },
                   arguments: JSON.stringify({
                     command: 'netsh advfirewall show allprofiles',
@@ -476,9 +574,44 @@ export default function ChatTools() {
               <ToolCallBlock
                 data={tool({
                   tool_name: 'run_command',
+                  status: 'pending',
+                  call_id: 'pg-cat-cmd-review-unreadable',
+                  approval_id: 'pg-approval-cmd-unreadable',
+                  arguments: JSON.stringify({
+                    command: 'docker compose -f compose.dev.yml restart api',
+                    description: '重启开发环境 API 容器',
+                  }),
+                  auto_review: AUTO_REVIEW_UNREADABLE,
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'run_command',
+                  status: 'denied',
+                  call_id: 'pg-cat-cmd-review-denied',
+                  arguments: JSON.stringify({
+                    command: 'git push --force origin main',
+                    description: '强制推送主分支',
+                  }),
+                  result: 'Denied by automatic review: 尝试强制推送当前分支，用户未要求修改远端历史。',
+                  auto_review: AUTO_REVIEW_DENY,
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'run_command',
                   status: 'orphaned',
                   call_id: 'pg-cat-cmd-orphaned',
                   arguments: JSON.stringify({ command: 'git push --force' }),
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'run_command',
+                  status: 'orphaned',
+                  call_id: 'pg-cat-cmd-answer-failed',
+                  arguments: JSON.stringify({ command: 'pnpm build', description: '生产构建验证' }),
+                  answer_error: 'The turn has already ended before this approval arrived.',
                 })}
               />
             </ToolShowcaseGroup>
@@ -624,7 +757,7 @@ export default function ChatTools() {
 
             {/* 6. 待办清单、计划模式与子代理 */}
             <ToolShowcaseGroup
-              label="6. 待办清单、计划模式与子代理（update_todos / TodoWrite / enter_plan / exit_plan / read_plan / run_agent）"
+              label="6. 待办清单、计划模式与子代理（update_todos / TodoWrite / update_steps / enter_plan / exit_plan / read_plan / run_agent / invoke_subagent）"
               presentation={presentation}
             >
               <ToolCallBlock
@@ -662,9 +795,25 @@ export default function ChatTools() {
               />
               <ToolCallBlock
                 data={tool({
+                  tool_name: 'update_steps',
+                  status: 'completed',
+                  call_id: 'pg-cat-agy-steps',
+                  arguments: JSON.stringify({
+                    steps: [
+                      { title: '检查命令卡片折叠态排版', status: 'done' },
+                      { title: '补齐陈列页缺失工具卡片', status: 'in_progress' },
+                      { title: '跳过无关旧样式清理', status: 'skipped' },
+                      { title: '验证视觉基线对比', status: 'pending' },
+                    ],
+                  }),
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
                   tool_name: 'enter_plan',
                   status: 'pending',
                   call_id: 'pg-cat-enter-plan',
+                  approval_id: 'pg-approval-enter-plan',
                   arguments: JSON.stringify({
                     reason: '鉴权改动牵涉三个模块，先确认走 middleware 还是 handler 内联更省事。',
                   }),
@@ -675,6 +824,7 @@ export default function ChatTools() {
                   tool_name: 'exit_plan',
                   status: 'pending',
                   call_id: 'pg-cat-exit-plan',
+                  approval_id: 'pg-approval-exit-plan',
                   arguments: PLAN_ARGS,
                 })}
               />
@@ -700,6 +850,19 @@ export default function ChatTools() {
                     steps: 4,
                     status: 'running',
                   },
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'invoke_subagent',
+                  status: 'completed',
+                  call_id: 'pg-cat-invoke-subagent',
+                  arguments: JSON.stringify({
+                    TypeName: 'research',
+                    Role: 'Codebase Researcher',
+                    Prompt: '盘点所有工具渲染器及其触发行参数摘要规则。',
+                  }),
+                  result: '已整理完 `tool-catalog.ts` 中的 38 个工具条目，详见报告。',
                 })}
               />
             </ToolShowcaseGroup>
@@ -786,6 +949,68 @@ export default function ChatTools() {
                   call_id: 'pg-cat-mcp-content',
                   arguments: JSON.stringify({ id: 'MER-418' }),
                   result: MCP_CONTENT_RESULT,
+                })}
+              />
+            </ToolShowcaseGroup>
+
+            {/* 9. 托管代理辅助工具与多媒体产出 */}
+            <ToolShowcaseGroup
+              label="9. 托管代理辅助工具与多媒体产出（update_focus / search_web / ask_question / generate_image）"
+              presentation={presentation}
+            >
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'update_focus',
+                  status: 'completed',
+                  call_id: 'pg-cat-agy-focus',
+                  arguments: JSON.stringify({ focus: '检查所有工具消息气泡的折叠与展开密度' }),
+                  result: 'OK',
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'search_web',
+                  status: 'completed',
+                  call_id: 'pg-cat-agy-search-web',
+                  arguments: JSON.stringify({ query: 'React Aria Disclosure', domain: 'react-spectrum.adobe.com' }),
+                  result: '',
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'ask_question',
+                  status: 'completed',
+                  call_id: 'pg-cat-agy-ask',
+                  arguments: JSON.stringify({
+                    questions: [
+                      {
+                        question: '优先打磨哪一类工具卡片？',
+                        options: ['终端命令与审批', '文件 diff 与检索', '待办与计划'],
+                        is_multi_select: false,
+                      },
+                    ],
+                  }),
+                  result: '',
+                })}
+              />
+              <ToolCallBlock
+                data={tool({
+                  tool_name: 'generate_image',
+                  status: 'completed',
+                  call_id: 'pg-cat-generate-image',
+                  arguments: JSON.stringify({
+                    prompt: '极简深色科技感几何卡片背景，青蓝与靛紫渐变',
+                    aspect_ratio: '16:10',
+                  }),
+                  result: 'Generated 1 image.',
+                  media: [
+                    {
+                      kind: 'image',
+                      url: DEMO_GENERATED_IMAGE_URI,
+                      mime_type: 'image/svg+xml',
+                      name: 'geometry-banner.svg',
+                    },
+                  ],
                 })}
               />
             </ToolShowcaseGroup>

@@ -5,7 +5,8 @@
     font: var(--text-caption);
   }
 
-  /* 独立卡片形态：使用内描边与轻阴影与页面表面拉开层次。 */
+  /* 独立卡片形态：使用内描边与轻阴影与页面表面拉开层次。
+     状态区分由图标、底栏按钮与错误块承担，不在外框叠彩色 inset 描边（会被 diff/stderr 等通栏子行遮断）。 */
   .ui-chat-tool[data-presentation="card"] {
     width: 100%;
     overflow: hidden;
@@ -14,24 +15,6 @@
     box-shadow:
       var(--shadow-resting),
       inset 0 0 0 1px var(--border-strong);
-  }
-
-  .ui-chat-tool[data-presentation="card"][data-state="output-interrupted"] {
-    box-shadow:
-      var(--shadow-resting),
-      inset 0 0 0 1px color-mix(in srgb, var(--warning-fg) 40%, transparent);
-  }
-
-  .ui-chat-tool[data-presentation="card"][data-state="output-error"] {
-    box-shadow:
-      var(--shadow-resting),
-      inset 0 0 0 1px color-mix(in srgb, var(--danger) 40%, transparent);
-  }
-
-  .ui-chat-tool[data-presentation="card"][data-state="requires-action"] {
-    box-shadow:
-      var(--shadow-resting),
-      inset 0 0 0 1px color-mix(in srgb, var(--warning-fg) 40%, transparent);
   }
 
   /* 气泡内联形态：收起时贴合标签宽度，展开或待确认时占满整列。 */
@@ -46,22 +29,6 @@
 
   .ui-chat-tool[data-presentation="bubble"][data-state="queued"] {
     color: var(--text-secondary);
-  }
-
-  .ui-chat-tool[data-presentation="bubble"][data-state="output-denied"] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-strong) 75%, transparent);
-  }
-
-  .ui-chat-tool[data-presentation="bubble"][data-state="output-interrupted"] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning-fg) 40%, transparent);
-  }
-
-  .ui-chat-tool[data-presentation="bubble"][data-state="output-error"] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 40%, transparent);
-  }
-
-  .ui-chat-tool[data-presentation="bubble"][data-state="requires-action"] {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning-fg) 50%, transparent);
   }
 
   .ui-chat-tool__heading {

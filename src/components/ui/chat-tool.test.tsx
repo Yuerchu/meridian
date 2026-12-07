@@ -109,16 +109,16 @@ describe('ChatTool as a bubble block', () => {
     const key = screen.getByRole('button', { name: /Write file/ })
     expect(key).toHaveAttribute('data-state', 'requires-action')
     const block = container.querySelector('[data-slot="chat-tool"]')!
-    // A decision takes the column whatever else is true, and the ring is on the
-    // block rather than on either half — one outline, not two.
+    // A decision takes the column whatever else is true, and status stays on the
+    // root block without inset colored borders that full-bleed rows would clip.
     expect(block).toHaveAttribute('data-presentation', 'bubble')
     expect(block).toHaveAttribute('data-state', 'requires-action')
     expect(block).toHaveClass('ui-chat-tool')
     expect(chatToolCss).toMatch(
       /\.ui-chat-tool\[data-presentation="bubble"\]\[data-expanded\],\s*\.ui-chat-tool\[data-presentation="bubble"\]\[data-state="requires-action"\]\s*\{[^}]*width:\s*100%/,
     )
-    expect(chatToolCss).toMatch(
-      /\.ui-chat-tool\[data-presentation="bubble"\]\[data-state="requires-action"\]\s*\{[^}]*--warning-fg/,
+    expect(chatToolCss).not.toMatch(
+      /\.ui-chat-tool\[data-presentation="(?:card|bubble)"\]\[data-state="[^"]+"\]\s*\{[^}]*box-shadow:/s,
     )
     expect(container.querySelector('[data-slot="chat-tool-content"]')).not.toHaveAttribute(
       'data-state',
