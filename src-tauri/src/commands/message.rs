@@ -2546,6 +2546,287 @@ mod tests {
         assert!(MessageInfoResponse::try_from(tool).is_err());
     }
 
+    #[tokio::test]
+    async fn remote_agent_persisted_and_reconciled_rows_pass_public_message_contract() {
+        use meridian_core::db::sea::ops::{
+            conversation as conversation_ops, message as message_ops, remote_agent_session as session_ops,
+        };
+        use meridian_core::remote_agent::{
+            ClientToolExecutionResult, ExposedToolSpec, RemoteAgentAdapter, RemoteAgentConnection,
+            RemoteAgentDescriptor, RemoteAgentEvent, RemoteAgentListQuery, RemoteAgentPage, RemoteAuthChallenge,
+            RemoteAuthKind, RemoteAuthStatus, RemoteClientToolRef, RemoteMessageRecord, RemoteMessageRole,
+            RemoteSessionCreateParams, RemoteSessionCreated, RemoteSessionListQuery, RemoteSessionMeta,
+            RemoteSessionPage, RemoteToolCall, RemoteToolConfirmationDecision, RemoteToolConfirmationState,
+            RemoteTurnFinishReason, reconcile_conversation,
+        };
+        use std::sync::Arc;
+        use tokio::sync::mpsc;
+
+        struct GateConn(mpsc::Sender<RemoteAgentEvent>);
+        #[async_trait::async_trait]
+        impl RemoteAgentConnection for GateConn {
+            async fn send_user_message(&self, _: &str, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn request_completion(&self, _: &str, _: &[ExposedToolSpec]) -> Result<(), String> {
+                let tx = self.0.clone();
+                tokio::spawn(async move {
+                    let _ = tx
+                        .send(RemoteAgentEvent::AssistantRoundComplete {
+                            remote_message_id: "rm-live-a".into(),
+                            remote_sequence: Some(10),
+                            content: "checking files".into(),
+                            reasoning: Some("need to inspect workspace".into()),
+                            tool_calls: vec![RemoteToolCall {
+                                id: "tc-live-1".into(),
+                                name: "mcp_meridian_list_directory".into(),
+                                arguments: r#"{"path":"."}"#.into(),
+                                confirmation_state: RemoteToolConfirmationState::None,
+                                client_tool_ref: Some(RemoteClientToolRef {
+                                    label: "meridian".into(),
+                                    original_tool_name: "list_directory".into(),
+                                }),
+                            }],
+                            input_tokens: Some(12),
+                            output_tokens: Some(8),
+                        })
+                        .await;
+                    let _ = tx
+                        .send(RemoteAgentEvent::ServerToolResult {
+                            remote_message_id: Some("rm-live-t".into()),
+                            remote_sequence: Some(11),
+                            tool_call_id: "tc-live-1".into(),
+                            content: "README.md".into(),
+                            is_error: false,
+                        })
+                        .await;
+                    let _ = tx
+                        .send(RemoteAgentEvent::TurnFinished {
+                            reason: RemoteTurnFinishReason::Stop,
+                            message: None,
+                        })
+                        .await;
+                });
+                Ok(())
+            }
+            async fn send_tool_result(&self, _: &str, _: &ClientToolExecutionResult) -> Result<(), String> {
+                Ok(())
+            }
+            async fn send_tool_confirmation(&self, _: &str, _: &RemoteToolConfirmationDecision) -> Result<(), String> {
+                Ok(())
+            }
+            async fn stop_completion(&self, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn close(&self) -> Result<(), String> {
+                Ok(())
+            }
+        }
+
+        struct GateAdapter;
+        #[async_trait::async_trait]
+        impl RemoteAgentAdapter for GateAdapter {
+            fn descriptor(&self) -> RemoteAgentDescriptor {
+                RemoteAgentDescriptor {
+                    id: "gate".into(),
+                    display_name: "Gate".into(),
+                    auth_kind: RemoteAuthKind::DeviceCode,
+                    base_url: None,
+                }
+            }
+            async fn start_auth(&self, _: &meridian_core::services::Services) -> Result<RemoteAuthChallenge, String> {
+                unimplemented!()
+            }
+            async fn cancel_auth(&self) -> Result<(), String> {
+                Ok(())
+            }
+            async fn auth_status(&self, _: &meridian_core::services::Services) -> Result<RemoteAuthStatus, String> {
+                unimplemented!()
+            }
+            async fn disconnect(&self, _: &meridian_core::services::Services) -> Result<(), String> {
+                Ok(())
+            }
+            async fn list_agents(
+                &self,
+                _: &meridian_core::services::Services,
+                _: RemoteAgentListQuery,
+            ) -> Result<RemoteAgentPage, String> {
+                unimplemented!()
+            }
+            async fn list_sessions(
+                &self,
+                _: &meridian_core::services::Services,
+                _: RemoteSessionListQuery,
+            ) -> Result<RemoteSessionPage, String> {
+                unimplemented!()
+            }
+            async fn create_session(
+                &self,
+                _: &meridian_core::services::Services,
+                _: RemoteSessionCreateParams,
+            ) -> Result<RemoteSessionCreated, String> {
+                unimplemented!()
+            }
+            async fn fetch_session_meta(
+                &self,
+                _: &meridian_core::services::Services,
+                id: &str,
+            ) -> Result<RemoteSessionMeta, String> {
+                Ok(RemoteSessionMeta {
+                    remote_session_id: id.into(),
+                    title: "Gate".into(),
+                    remote_agent_id: "a1".into(),
+                    remote_agent_name: "Agent".into(),
+                    message_count: 3,
+                    adapter_state_json: None,
+                })
+            }
+            async fn fetch_messages(
+                &self,
+                _: &meridian_core::services::Services,
+                _: &str,
+                offset: i64,
+                _: i64,
+            ) -> Result<Vec<RemoteMessageRecord>, String> {
+                if offset > 0 {
+                    return Ok(vec![]);
+                }
+                Ok(vec![
+                    RemoteMessageRecord {
+                        remote_message_id: "rm-1".into(),
+                        remote_sequence: 1,
+                        role: RemoteMessageRole::User,
+                        content: "from remote".into(),
+                        reasoning: None,
+                        tool_calls: vec![],
+                        tool_call_id: None,
+                        tool_is_error: None,
+                        created_at_ms: 1000,
+                    },
+                    RemoteMessageRecord {
+                        remote_message_id: "rm-2".into(),
+                        remote_sequence: 2,
+                        role: RemoteMessageRole::Assistant,
+                        content: "reply".into(),
+                        reasoning: Some("reconciled thought".into()),
+                        tool_calls: vec![
+                            RemoteToolCall {
+                                id: "tc-1".into(),
+                                name: "mcp_meridian_read_file".into(),
+                                arguments: r#"{"path":"README.md"}"#.into(),
+                                confirmation_state: RemoteToolConfirmationState::None,
+                                client_tool_ref: Some(RemoteClientToolRef {
+                                    label: "meridian".into(),
+                                    original_tool_name: "read_file".into(),
+                                }),
+                            },
+                            RemoteToolCall {
+                                id: "tc-2".into(),
+                                name: "web_search".into(),
+                                arguments: r#"{"query":"meridian"}"#.into(),
+                                confirmation_state: RemoteToolConfirmationState::None,
+                                client_tool_ref: None,
+                            },
+                        ],
+                        tool_call_id: None,
+                        tool_is_error: None,
+                        created_at_ms: 2000,
+                    },
+                    RemoteMessageRecord {
+                        remote_message_id: "rm-3".into(),
+                        remote_sequence: 3,
+                        role: RemoteMessageRole::Tool,
+                        content: "tool output".into(),
+                        reasoning: None,
+                        tool_calls: vec![],
+                        tool_call_id: Some("tc-1".into()),
+                        tool_is_error: Some(false),
+                        created_at_ms: 3000,
+                    },
+                ])
+            }
+            async fn connect(
+                &self,
+                _: &meridian_core::services::Services,
+                _: &str,
+                _: Vec<ExposedToolSpec>,
+            ) -> Result<(Box<dyn RemoteAgentConnection>, mpsc::Receiver<RemoteAgentEvent>), String> {
+                let (tx, rx) = mpsc::channel(16);
+                Ok((Box::new(GateConn(tx)), rx))
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let services = meridian_core::services::bare_services(dir.path()).await;
+        services.remote_agents.register(Arc::new(GateAdapter));
+        services
+            .db
+            .write(async |tx| {
+                let conv = db::entity::conversation::Model {
+                    id: "c-gate".into(),
+                    title: Some("Gate".into()),
+                    assistant_id: None,
+                    is_pinned: db::types::SqlBool::FALSE,
+                    is_archived: db::types::SqlBool::FALSE,
+                    message_count: 0,
+                    created_at: 1,
+                    updated_at: 1,
+                    project_id: None,
+                    thinking_level: None,
+                    fast_mode: db::types::SqlBool::FALSE,
+                    mode: None,
+                    head_message_id: None,
+                    accept_edits: db::types::SqlBool::FALSE,
+                    parent_conversation_id: None,
+                    spawned_by_message_id: None,
+                    spawned_by_call_id: None,
+                    spawned_turn_id: None,
+                    agent_kind: Some(meridian_core::remote_agent::AGENT_KIND.into()),
+                    agent_provider_id: None,
+                    agent_model_id: None,
+                    logical_model_id: None,
+                    deployment_id: None,
+                };
+                conversation_ops::insert(tx, conv).await?;
+                session_ops::upsert(
+                    tx,
+                    session_ops::RemoteAgentSessionUpsert {
+                        conversation_id: "c-gate".into(),
+                        adapter_kind: "gate".into(),
+                        remote_session_id: "rs-gate".into(),
+                        remote_agent_id: "a1".into(),
+                        remote_agent_name: "Agent".into(),
+                        cwd: dir.path().to_string_lossy().into_owned(),
+                        adapter_state_json: None,
+                    },
+                    1,
+                )
+                .await
+            })
+            .await
+            .unwrap();
+
+        // Both reconciled rows and live send_prompt rows must pass the shell's strict DTO boundary.
+        let _ = reconcile_conversation(&services, &GateAdapter, "c-gate").await.unwrap();
+        services
+            .remote_agents
+            .send_prompt(&services, "c-gate", "live prompt", None)
+            .await
+            .unwrap();
+
+        let rows = message_ops::list(&services.db, "c-gate").await.unwrap();
+        assert_eq!(rows.len(), 6);
+        let mut assistant_tool_names = Vec::new();
+        for row in rows {
+            let public = MessageInfoResponse::try_from(row)
+                .expect("every remote_agent persisted row must pass MessageInfoResponse::try_from");
+            if let Some(calls) = public.tool_calls {
+                assistant_tool_names.extend(calls.into_iter().map(|c| c.function.name));
+            }
+        }
+        assert_eq!(assistant_tool_names, vec!["read_file", "web_search", "list_directory"]);
+    }
+
     #[test]
     fn context_descriptor_does_not_expose_content_or_metadata() {
         let row = db::entity::message_context_item::Model {
