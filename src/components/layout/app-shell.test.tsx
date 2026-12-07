@@ -27,7 +27,9 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }))
 vi.mock('@/hooks/use-platform', () => ({ usePlatform: () => 'windows' }))
 
 vi.mock('@keyline-icons/react/two-tone', () => ({
+  ArrowLeft: () => null,
   FolderTree: () => null,
+  LayoutDashboard: () => null,
   Menu: () => null,
   Search: () => null,
   X: () => null,

@@ -77,6 +77,11 @@ const TAB_DEFS: Record<SettingsTab, Omit<SettingsTabDef, 'id'>> = {
   about: { labelKey: 'settings.about', icon: Info },
 }
 
+/** The translation key for a settings tab's display label. */
+export function settingsTabLabelKey(tab: SettingsTab): string {
+  return TAB_DEFS[tab].labelKey
+}
+
 /**
  * Every tab there is, from the one table that has to name them all.
  *

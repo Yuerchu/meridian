@@ -40,7 +40,7 @@ export function McpServerListPage({
   onCreate,
   onImport,
 }: {
-  onOpen: (serverId: string) => void
+  onOpen: (serverId: string, serverName?: string) => void
   onCreate: () => Promise<void>
   onImport: () => void
 }) {
@@ -264,7 +264,7 @@ export function McpServerListPage({
                 onHoverEnd={() => setHotId((current) => (current === server.id ? null : current))}
                 onFocus={() => setHotId(server.id)}
                 onBlur={() => setHotId((current) => (current === server.id ? null : current))}
-                onPress={() => onOpen(server.id)}
+                onPress={() => onOpen(server.id, server.name)}
               />
             )
           })}

@@ -2,8 +2,9 @@ import './settings-page.css'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { ArrowLeft } from '@keyline-icons/react/two-tone'
+import { useHeaderTrailHost } from '@/components/layout/header-trail'
 import { SettingsHeader, type SettingsWidth } from './primitives'
-import { useSettingsLevel } from './settings-stack'
+import { useSettingsLevel, useSettingsLevelLabel } from './settings-stack'
 
 /**
  * One page of settings, with a way back out of it when there is one.
@@ -41,6 +42,8 @@ export function SettingsPage({
 }) {
   const { t } = useTranslation()
   const { index, pop } = useSettingsLevel()
+  const hasHeaderTrail = useHeaderTrailHost()
+  useSettingsLevelLabel(typeof title === 'string' ? title : null)
   return (
     <div
       data-slot="settings-page"
@@ -48,7 +51,7 @@ export function SettingsPage({
       className={['m-settings-page', className].filter(Boolean).join(' ')}
       {...props}
     >
-      {index > 0 && (
+      {index > 0 && !hasHeaderTrail && (
         <div data-slot="settings-page-bar" className="m-settings-page__bar">
           <Button
             icon={<ArrowLeft />}

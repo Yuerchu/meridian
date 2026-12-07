@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { AppShell } from '@/components/layout/app-shell'
 import { GlobalAcpAuthHost } from '@/components/acp/acp-auth-dialog'
 import type { Page, ShellProps } from '@/components/layout/shell-props'
-import type { SettingsTab } from '@/components/settings/tabs'
+import { settingsTabLabelKey, type SettingsTab } from '@/components/settings/tabs'
 import { api } from '@/api'
 import { useContextMenuGuard } from '@/hooks/use-context-menu-guard'
 import { useAndroidInsets } from '@/hooks/use-android-insets'
@@ -338,7 +338,7 @@ function App() {
   const appName = t('app.name')
   const headerTitle =
     page === 'settings'
-      ? t('settings.title')
+      ? t(settingsTabLabelKey(settingsTab))
       : page === 'board'
         ? t('board.title')
         : page === 'studio'
