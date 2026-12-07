@@ -80,6 +80,10 @@ interface InputBarProps {
   onVoiceSend?: (text: string) => void
   onStop?: () => void
   disabled?: boolean
+  /** A tool call in this conversation is waiting for Allow/Deny approval.
+   *  Disables the composer so Enter/Esc answer the approval without racing
+   *  with message submission while keeping Stop reachable. */
+  awaitingApproval?: boolean
   /** The initial conversation is being created from this composer. */
   pending?: boolean
   streaming?: boolean
@@ -229,6 +233,7 @@ export function InputBar({
   onVoiceSend: onVoiceSendProp,
   onStop,
   disabled,
+  awaitingApproval,
   pending,
   streaming,
   steerable,
@@ -432,9 +437,9 @@ export function InputBar({
   // submit made during a run, which is precisely when a steer or a queued
   // message is submitted.
   const handleSubmit = useCallback(() => {
-    if ((disabled && !streaming) || (!value.trim() && attachedFiles.length === 0)) return
+    if (awaitingApproval || (disabled && !streaming) || (!value.trim() && attachedFiles.length === 0)) return
     onSubmit()
-  }, [disabled, streaming, value, attachedFiles.length, onSubmit])
+  }, [awaitingApproval, disabled, streaming, value, attachedFiles.length, onSubmit])
 
   // `expected` is the value the caret position was computed against. The move
   // lands a frame later, and a key typed in that frame — a fast typist, key
@@ -780,30 +785,32 @@ export function InputBar({
             onChange={onChange}
             onSubmit={handleSubmit}
             // Not simply `disabled`: while a reply streams the field stays live,
-            // and only Send turns into Stop. Offline is the exception to the
-            // exception — steering a run on a machine that is not answering
-            // fails exactly as starting one does.
-            disabled={offline || (disabled && !streaming)}
+            // and only Send turns into Stop. Offline and pending approvals are
+            // the exceptions — an approval claims Enter/Esc so the field pauses
+            // while Stop stays clickable.
+            disabled={offline || Boolean(awaitingApproval) || (disabled && !streaming)}
             pending={pending}
             streaming={streaming}
             onStop={onStop}
             // Both mean "Enter works while a reply is coming, and Stop moves
             // aside". What they do with the text is what differs, and that is
             // the caller's business rather than the composer's.
-            steerable={steerable || queueing}
+            steerable={!awaitingApproval && (steerable || queueing)}
             queue={queue}
             ariaLabel={t('chat.placeholder')}
             placeholder={
-              value.startsWith('!')
-                ? t('chat.shell.placeholder')
-                : queueing
-                  ? t('chat.placeholderQueue')
-                  : steerable && streaming
-                    ? t('chat.placeholderSteer')
-                    : // Only promises the hold while the hold is bound.
-                      voicePress
-                      ? t('chat.placeholderVoice')
-                      : t('chat.placeholder')
+              awaitingApproval
+                ? t('chat.placeholderApproval')
+                : value.startsWith('!')
+                  ? t('chat.shell.placeholder')
+                  : queueing
+                    ? t('chat.placeholderQueue')
+                    : steerable && streaming
+                      ? t('chat.placeholderSteer')
+                      : // Only promises the hold while the hold is bound.
+                        voicePress
+                        ? t('chat.placeholderVoice')
+                        : t('chat.placeholder')
             }
             onFieldReady={handleFieldReady}
             inputMode={value.startsWith('!') ? 'shell' : 'prompt'}
@@ -997,7 +1004,7 @@ export function InputBar({
                       aria-label={voice.state === 'idle' ? t('chat.voice.tooltip') : t('chat.voice.cancelHint')}
                       state={voice.state}
                       elapsed={voice.elapsed}
-                      disabled={offline || disabled || streaming}
+                      disabled={offline || Boolean(awaitingApproval) || disabled || streaming}
                       onPointerDown={voice.handlePointerDown}
                       onPointerUp={voice.handlePointerUp}
                       onPointerCancel={voice.handlePointerCancel}

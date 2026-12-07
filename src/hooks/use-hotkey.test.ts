@@ -1,4 +1,4 @@
-import { matchesHotkey, parseHotkey } from './use-hotkey'
+import { ariaHotkey, formatHotkey, matchesHotkey, parseHotkey } from './use-hotkey'
 
 const press = (init: Partial<KeyboardEventInit> & { key: string }) => new KeyboardEvent('keydown', init)
 
@@ -46,5 +46,14 @@ describe('matchesHotkey', () => {
     const ctrlK = parseHotkey('ctrl+k')!
     expect(matchesHotkey(press({ key: 'k', ctrlKey: true }), ctrlK)).toBe(true)
     expect(matchesHotkey(press({ key: 'k', metaKey: true }), ctrlK)).toBe(false)
+  })
+})
+
+describe('formatHotkey and ariaHotkey', () => {
+  it('formats bare Enter and Escape cleanly for hints and ARIA', () => {
+    expect(formatHotkey('enter')).toBe('Enter')
+    expect(formatHotkey('escape')).toBe('Esc')
+    expect(ariaHotkey('enter')).toBe('Enter')
+    expect(ariaHotkey('escape')).toBe('Escape')
   })
 })

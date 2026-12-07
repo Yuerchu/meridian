@@ -734,6 +734,12 @@
     padding: var(--space-2) var(--space-3);
   }
 
+  .m-tool-call-block__command-reason {
+    min-width: 0;
+    font: var(--text-caption);
+    color: var(--text-secondary);
+  }
+
   .m-tool-call-block__arg {
     min-width: 0;
     font: var(--text-caption);
@@ -747,6 +753,14 @@
 
   .m-tool-call-block__arg[data-layout='command'] {
     display: flex;
+    white-space: nowrap;
+  }
+
+  .m-tool-call-block__arg-command {
+    display: flex;
+    max-width: 100%;
+    min-width: 0;
+    align-items: baseline;
     white-space: nowrap;
   }
 

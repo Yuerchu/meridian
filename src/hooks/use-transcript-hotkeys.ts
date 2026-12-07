@@ -1,26 +1,31 @@
+import { useEffect, useRef } from 'react'
 import { api } from '@/api'
-import { buildAssistantGroups } from '@/lib/message-groups'
 import { blocksOf, type Turn } from '@/lib/turns'
 import { useConversationStore } from '@/stores/conversation-store'
-import { useHotkey } from './use-hotkey'
+import { matchesHotkey, parseHotkey } from './use-hotkey'
 import { errorMessage } from '@/lib/error-message'
 import { isAskTool } from '@/lib/tool-catalog'
 
 /**
- * The transcript's keyboard shortcuts, for the conversation being read.
+ * The transcript's keyboard shortcuts for answering a pending tool approval.
  *
- * Four chords, all `mod+shift+letter`. Letters rather than punctuation because
- * `matchesHotkey` compares `event.key`, and with Shift held a `.` arrives as
- * `>` on a US layout and as something else on every other one. `mod+shift+`
- * rather than a bare key because the composer nearly always has focus, and
- * the two that answer a question run *inside* a text field on purpose — a
- * chord has no editing meaning there, and a shortcut that only works after
- * clicking somewhere else is one nobody discovers.
+ * Bare `Enter` approves and `Esc` opens the denial reason box — single-key,
+ * one-handed, and only active while the current conversation actually has a
+ * waiting Allow/Deny approval (never an `ask_user` form). While an approval is
+ * waiting, the chat composer is disabled so typing cannot collide with `Enter`,
+ * and a short cooldown (`APPROVAL_HOTKEY_DELAY_MS`) after the approval appears
+ * or after recent typing prevents an in-flight `Enter` meant to send a message
+ * from approving a command that just popped up.
  */
-export const APPROVE_HOTKEY = 'mod+shift+y'
-export const DENY_HOTKEY = 'mod+shift+n'
-export const TOGGLE_PANELS_HOTKEY = 'mod+shift+o'
-export const TOGGLE_THINKING_HOTKEY = 'mod+shift+t'
+export const APPROVE_HOTKEY = 'enter'
+export const DENY_HOTKEY = 'escape'
+export const APPROVAL_HOTKEY_DELAY_MS = 400
+
+const APPROVE_SPEC = parseHotkey(APPROVE_HOTKEY)!
+const DENY_SPEC = parseHotkey(DENY_HOTKEY)!
+
+const INTERACTIVE_SELECTOR =
+  'button, a[href], summary, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="treeitem"], [role="row"]'
 
 /**
  * The one question a shortcut may answer.
@@ -33,25 +38,28 @@ export const TOGGLE_THINKING_HOTKEY = 'mod+shift+t'
  * the only one. A delegated run's question counts through its `nested_approval`,
  * the way its key does.
  *
+ * Excludes `ask_user` forms, which take structured answers rather than
+ * Allow/Deny decisions.
+ *
  * Never read off the attention queue. That holds questions from every
  * conversation, and a shortcut pressed while reading one must not answer a
  * question asked in another.
  */
 export function targetApproval(turns: Turn[]): { approvalId: string } | null {
-  const found = locateTargetApproval(turns)
+  const found = locateTargetApproval(turns, false)
   return found && { approvalId: found.approvalId }
 }
 
 /**
- * The turn holding `targetApproval`'s question — what "go to the card" in the
- * header's inbox scrolls to. The same scan, so the card the reader is taken to
- * is the one the keyboard would answer.
+ * The turn holding the conversation's waiting question — what "go to the card"
+ * in the header's inbox scrolls to. Includes `ask_user` forms too so jumping
+ * from the inbox lands on any waiting card.
  */
 export function targetApprovalTurnId(turns: Turn[]): string | null {
-  return locateTargetApproval(turns)?.turnId ?? null
+  return locateTargetApproval(turns, true)?.turnId ?? null
 }
 
-function locateTargetApproval(turns: Turn[]): { approvalId: string; turnId: string } | null {
+function locateTargetApproval(turns: Turn[], includeAsk: boolean): { approvalId: string; turnId: string } | null {
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i]
     if (turn.assistantMessages.length === 0) continue
@@ -61,34 +69,17 @@ function locateTargetApproval(turns: Turn[]): { approvalId: string; turnId: stri
         const block = blocks[b]
         if (block.type !== 'tool_call') continue
         const call = block.data
-        if (call.nested_approval) return { approvalId: call.nested_approval.approval_id, turnId: turn.id }
-        if (call.status === 'pending' && call.approval_id) return { approvalId: call.approval_id, turnId: turn.id }
-      }
-    }
-    return null
-  }
-  return null
-}
-
-/** The panel keys of the last bubble that has a keyboard, for the toggles. */
-export function lastKeyboard(turns: Turn[]): { toolKeys: string[]; thinkingKey: string | null } | null {
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const groups = buildAssistantGroups(turns[i])
-    for (let g = groups.length - 1; g >= 0; g--) {
-      const bubbles = groups[g].bubbles
-      for (let b = bubbles.length - 1; b >= 0; b--) {
-        const bubble = bubbles[b]
-        if (!('tools' in bubble)) continue
-        if (bubble.tools.length === 0 && bubble.thinking.length === 0) continue
-        return {
-          // The same keys the panels register under — see `usePanelExpansion`
-          // callers: a question's key carries a suffix, everything else is its
-          // call id.
-          toolKeys: bubble.tools.map((t) => (isAskTool(t.tool_name) ? `${t.call_id}:ask` : t.call_id)),
-          thinkingKey: bubble.thinking.length > 0 ? `${bubble.key}:thinking` : null,
+        if (call.nested_approval) {
+          if (!includeAsk && isAskTool(call.nested_approval.tool_name)) continue
+          return { approvalId: call.nested_approval.approval_id, turnId: turn.id }
+        }
+        if (call.status === 'pending' && call.approval_id) {
+          if (!includeAsk && isAskTool(call.tool_name)) continue
+          return { approvalId: call.approval_id, turnId: turn.id }
         }
       }
     }
+    return null
   }
   return null
 }
@@ -100,52 +91,81 @@ function transcriptIsInert(): boolean {
   return viewport?.closest('[inert]') != null
 }
 
-export function useTranscriptHotkeys(conversationId: string, turns: Turn[]): void {
-  useHotkey(
-    APPROVE_HOTKEY,
-    () => {
-      if (transcriptIsInert()) return
-      const target = targetApproval(turns)
-      if (!target) return
-      const { retireAnsweredApproval, markApprovalOrphaned } = useConversationStore.getState()
-      api.approvals.submitDecision({ approval_id: target.approvalId, decision: { kind: 'approve' } }).then(
-        () => retireAnsweredApproval(target.approvalId),
-        (err: unknown) => markApprovalOrphaned(target.approvalId, errorMessage(err)),
-      )
-    },
-    { ignoreInInput: false },
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.closest(INTERACTIVE_SELECTOR) !== null
+}
+
+function overlayIsOpen(): boolean {
+  const candidates = document.querySelectorAll<HTMLElement>(
+    '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
   )
+  for (const el of candidates) {
+    if (typeof el.checkVisibility !== 'function' || el.checkVisibility()) return true
+  }
+  return false
+}
 
-  useHotkey(
-    DENY_HOTKEY,
-    () => {
-      if (transcriptIsInert()) return
-      const target = targetApproval(turns)
-      if (target) useConversationStore.getState().requestDeny(target.approvalId)
-    },
-    { ignoreInInput: false },
-  )
+export function useTranscriptHotkeys(turns: Turn[]): void {
+  const target = targetApproval(turns)
+  const targetId = target?.approvalId ?? null
 
-  useHotkey(TOGGLE_PANELS_HOTKEY, () => {
-    if (transcriptIsInert()) return
-    const keyboard = lastKeyboard(turns)
-    if (!keyboard || keyboard.toolKeys.length === 0) return
-    // Decided off the screen rather than the store: a panel open because its
-    // tool is running is open whether or not anyone chose it, and the first
-    // press should close what is open.
-    const turnsOnScreen = document.querySelectorAll('[data-slot="turn"]')
-    const last = turnsOnScreen[turnsOnScreen.length - 1]
-    const anyOpen = last?.querySelector('[data-slot="chat-tool-trigger"][aria-expanded="true"]') != null
-    const { setPanelExpanded } = useConversationStore.getState()
-    for (const key of keyboard.toolKeys) setPanelExpanded(conversationId, key, !anyOpen)
-  })
+  // Tracks the latest typing activity anywhere in an editable field so an
+  // in-flight Enter right as an approval pops up (and disables the composer)
+  // is ignored during the grace window.
+  const lastTypedAtRef = useRef(Number.NEGATIVE_INFINITY)
+  useEffect(() => {
+    const onTypingKeyDown = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target)) {
+        lastTypedAtRef.current = performance.now()
+      }
+    }
+    window.addEventListener('keydown', onTypingKeyDown, true)
+    return () => window.removeEventListener('keydown', onTypingKeyDown, true)
+  }, [])
 
-  useHotkey(TOGGLE_THINKING_HOTKEY, () => {
-    if (transcriptIsInert()) return
-    const keyboard = lastKeyboard(turns)
-    if (!keyboard?.thinkingKey) return
-    const state = useConversationStore.getState()
-    const current = state.sessions[conversationId]?.expandedPanels[keyboard.thinkingKey] ?? false
-    state.setPanelExpanded(conversationId, keyboard.thinkingKey, !current)
-  })
+  // Each new approval (including one already waiting when switching into a
+  // conversation) gets a fresh cooldown before `Enter` can approve it.
+  const armedAtRef = useRef(Number.NEGATIVE_INFINITY)
+  useEffect(() => {
+    armedAtRef.current = targetId ? performance.now() + APPROVAL_HOTKEY_DELAY_MS : Number.NEGATIVE_INFINITY
+  }, [targetId])
+
+  useEffect(() => {
+    if (!targetId) return
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return
+      if (transcriptIsInert() || overlayIsOpen()) return
+      if (isTypingTarget(event.target)) return
+
+      if (matchesHotkey(event, APPROVE_SPEC)) {
+        if (isInteractiveTarget(event.target)) return
+        const now = performance.now()
+        if (now < armedAtRef.current || now - lastTypedAtRef.current < APPROVAL_HOTKEY_DELAY_MS) return
+        event.preventDefault()
+        const { retireAnsweredApproval, markApprovalOrphaned } = useConversationStore.getState()
+        api.approvals.submitDecision({ approval_id: targetId, decision: { kind: 'approve' } }).then(
+          () => retireAnsweredApproval(targetId),
+          (err: unknown) => markApprovalOrphaned(targetId, errorMessage(err)),
+        )
+        return
+      }
+
+      if (matchesHotkey(event, DENY_SPEC)) {
+        event.preventDefault()
+        useConversationStore.getState().requestDeny(targetId)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [targetId])
 }

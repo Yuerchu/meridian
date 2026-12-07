@@ -15,6 +15,7 @@ import {
 import { resetEditLocations } from '@/hooks/use-edit-location'
 import i18n from '@/i18n'
 import { api } from '@/api'
+import { TOOLS, type BlockKind } from '@/lib/tool-catalog'
 import { useConversationStore } from '@/stores/conversation-store'
 import type { ToolCallDisplay } from '@/types'
 
@@ -74,7 +75,11 @@ describe('tool panels', () => {
         })}
       />,
     )
-    await userEvent.click(screen.getByRole('button', { name: /Run Command/ }))
+    const trigger = screen.getByRole('button', { name: /Run Command/ })
+    // Collapsed command trigger shows only the human reason when present.
+    expect(trigger.querySelector('[data-slot="tool-arg"]')).toHaveTextContent('List the directory')
+    expect(trigger.textContent).not.toContain('ls -la')
+    await userEvent.click(trigger)
     const p = panel(container)
     expect(p.querySelector('[data-slot="chat-tool-args"]')).toBeNull()
     expect(p.textContent).not.toContain('"command"')
@@ -85,8 +90,8 @@ describe('tool panels', () => {
     expect(p.textContent).not.toContain('[exit code')
     expect(container.querySelector('[data-slot="chat-tool"]')).toHaveAttribute('data-state', 'output-error')
     expect(screen.getByText('exit 2')).toBeVisible()
-    // What the command is for, at the top, since the command itself is below.
-    expect(p.querySelector('[data-slot="chat-tool-panel-title"]')).toHaveTextContent('List the directory')
+    // Short reason is already shown on the trigger, not repeated as a panel title.
+    expect(p.querySelector('[data-slot="chat-tool-panel-title"]')).toBeNull()
   })
 
   /// A hosted agent's shell writes no trailer, and "no exit code" is not
@@ -352,34 +357,171 @@ describe('every panel opens the same way', () => {
   })
 
   /// In a bubble the panel carries no padding of its own; a block that draws
-  /// its sections by hand has to inset each one, or the form sits flush
-  /// against the block's edge (ask_user, 2026-09).
-  it.each([
-    ['ask_user', { questions: [{ id: 'q', question: 'Which one?' }] }, 'orphaned' as const],
-    ['enter_plan', { reason: 'a big change' }, 'pending' as const],
-    ['exit_plan', { plan: '## Summary\n\nRefactor auth.' }, 'pending' as const],
-  ])('insets every section %s draws inside a bubble', async (name, args, status) => {
-    const toolCallBlockCss = readFileSync(resolve(process.cwd(), 'src/components/chat/tool-call-block.css'), 'utf8')
-    const chatToolCss = readFileSync(
-      resolve(process.cwd(), 'src/components/yuerchu-ui/components/chat-tool/chat-tool.css'),
-      'utf8',
+  /// its sections by hand has to inset each one, or its content sits flush
+  /// against the block's edge (`ask_user` in 2026-09; `web_search`/`search_web`
+  /// in 2026-12). Every `block` kind registered in `tool-catalog.ts` that
+  /// renders a `ChatTool` panel must be covered here so a new custom block
+  /// cannot skip this check silently.
+  const BUBBLE_BLOCK_CASES: Array<{
+    block: BlockKind
+    label: string
+    name: string
+    args: unknown
+    status: ToolCallDisplay['status']
+    over?: Partial<ToolCallDisplay>
+  }> = [
+    {
+      block: 'ask',
+      label: 'ask_user (orphaned)',
+      name: 'ask_user',
+      args: { questions: [{ id: 'q', question: 'Which one?' }] },
+      status: 'orphaned',
+    },
+    {
+      block: 'enter-plan',
+      label: 'enter_plan (pending)',
+      name: 'enter_plan',
+      args: { reason: 'a big change' },
+      status: 'pending',
+    },
+    {
+      block: 'exit-plan',
+      label: 'exit_plan (pending)',
+      name: 'exit_plan',
+      args: { plan: '## Summary\n\nRefactor auth.' },
+      status: 'pending',
+    },
+    {
+      block: 'todos',
+      label: 'update_todos (completed)',
+      name: 'update_todos',
+      args: { title: 'Checklist', todos: [{ content: 'Item', active_form: 'Doing', status: 'in_progress' }] },
+      status: 'completed',
+    },
+    {
+      block: 'hosted-todos',
+      label: 'update_steps (completed)',
+      name: 'update_steps',
+      args: { steps: [{ title: 'Item', status: 'in_progress' }] },
+      status: 'completed',
+    },
+    {
+      block: 'web-search',
+      label: 'web_search (pending)',
+      name: 'web_search',
+      args: { query: 'react aria' },
+      status: 'pending',
+    },
+    {
+      block: 'web-search',
+      label: 'web_search (running)',
+      name: 'web_search',
+      args: { query: 'react aria' },
+      status: 'running',
+    },
+    {
+      block: 'web-search',
+      label: 'web_search (orphaned)',
+      name: 'web_search',
+      args: { query: 'react aria' },
+      status: 'orphaned',
+    },
+    {
+      block: 'web-search',
+      label: 'web_search (denied)',
+      name: 'web_search',
+      args: { query: 'react aria' },
+      status: 'denied',
+      over: { result: 'Denied' },
+    },
+    {
+      block: 'web-search',
+      label: 'web_search (error)',
+      name: 'web_search',
+      args: { query: 'react aria' },
+      status: 'error',
+      over: { result: 'Network timeout' },
+    },
+    {
+      block: 'web-search',
+      label: 'search_web (empty replay)',
+      name: 'search_web',
+      args: { query: 'react aria', domain: 'react-spectrum.adobe.com' },
+      status: 'completed',
+      over: { result: '' },
+    },
+    {
+      block: 'web-search',
+      label: 'web_search (no results)',
+      name: 'web_search',
+      args: { query: 'react aria' },
+      status: 'completed',
+      over: { result: JSON.stringify({ sources: [] }) },
+    },
+    {
+      block: 'web-search',
+      label: 'WebSearch (sources + summary)',
+      name: 'WebSearch',
+      args: { query: 'react aria' },
+      status: 'completed',
+      over: { result: 'Links: [{"title":"Docs","url":"https://example.com"}]\n\nSummary text.' },
+    },
+  ]
+
+  it('covers every own-block kind in tool-catalog.ts with the bubble-inset gate', () => {
+    // `delegate` renders `SubAgentGroup`, which is its own container rather than a `ChatTool` panel.
+    const expected = new Set(
+      Object.values(TOOLS)
+        .map((ui) => ui.block)
+        .filter((b): b is BlockKind => b !== undefined && b !== 'delegate'),
     )
-    expect(toolCallBlockCss).toMatch(/\.m-tool-call-block__bubble-section\s*\{[^}]*padding:\s*10px var\(--space-3\)/s)
-    expect(chatToolCss).toMatch(/\.ui-chat-tool__panel-footer\s*\{[^}]*padding:\s*var\(--space-2\) var\(--space-3\)/s)
-    const { container } = inBubble(<ToolCallBlock data={call(name, args, status)} />)
-    const trigger = container.querySelector<HTMLElement>('[data-slot="chat-tool-trigger"]')
-    if (trigger?.getAttribute('aria-expanded') === 'false') {
-      await userEvent.click(trigger)
-    }
-    const sections = [...panel(container).children] as HTMLElement[]
-    expect(sections.length).toBeGreaterThan(0)
-    for (const section of sections) {
-      expect(
-        section.classList.contains('m-tool-call-block__bubble-section') ||
-          section.classList.contains('ui-chat-tool__panel-footer'),
-      ).toBe(true)
-    }
+    const covered = new Set(BUBBLE_BLOCK_CASES.map((c) => c.block))
+    expect([...expected].sort()).toEqual([...covered].sort())
   })
+
+  it.each(BUBBLE_BLOCK_CASES)(
+    'insets every section $label draws inside a bubble',
+    async ({ name, args, status, over }) => {
+      const toolCallBlockCss = readFileSync(resolve(process.cwd(), 'src/components/chat/tool-call-block.css'), 'utf8')
+      const chatToolCss = readFileSync(
+        resolve(process.cwd(), 'src/components/yuerchu-ui/components/chat-tool/chat-tool.css'),
+        'utf8',
+      )
+      const toolViewsCss = readFileSync(
+        resolve(process.cwd(), 'src/components/yuerchu-ui/components/tool-views/tool-views.css'),
+        'utf8',
+      )
+      expect(toolCallBlockCss).toMatch(/\.m-tool-call-block__bubble-section\s*\{[^}]*padding:\s*10px var\(--space-3\)/s)
+      expect(toolCallBlockCss).toMatch(/\.m-tool-call-block__error-result\s*\{[^}]*padding:\s*var\(--space-2\)/s)
+      expect(toolCallBlockCss).toMatch(
+        /\.m-tool-call-block__markdown-result\s*\{[^}]*padding:\s*var\(--space-2\) var\(--space-3\)/s,
+      )
+      expect(toolCallBlockCss).toMatch(
+        /\.m-tool-call-block__todo-list\s*\{[^}]*padding:\s*var\(--space-2\) var\(--space-3\)/s,
+      )
+      expect(chatToolCss).toMatch(/\.ui-chat-tool__panel-footer\s*\{[^}]*padding:\s*var\(--space-2\) var\(--space-3\)/s)
+      expect(toolViewsCss).toMatch(/\.ui-tool-web\s*\{[^}]*padding:\s*var\(--space-2\) var\(--space-3\)/s)
+
+      const { container } = inBubble(<ToolCallBlock data={call(name, args, status, over)} />)
+      const trigger = container.querySelector<HTMLElement>('[data-slot="chat-tool-trigger"]')
+      if (trigger?.getAttribute('aria-expanded') === 'false') {
+        await userEvent.click(trigger)
+      }
+      const sections = [...panel(container).children] as HTMLElement[]
+      expect(sections.length).toBeGreaterThan(0)
+      const isInset = (el: HTMLElement) =>
+        el.classList.contains('m-tool-call-block__bubble-section') ||
+        el.classList.contains('m-tool-call-block__error-result') ||
+        el.classList.contains('m-tool-call-block__markdown-result') ||
+        el.classList.contains('ui-chat-tool__panel-footer') ||
+        (el.dataset.slot === 'web-search-sources' && el.querySelector('.ui-tool-web') !== null) ||
+        (el.classList.contains('ui-chat-tool__panel-body') &&
+          el.querySelector('.m-tool-call-block__todo-list') !== null)
+      for (const section of sections) {
+        expect(isInset(section), `unpadded section in ${name} (${status}): ${section.outerHTML}`).toBe(true)
+      }
+    },
+  )
 
   it('applies Shiki light and dark token colours to highlighted diff lines', () => {
     const meridianCss = readFileSync(resolve(process.cwd(), 'src/styles/meridian.css'), 'utf8')
@@ -516,11 +658,14 @@ describe('every panel opens the same way', () => {
         )}
       />,
     )
-    expect(cmdView.querySelector('[data-slot="tool-arg"]')).toHaveTextContent('cargo test -p meridian-core')
+    expect(cmdView.querySelector('[data-slot="tool-arg"]')).toHaveTextContent('Run core tests')
+    expect(cmdView.querySelector('[data-slot="chat-tool-trigger"]')?.textContent).not.toContain(
+      'cargo test -p meridian-core',
+    )
     await userEvent.click(within(cmdView).getByRole('button', { name: /Run Command/ }))
     const cmdPanel = panel(cmdView)
     expect(cmdPanel.querySelector('[data-slot="command-code"]')).toHaveTextContent('cargo test -p meridian-core')
-    expect(cmdPanel.querySelector('[data-slot="chat-tool-panel-title"]')).toHaveTextContent('Run core tests')
+    expect(cmdPanel.querySelector('[data-slot="chat-tool-panel-title"]')).toBeNull()
     expect(cmdPanel.querySelector('[data-slot="tool-args-meta"]')).toHaveTextContent('Working Directory')
     expect(cmdPanel.querySelector('[data-slot="tool-args-meta"]')?.textContent).not.toContain('toolSummary')
 

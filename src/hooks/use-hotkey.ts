@@ -48,15 +48,24 @@ function hasCommandKey(): boolean {
   return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
 }
 
+const DISPLAY_KEYS: Readonly<Record<string, { label: string; aria: string }>> = {
+  enter: { label: 'Enter', aria: 'Enter' },
+  escape: { label: 'Esc', aria: 'Escape' },
+  esc: { label: 'Esc', aria: 'Escape' },
+  backspace: { label: 'Backspace', aria: 'Backspace' },
+  tab: { label: 'Tab', aria: 'Tab' },
+  space: { label: 'Space', aria: 'Space' },
+}
+
 /**
  * A combo as a person reads it: `⌘⇧Y` beside a Command key, `Ctrl+Shift+Y`
- * elsewhere. For tooltips and `aria-keyshortcuts` hints, where `mod` means
- * nothing to anyone.
+ * elsewhere, `Enter` / `Esc` for bare named keys. For tooltips and
+ * `aria-keyshortcuts` hints, where `mod` means nothing to anyone.
  */
 export function formatHotkey(combo: string): string {
   const spec = parseHotkey(combo)
   if (!spec) return combo
-  const key = spec.key.length === 1 ? spec.key.toUpperCase() : spec.key
+  const key = DISPLAY_KEYS[spec.key]?.label ?? (spec.key.length === 1 ? spec.key.toUpperCase() : spec.key)
   if (hasCommandKey()) {
     return [(spec.mod || spec.meta) && '⌘', spec.ctrl && '⌃', spec.alt && '⌥', spec.shift && '⇧', key]
       .filter(Boolean)
@@ -71,7 +80,7 @@ export function formatHotkey(combo: string): string {
 export function ariaHotkey(combo: string): string {
   const spec = parseHotkey(combo)
   if (!spec) return ''
-  const key = spec.key.length === 1 ? spec.key.toUpperCase() : spec.key
+  const key = DISPLAY_KEYS[spec.key]?.aria ?? (spec.key.length === 1 ? spec.key.toUpperCase() : spec.key)
   const tail = [spec.alt && 'Alt', spec.shift && 'Shift', key].filter(Boolean).join('+')
   if (spec.mod) return `Control+${tail} Meta+${tail}`
   return [spec.ctrl && 'Control', spec.meta && 'Meta', tail].filter(Boolean).join('+')
@@ -126,7 +135,7 @@ export function useHotkey(combo: string, handler: (event: KeyboardEvent) => void
       // Somebody nearer the key has already answered it. This listener is on
       // `window`, so it sees everything that was not stopped — including an
       // Escape a dialog has handled and an arrow key a menu has consumed.
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || event.isComposing) return
       if (!matchesHotkey(event, spec)) return
       if (ignoreInInput && isTyping(event.target)) return
       event.preventDefault()

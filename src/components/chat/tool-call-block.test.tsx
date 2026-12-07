@@ -522,6 +522,17 @@ describe('the interactive cards say what became of them', () => {
     expect(api.approvals.submitDecision).toHaveBeenCalledTimes(1)
   })
 
+  it('returns to the Allow/Deny buttons when pressing Escape in the denial reason input', async () => {
+    const user = userEvent.setup()
+    render(<ToolCallBlock data={toolCall('run_command', { command: 'rm -rf build' })} />)
+    await user.click(screen.getByRole('button', { name: i18n.t('chat.tool.deny') }))
+
+    const input = screen.getByPlaceholderText(i18n.t('chat.tool.denyReasonPlaceholder'))
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: i18n.t('chat.tool.allow') })).toBeVisible()
+    expect(api.approvals.submitDecision).not.toHaveBeenCalled()
+  })
+
   it('does not send plan feedback while Enter is confirming IME composition', async () => {
     const user = userEvent.setup()
     render(<ToolCallBlock data={toolCall('exit_plan', { plan: '# Plan' })} />)
@@ -653,13 +664,14 @@ describe('the summary lines beside the tool name', () => {
   }
 
   /**
-   * Both, and on separate lines. The description read better as the single
-   * summary and quietly took the path off a `write_file` card — whose body
-   * renders a diff rather than the raw arguments, with only the file's own name
-   * in the header and the directory in a `title` no touch screen can reach.
-   * Approving a write is exactly when the directory matters.
+   * Non-command tools keep both on separate lines: the description must not
+   * displace a `write_file` path whose directory is the whole of what is being
+   * approved. Commands are the deliberate exception: `<CommandCode>` always
+   * draws the full shell command in the panel, so the trigger shows only the
+   * human reason when one is present (and falls back to the command headline
+   * only when no reason was given).
    */
-  it('shows the description beside the argument it explains, not instead of it', () => {
+  it('shows only the reason on a command trigger when a description is present', () => {
     const { container } = render(
       <ToolCallBlock
         data={toolCall(
@@ -669,8 +681,41 @@ describe('the summary lines beside the tool name', () => {
         )}
       />,
     )
-    expect(summary(container)).toBe('git log --reverse --diff-filter=A --format=%h')
-    expect(subtitle(container)).toBe('List migrations by date added')
+    const trigger = container.querySelector('[data-slot="chat-tool-trigger"]')!
+    expect(summary(container)).toBe('List migrations by date added')
+    expect(subtitle(container)).toBeNull()
+    expect(trigger.textContent).not.toContain('git log')
+  })
+
+  it('keeps a pending command card trigger to the reason and shows the full command in the panel', () => {
+    const command =
+      'Set-Location "C:/repo/worktrees/demo"; Select-String -Path "sqlmodels\\llm\\cache_watch.py" -Pattern "NonNegativeInt"'
+    const { container } = render(
+      <ToolCallBlock
+        data={toolCall('run_command', {
+          CommandLine: command,
+          WaitMsBeforeAsync: 5000,
+          toolSummary: 'Check integer type imports in cache_watch.py',
+        })}
+      />,
+    )
+    const trigger = container.querySelector('[data-slot="chat-tool-trigger"]')!
+    expect(summary(container)).toBe('Check integer type imports in cache_watch.py')
+    expect(subtitle(container)).toBeNull()
+    expect(trigger.textContent).not.toContain('Set-Location')
+    expect(container.querySelector('[data-slot="chat-tool-panel-title"]')).toBeNull()
+    expect(container.querySelector('[data-slot="tool-args-meta"]')).toHaveTextContent('5000')
+    expect(container.querySelector('[data-slot="command-code"]')).toHaveTextContent(command)
+  })
+
+  it('keeps a pending command card without a reason to a single-line headline in the trigger', () => {
+    const command = 'Set-Location "C:/repo"\nSelect-String -Path "a.py" -Pattern "foo"'
+    const { container } = render(<ToolCallBlock data={toolCall('run_command', { CommandLine: command })} />)
+    const trigger = container.querySelector('[data-slot="chat-tool-trigger"]')!
+    expect(trigger.querySelector('[data-slot="tool-arg"]')).toHaveAttribute('data-layout', 'command')
+    expect(trigger.querySelector('[data-slot="tool-arg-head"]')).toHaveTextContent('Set-Location "C:/repo"')
+    expect(trigger.querySelector('[data-slot="tool-arg-more"]')).toHaveTextContent('+1')
+    expect(container.querySelector('[data-slot="command-code"]')).toHaveTextContent('Select-String')
   })
 
   /** The case that motivated the two lines: a pending write, whose directory is
@@ -1163,7 +1208,7 @@ describe('as bubble blocks', () => {
     expect(chatToolCss).toMatch(/\.ui-chat-tool\[data-presentation="bubble"\]\s*\{[^}]*width:\s*fit-content/s)
     const { container } = inBubble(
       <ToolCallBlock
-        data={toolCall('Bash', { command: 'git log --oneline', description: 'Recent history' }, 'completed')}
+        data={toolCall('read_file', { path: 'src/lib/history.ts', description: 'Recent history' }, 'completed')}
       />,
     )
     const key = keyOf(container)
@@ -1177,6 +1222,20 @@ describe('as bubble blocks', () => {
     expect(container.querySelector('[title]')).toBeNull()
     await userEvent.hover(key)
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Recent history')
+  })
+
+  it('shows only the reason directly on a collapsed command bubble without hiding it in a tooltip', () => {
+    const { container } = inBubble(
+      <ToolCallBlock
+        data={toolCall('Bash', { command: 'git log --oneline', description: 'Recent history' }, 'completed')}
+      />,
+    )
+    const key = keyOf(container)
+    expect(key.querySelector('[data-slot="tool-arg"]')).toHaveTextContent('Recent history')
+    expect(key.querySelector('[data-slot="tool-arg"]')).toHaveAttribute('data-kind', 'reason')
+    expect(key.textContent).not.toContain('git log')
+    expect(key.querySelector('[data-slot="chat-tool-subtitle"]')).toBeNull()
+    expect(container.querySelector('[title]')).toBeNull()
   })
 
   it('renders a pending ask_user as a standalone prompt without a collapsible bubble header', () => {
