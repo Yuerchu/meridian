@@ -1,3 +1,5 @@
+import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 import { SettingsStack, useSettingsStack } from '../settings-stack'
 import { ModelPage } from './model-page'
 import { ProviderListPage } from './provider-list-page'
@@ -18,16 +20,31 @@ import { ProviderPage } from './provider-page'
  * remounting is the refresh.
  */
 type ProviderLevel =
-  { kind: 'provider'; providerId: string } | { kind: 'model'; providerId: string; modelId: string; apiFormat: string }
+  | { kind: 'provider'; providerId: string; providerName?: string }
+  | { kind: 'model'; providerId: string; modelId: string; apiFormat: string }
 
 export function ProviderSettings() {
+  const { t } = useTranslation()
   const stack = useSettingsStack<ProviderLevel>()
 
+  const getLabel = useCallback(
+    (level: ProviderLevel | null) => {
+      if (level === null) return t('settings.provider.title')
+      if (level.kind === 'provider') return level.providerName ?? t('settings.provider.title')
+      return level.modelId
+    },
+    [t],
+  )
+
   return (
-    <SettingsStack stack={stack}>
+    <SettingsStack stack={stack} getLabel={getLabel}>
       {(level) => {
         if (level === null) {
-          return <ProviderListPage onOpen={(providerId) => stack.push({ kind: 'provider', providerId })} />
+          return (
+            <ProviderListPage
+              onOpen={(providerId, providerName) => stack.push({ kind: 'provider', providerId, providerName })}
+            />
+          )
         }
         if (level.kind === 'provider') {
           return (

@@ -1,5 +1,5 @@
 import './app-shell.css'
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Kbd } from '@/components/yuerchu-ui/components/kbd/kbd'
@@ -7,9 +7,10 @@ import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
 import { Tooltip, TooltipTrigger } from '@/components/yuerchu-ui/components/tooltip/tooltip'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { ToastRegion } from '@/components/yuerchu-ui/components/toast/toast'
+import { PathBar } from '@/components/yuerchu-ui/components/path-bar/path-bar'
 import { ResizablePanels } from '@/components/yuerchu-ui/components/resizable-panels/resizable-panels'
 import { AppShell as LibraryAppShell } from '@/components/yuerchu-ui/templates/app-shell/app-shell'
-import { FolderTree, LayoutDashboard, Menu, Search } from '@keyline-icons/react/two-tone'
+import { ArrowLeft, FolderTree, LayoutDashboard, Menu, Search } from '@keyline-icons/react/two-tone'
 import { api } from '@/api'
 import { isRemote } from '@/lib/transport'
 import { useBoardStore } from '@/stores/board-store'
@@ -31,6 +32,12 @@ import { AppSidebar } from './app-sidebar'
 import { AttachBoardDialog } from './attach-board-dialog'
 import { CHANGES_SPLIT } from './changes-split'
 import { CommandPalette } from './command-palette'
+import {
+  HeaderTrailProvider,
+  sameHeaderTrailSegments,
+  type HeaderTrail,
+  type HeaderTrailRegistration,
+} from './header-trail'
 import { NotificationInbox } from './notification-inbox'
 import { RemoteStatus } from './remote-status'
 import type { ShellProps } from './shell-props'
@@ -114,7 +121,30 @@ export function AppShell(props: ShellProps) {
   // the only span over which it means anything.
   const [changesOpen, setChangesOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [trailRegistration, setTrailRegistration] = useState<HeaderTrailRegistration | null>(null)
   const { t } = useTranslation()
+
+  const headerTrailContext = useMemo(
+    () => ({
+      set(owner: symbol, trail: HeaderTrail | null) {
+        setTrailRegistration((current) => {
+          if (trail === null) {
+            return current?.owner === owner ? null : current
+          }
+          if (
+            current?.owner === owner &&
+            current.trail.pop === trail.pop &&
+            current.trail.popTo === trail.popTo &&
+            sameHeaderTrailSegments(current.trail.segments, trail.segments)
+          ) {
+            return current
+          }
+          return { owner, trail }
+        })
+      },
+    }),
+    [],
+  )
   const { confirm, confirmDialog } = useConfirm()
   const settingsDirty = useSettingsTabDirty(settingsTab)
   const platform = usePlatform()
@@ -331,6 +361,10 @@ export function AppShell(props: ShellProps) {
     }
   }
 
+  const activeTrail = activeReviewId === null ? (trailRegistration?.trail ?? null) : null
+  const hasTrail = activeTrail !== null && activeTrail.segments.length > 1
+  const trailCurrentLabel = hasTrail ? activeTrail.segments[activeTrail.segments.length - 1].label : ''
+
   return (
     <>
       <a
@@ -401,27 +435,66 @@ export function AppShell(props: ShellProps) {
               className="m-app-frame__header"
               data-tauri-drag-region={canDragWindow ? '' : undefined}
             >
-              <TooltipTrigger>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<Menu />}
-                  aria-label={t('sidebar.toggle')}
-                  aria-expanded={drawerOpen}
-                  onPress={() => setDrawerOpen(!drawerOpen)}
-                  className="m-app-frame__drawer-toggle"
-                />
-                <Tooltip placement="bottom">{t('sidebar.toggle')}</Tooltip>
-              </TooltipTrigger>
-              <h1
-                data-slot="app-title"
-                onPointerEnter={titleIfTruncated}
-                ref={pageHeadingRef}
-                tabIndex={-1}
-                className="m-app-frame__title"
-              >
-                {headerTitle}
-              </h1>
+              {hasTrail ? (
+                <>
+                  {/* Distinct key from the drawer toggle: Button plays a popLayout
+                  icon-swap when a reused instance changes `icon`, which would
+                  animate ArrowLeft out of the hidden `display: none` Menu button. */}
+                  <TooltipTrigger key="header-back">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={<ArrowLeft />}
+                      aria-label={t('common.back')}
+                      onPress={() => void activeTrail.pop()}
+                      data-slot="app-header-back"
+                      className="m-app-frame__back-button"
+                    />
+                    <Tooltip placement="bottom">{t('common.back')}</Tooltip>
+                  </TooltipTrigger>
+                  <PathBar
+                    segments={activeTrail.segments}
+                    onNavigate={(id) => {
+                      const target = activeTrail.segments.findIndex((segment) => segment.id === id)
+                      if (target >= 0 && target < activeTrail.segments.length - 1) {
+                        void activeTrail.popTo(target)
+                      }
+                    }}
+                    className="m-app-frame__path"
+                  />
+                  <span
+                    data-slot="app-trail-current"
+                    onPointerEnter={titleIfTruncated}
+                    className="m-app-frame__trail-current"
+                  >
+                    {trailCurrentLabel}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <TooltipTrigger key="header-drawer">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={<Menu />}
+                      aria-label={t('sidebar.toggle')}
+                      aria-expanded={drawerOpen}
+                      onPress={() => setDrawerOpen(!drawerOpen)}
+                      className="m-app-frame__drawer-toggle"
+                    />
+                    <Tooltip placement="bottom">{t('sidebar.toggle')}</Tooltip>
+                  </TooltipTrigger>
+                  <h1
+                    data-slot="app-title"
+                    onPointerEnter={titleIfTruncated}
+                    ref={pageHeadingRef}
+                    tabIndex={-1}
+                    className="m-app-frame__title"
+                  >
+                    {headerTitle}
+                  </h1>
+                </>
+              )}
               <RemoteStatus />
               <div data-slot="app-header-actions" className="m-app-frame__actions">
                 {/* Only where the panel it toggles can open. */}
@@ -508,110 +581,116 @@ export function AppShell(props: ShellProps) {
             collapses all of that to zero, so restoring it jumps back to the
             top. Inert keeps the layout exactly where it was while taking the
             subtree out of reach of focus and pointers. */}
-            <main data-slot="app-main" id="main-content" tabIndex={-1} className="m-app-frame__main">
-              <div
-                data-slot="app-chat-layer"
-                className="m-app-frame__chat-layer"
-                inert={page !== 'chat' || activeReviewId !== null || undefined}
-              >
-                {/* The split lives inside the chat branch, not around it: `<main>`
+            <HeaderTrailProvider value={headerTrailContext}>
+              <main data-slot="app-main" id="main-content" tabIndex={-1} className="m-app-frame__main">
+                <div
+                  data-slot="app-chat-layer"
+                  className="m-app-frame__chat-layer"
+                  inert={page !== 'chat' || activeReviewId !== null || undefined}
+                >
+                  {/* The split lives inside the chat branch, not around it: `<main>`
                 is the positioned box the settings layer covers, and a group
                 that enclosed both would have the settings page inside a panel
                 it has no business being in. */}
-                {(() => {
-                  const chatPane = (
-                    <div data-slot="app-chat-pane" className="m-app-frame__chat-pane">
-                      {activeId ? (
-                        <ChatView
-                          key={activeId}
-                          conversationId={activeId}
-                          initialDraft={pendingDraft}
-                          onInitialDraftConsumed={onInitialDraftConsumed}
-                          onCreate={createConversation}
-                          onOpenSettingsTab={(tab) => {
-                            void changeSettingsTab(tab).then((changed) => {
-                              if (changed) onOpenSettings()
-                            })
-                          }}
-                        />
-                      ) : (
-                        <EmptyState
-                          onSubmit={onCreateWithDraft}
-                          onCreate={onCreate}
-                          onOpenSettingsTab={(tab) => {
-                            void changeSettingsTab(tab).then((changed) => {
-                              if (changed) onOpenSettings()
-                            })
-                          }}
-                          activeProjectId={activeProjectId}
-                        />
-                      )}
-                    </div>
-                  )
-                  return showChanges && activeId ? (
-                    <ResizablePanels
-                      orientation="horizontal"
-                      {...CHANGES_SPLIT}
-                      aria-label={t('chat.changes.title')}
-                      className="m-app-frame__split"
-                    >
-                      {[
-                        chatPane,
-                        <ChangesPanel key="changes" conversationId={activeId} onClose={() => setChangesOpen(false)} />,
-                      ]}
-                    </ResizablePanels>
-                  ) : (
-                    chatPane
-                  )
-                })()}
-              </div>
+                  {(() => {
+                    const chatPane = (
+                      <div data-slot="app-chat-pane" className="m-app-frame__chat-pane">
+                        {activeId ? (
+                          <ChatView
+                            key={activeId}
+                            conversationId={activeId}
+                            initialDraft={pendingDraft}
+                            onInitialDraftConsumed={onInitialDraftConsumed}
+                            onCreate={createConversation}
+                            onOpenSettingsTab={(tab) => {
+                              void changeSettingsTab(tab).then((changed) => {
+                                if (changed) onOpenSettings()
+                              })
+                            }}
+                          />
+                        ) : (
+                          <EmptyState
+                            onSubmit={onCreateWithDraft}
+                            onCreate={onCreate}
+                            onOpenSettingsTab={(tab) => {
+                              void changeSettingsTab(tab).then((changed) => {
+                                if (changed) onOpenSettings()
+                              })
+                            }}
+                            activeProjectId={activeProjectId}
+                          />
+                        )}
+                      </div>
+                    )
+                    return showChanges && activeId ? (
+                      <ResizablePanels
+                        orientation="horizontal"
+                        {...CHANGES_SPLIT}
+                        aria-label={t('chat.changes.title')}
+                        className="m-app-frame__split"
+                      >
+                        {[
+                          chatPane,
+                          <ChangesPanel
+                            key="changes"
+                            conversationId={activeId}
+                            onClose={() => setChangesOpen(false)}
+                          />,
+                        ]}
+                      </ResizablePanels>
+                    ) : (
+                      chatPane
+                    )
+                  })()}
+                </div>
 
-              {/* Full-bleed `--background` layer over the inset chat frame. */}
-              {page === 'settings' && (
-                <div data-slot="settings-layer" className="m-app-layer">
-                  {/* No spinner: the chunk is on local disk and resolves within a
+                {/* Full-bleed `--background` layer over the inset chat frame. */}
+                {page === 'settings' && (
+                  <div data-slot="settings-layer" className="m-app-layer">
+                    {/* No spinner: the chunk is on local disk and resolves within a
                   frame or two, where a flash of "loading" would read as jank. */}
-                  <Suspense fallback={null}>
-                    {/* `onSelect` is the existing navigation boundary: it changes
+                    <Suspense fallback={null}>
+                      {/* `onSelect` is the existing navigation boundary: it changes
                     the active conversation and closes settings in one action. */}
-                    <SettingsPage activeTab={settingsTab} onOpenConversation={(id) => void selectConversation(id)} />
-                  </Suspense>
-                </div>
-              )}
-              {page === 'board' && (
-                <div data-slot="board-layer" className="m-app-layer">
-                  <Suspense fallback={null}>
-                    {/* Opening a card's conversation is the ordinary navigation:
+                      <SettingsPage activeTab={settingsTab} onOpenConversation={(id) => void selectConversation(id)} />
+                    </Suspense>
+                  </div>
+                )}
+                {page === 'board' && (
+                  <div data-slot="board-layer" className="m-app-layer">
+                    <Suspense fallback={null}>
+                      {/* Opening a card's conversation is the ordinary navigation:
                     it selects the conversation and leaves the board. */}
-                    <BoardPage onOpenConversation={(id) => void selectConversation(id)} />
-                  </Suspense>
-                </div>
-              )}
-              {page === 'studio' && (
-                <div data-slot="studio-layer" className="m-app-layer">
-                  <Suspense fallback={null}>
-                    <StudioPage
-                      onOpenModelsSettings={() => {
-                        void changeSettingsTab('models').then((changed) => {
-                          if (changed) onOpenSettings()
-                        })
-                      }}
-                    />
-                  </Suspense>
-                </div>
-              )}
-              {activeReviewId && (
-                <div data-slot="plan-review-layer" className="m-app-layer" data-front>
-                  <Suspense fallback={null}>
-                    <PlanReviewPage
-                      key={activeReviewId}
-                      reviewId={activeReviewId}
-                      onClose={() => void leavePlanReview()}
-                    />
-                  </Suspense>
-                </div>
-              )}
-            </main>
+                      <BoardPage onOpenConversation={(id) => void selectConversation(id)} />
+                    </Suspense>
+                  </div>
+                )}
+                {page === 'studio' && (
+                  <div data-slot="studio-layer" className="m-app-layer">
+                    <Suspense fallback={null}>
+                      <StudioPage
+                        onOpenModelsSettings={() => {
+                          void changeSettingsTab('models').then((changed) => {
+                            if (changed) onOpenSettings()
+                          })
+                        }}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+                {activeReviewId && (
+                  <div data-slot="plan-review-layer" className="m-app-layer" data-front>
+                    <Suspense fallback={null}>
+                      <PlanReviewPage
+                        key={activeReviewId}
+                        reviewId={activeReviewId}
+                        onClose={() => void leavePlanReview()}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+              </main>
+            </HeaderTrailProvider>
           </div>
 
           {/* Outside `Sidebar.Main`, beside the palette: its viewport is portalled and `fixed`, and

@@ -29,7 +29,7 @@ import { defaultUrlFor, loadProviderCatalog } from './catalog'
  * column now, and opening a page nobody asked for would put a back button in
  * front of somebody who has not gone anywhere.
  */
-export function ProviderListPage({ onOpen }: { onOpen: (providerId: string) => void }) {
+export function ProviderListPage({ onOpen }: { onOpen: (providerId: string, providerName?: string) => void }) {
   const { t } = useTranslation()
   const [providers, setProviders] = useState<ProviderInfoResponse[]>([])
   const [loading, setLoading] = useState(true)
@@ -75,7 +75,7 @@ export function ProviderListPage({ onOpen }: { onOpen: (providerId: string) => v
       local_backend: entry?.provider_type === 'litert_lm' ? 'auto' : null,
     })
     await refresh()
-    onOpen(created.id)
+    onOpen(created.id, created.name)
   }, [refresh, onOpen, t])
 
   if (loading) return <SettingsSkeleton width="wide" />
@@ -138,7 +138,7 @@ export function ProviderListPage({ onOpen }: { onOpen: (providerId: string) => v
                   : undefined
               }
               value={hostOf(provider.base_url)}
-              onPress={() => onOpen(provider.id)}
+              onPress={() => onOpen(provider.id, provider.name)}
             />
           ))}
           <SettingsAddRow
