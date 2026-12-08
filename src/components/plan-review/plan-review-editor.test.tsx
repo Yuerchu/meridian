@@ -135,7 +135,7 @@ describe('PlanTiptap & PlanReviewEditor', () => {
       suffix: '',
     }
 
-    const { container } = render(
+    const { container, rerender } = render(
       <PlanReviewEditor
         defaultValue={sampleDoc}
         comments={[]}
@@ -170,6 +170,18 @@ describe('PlanTiptap & PlanReviewEditor', () => {
     await userEvent.click(redoButton)
     await waitFor(() => expect(boldButton).toHaveAttribute('aria-pressed', 'true'))
     expect(container.querySelector('.ProseMirror strong')).toHaveTextContent('Add')
+
+    // prosemirror-history >=1.5.2 collapses the selection to the end of the
+    // redone mark step; re-select the target span before applying inline marks.
+    rerender(
+      <PlanReviewEditor
+        defaultValue={sampleDoc}
+        comments={[]}
+        focusAnchor={{ ...anchor }}
+        onChange={onChange}
+        onAddComment={vi.fn()}
+      />,
+    )
 
     for (const [label, selector] of [
       ['planReview.editor.italic', '.ProseMirror em'],
