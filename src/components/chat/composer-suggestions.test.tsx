@@ -31,7 +31,7 @@ describe('ComposerSuggestions layout', () => {
 
     expect(modelRow).toHaveAttribute('data-kind', 'command')
     expect(thinkingRow).toHaveAttribute('data-kind', 'command')
-    expect(modelRow.style.gridTemplateColumns).toBe('1rem 9ch minmax(0, 1fr)')
+    expect(modelRow.style.gridTemplateColumns).toBe('1rem 9ch minmax(0px, 1fr)')
     expect(thinkingRow.style.gridTemplateColumns).toBe(modelRow.style.gridTemplateColumns)
 
     rerender(

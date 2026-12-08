@@ -294,7 +294,7 @@ function Canvas({
       nodeTypes={nodeTypes}
       onNodeClick={onNodeClick}
       onPaneClick={onPaneClick}
-      colorMode={resolvedTheme === 'dark' ? 'dark' : 'light'}
+      style={{ colorScheme: resolvedTheme === 'dark' ? 'dark' : 'light' }}
       fitView
       minZoom={0.15}
       maxZoom={2}
