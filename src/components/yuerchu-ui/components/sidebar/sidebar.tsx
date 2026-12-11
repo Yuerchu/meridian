@@ -1,6 +1,7 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { useMotionValue } from "motion/react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { mergeProps, useFocusRing, useHover, useKeyboard, useLocale, useMove, usePress } from "react-aria";
 import { Dialog, Modal, ModalOverlay } from "react-aria-components";
@@ -8,7 +9,8 @@ import { useStrings } from "../../lib/i18n";
 import { MenuIcon, PanelLeftIcon, XIcon } from "../../lib/icons";
 import { Button } from "../button/button";
 import { NavCollapsedContext, NavigateContext } from "../nav-list/nav-list";
-import { ResizeGrip, useGripDirection } from "../resizable-panels/resize-grip";
+import type { GripDirection } from "../resizable-panels/resize-grip";
+import { ResizeGrip, rubberOverdragRatio, useGripDirection } from "../resizable-panels/resize-grip";
 import { sidebarStrings } from "./sidebar.strings";
 import "./sidebar.css";
 
@@ -168,6 +170,7 @@ export function Sidebar({
     if (isCollapsed === undefined) setOwnCollapsed(!collapsed);
     onCollapsedChange?.(!collapsed);
   };
+  const rootRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const [ownWidth, setOwnWidth] = useState(defaultWidth);
   const clampWidth = (px: number) => Math.min(maxWidth, Math.max(minWidth, Math.round(px)));
@@ -188,8 +191,18 @@ export function Sidebar({
 
   return (
     // 可拖宽度时把宽度写在自己身上；布局的那一栏跟着它（见 CSS 的 :has）
-    <div className="ui-sidebar" data-resizable={resizable || undefined} data-mobile-bar={showMobileBar || undefined}
-      style={resizable ? ({ "--ui-sidebar-width": `${width}px` } as CSSProperties) : undefined}>
+    <div
+      ref={rootRef}
+      className="ui-sidebar"
+      data-resizable={resizable || undefined}
+      data-mobile-bar={showMobileBar || undefined}
+      style={resizable ? ({ "--ui-sidebar-width": `${width}px` } as CSSProperties) : undefined}
+      onTransitionEnd={(e) => {
+        if ((e.target as HTMLElement).classList.contains("ui-sidebar__panel")) {
+          rootRef.current?.removeAttribute("data-settling");
+        }
+      }}
+    >
       {/* 宽屏：固定在左边；可以收起成图标条 */}
       <aside id={panelId} className="ui-sidebar__panel" aria-label={ariaLabel} data-collapsed={collapsed || undefined}>
         {collapsed ? (
@@ -225,7 +238,7 @@ export function Sidebar({
           </div>
         ) : null}
         {resizable ? (
-          <WidthHandle panelId={panelId} width={width} minWidth={minWidth} maxWidth={maxWidth} defaultWidth={defaultWidth} onChange={setWidth} />
+          <WidthHandle rootRef={rootRef} panelId={panelId} width={width} minWidth={minWidth} maxWidth={maxWidth} defaultWidth={defaultWidth} onChange={setWidth} />
         ) : null}
       </aside>
 
@@ -290,7 +303,8 @@ export function SidebarLayout({ sidebar, children, drawerBelow = "md", embedded 
  * 侧边栏边缘的宽度把手：可以聚焦的 role="separator"（带 aria-valuenow，单位 px）。基于 useMove，鼠标、触屏、键盘一样处理；
  * 从右到左的语言里把手在左边缘，拖动方向反过来。
  */
-function WidthHandle({ panelId, width, minWidth, maxWidth, defaultWidth, onChange }: {
+function WidthHandle({ rootRef, panelId, width, minWidth, maxWidth, defaultWidth, onChange }: {
+  rootRef: { current: HTMLDivElement | null };
   panelId: string;
   width: number;
   minWidth: number;
@@ -305,14 +319,34 @@ function WidthHandle({ panelId, width, minWidth, maxWidth, defaultWidth, onChang
   const moved = useRef(0);
   const lastTap = useRef(0);
   const [isDragging, setDragging] = useState(false);
+  const [overSide, setOverSide] = useState<GripDirection>();
+  const overdragValue = useMotionValue(0);
+
+  const stretch = (excessPx: number) => {
+    const el = rootRef.current;
+    if (!el) return;
+    const ratio = rubberOverdragRatio(excessPx);
+    overdragValue.set(ratio * sign);
+    if (ratio === 0) el.style.removeProperty("--ui-sidebar-over");
+    else el.style.setProperty("--ui-sidebar-over", ratio.toFixed(4));
+    setOverSide(excessPx === 0 ? undefined : excessPx * sign < 0 ? "start" : "end");
+  };
+
   const { moveProps } = useMove({
     onMoveStart(e) {
       start.current = width;
       moved.current = 0;
+      rootRef.current?.removeAttribute("data-settling");
       if (e.pointerType !== "keyboard") setDragging(true);
     },
     onMoveEnd() {
       setDragging(false);
+      const el = rootRef.current;
+      if (!el?.style.getPropertyValue("--ui-sidebar-over")) return;
+      el.setAttribute("data-settling", "");
+      stretch(0);
+      const panel = el.querySelector<HTMLElement>(".ui-sidebar__panel");
+      if (panel && !parseFloat(getComputedStyle(panel).transitionDuration)) el.removeAttribute("data-settling");
     },
     onMove(e) {
       if (e.pointerType === "keyboard") {
@@ -321,7 +355,10 @@ function WidthHandle({ panelId, width, minWidth, maxWidth, defaultWidth, onChang
         return;
       }
       moved.current += e.deltaX * sign;
-      onChange(start.current + moved.current);
+      const wanted = start.current + moved.current;
+      const bounded = Math.min(maxWidth, Math.max(minWidth, wanted));
+      onChange(bounded);
+      stretch(wanted - bounded);
     },
   });
   const { keyboardProps } = useKeyboard({
@@ -342,13 +379,23 @@ function WidthHandle({ panelId, width, minWidth, maxWidth, defaultWidth, onChang
       } else lastTap.current = now;
     },
   });
+  const capturePointer = {
+    onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // 合成事件或无活动 pointerId 时忽略
+      }
+    },
+  };
   const { focusProps, isFocusVisible } = useFocusRing();
   const { hoverProps, isHovered } = useHover({});
-  const grip = useGripDirection(isDragging || isFocusVisible);
+  const moving = useGripDirection(isDragging || isFocusVisible);
+  const grip = overSide ?? moving;
   const limit = width <= minWidth ? (sign > 0 ? "start" : "end") : width >= maxWidth ? (sign > 0 ? "end" : "start") : undefined;
   return (
     <div
-      {...mergeProps(moveProps, pressProps, keyboardProps, focusProps, hoverProps)}
+      {...mergeProps(capturePointer, moveProps, pressProps, keyboardProps, focusProps, hoverProps)}
       role="separator"
       tabIndex={0}
       aria-label={t.resize}
@@ -362,7 +409,7 @@ function WidthHandle({ panelId, width, minWidth, maxWidth, defaultWidth, onChang
       data-resizing={isDragging || undefined}
       data-focus-visible={isFocusVisible || undefined}
     >
-      <ResizeGrip isVisible={isHovered || isFocusVisible} isActive={isDragging || isFocusVisible} direction={grip} limit={limit} />
+      <ResizeGrip isVisible={isHovered || isFocusVisible} isActive={isDragging || isFocusVisible} isDragging={isDragging} direction={grip} limit={limit} overdrag={overdragValue} />
     </div>
   );
 }

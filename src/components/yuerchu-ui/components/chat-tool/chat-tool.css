@@ -408,6 +408,7 @@
   }
 
   .ui-tool-value__text {
+    position: relative;
     max-height: 12lh;
     min-width: 0;
     margin: 0;
@@ -455,6 +456,7 @@
   }
 
   .ui-tool-value__table-scroll {
+    position: relative;
     max-height: 16lh;
     min-width: 0;
     overflow: auto;
@@ -563,6 +565,7 @@
   }
 
   .ui-tool-value__structured {
+    position: relative;
     max-height: 22lh;
     min-width: 0;
     overflow: auto;
@@ -572,6 +575,7 @@
   }
 
   .ui-tool-value__plain {
+    position: relative;
     max-height: 18lh;
     margin: 0;
     overflow: auto;

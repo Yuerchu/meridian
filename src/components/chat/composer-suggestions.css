@@ -16,6 +16,7 @@
   }
 
   .m-composer-suggestions__list {
+    position: relative;
     max-height: 17rem;
     overflow-y: auto;
     overscroll-behavior: contain;

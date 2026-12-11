@@ -24,6 +24,7 @@
   }
 
   .m-turn-outline__rail {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: flex-end;

@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type Ref, type
 import { useFocusRing, useHover, useLocale } from "react-aria";
 import { SearchIcon } from "../../lib/icons";
 import { useStrings } from "../../lib/i18n";
+import { CN_HIDDEN_FLAG_EMOJIS, type RegionPolicy } from "../../lib/region-policy";
 import { Alert } from "../alert/alert";
 import { Button } from "../button/button";
 import { Spinner } from "../spinner/spinner";
@@ -41,6 +42,11 @@ export interface EmojiPickerProps {
   recentCustom?: readonly EmojiPackRecent[];
   /** 最近使用的表情列表，按最新在前排列，最多展示 16 项。传入时以受控列表为准，未传入时仅在当前挂载周期内记录。 */
   recentEmojis?: readonly string[];
+  /**
+   * 国家/地区旗帜表情合规过滤策略：`cn-mainland` 过滤 `🇹🇼`、`🇽🇰` 等敏感旗帜表情；`standard` 保留全量 Unicode 表情。
+   * @default "cn-mainland"
+   */
+  regionPolicy?: RegionPolicy;
   /** 面板的无障碍名称，同一页面存在多个表情面板时建议分别标明用途。 */
   "aria-label"?: string;
   /** 根元素附加类名。 */
@@ -54,7 +60,7 @@ function recentItems(items: readonly string[]) {
 }
 
 /** 内嵌渲染时不自动抢占焦点；放入弹层时，定位、关闭时机与焦点恢复由外层 DialogTrigger 和 Popover 处理。 */
-export function EmojiPicker({ onSelect, onSelectItem, packs, recentCustom, recentEmojis, ...props }: EmojiPickerProps) {
+export function EmojiPicker({ onSelect, onSelectItem, packs, recentCustom, recentEmojis, regionPolicy = "cn-mainland", ...props }: EmojiPickerProps) {
   const { locale } = useLocale();
   const language = locale.toLowerCase().startsWith("zh") ? "zh" : "en";
   const [history, setHistory] = useState<string[]>([]);
@@ -66,7 +72,8 @@ export function EmojiPicker({ onSelect, onSelectItem, packs, recentCustom, recen
   useLayoutEffect(() => {
     if (attempt > 0) searchRef.current?.focus({ preventScroll: true });
   }, [attempt]);
-  const recent = recentEmojis == null ? history : recentItems(recentEmojis);
+  const rawRecent = recentEmojis == null ? history : recentItems(recentEmojis);
+  const recent = regionPolicy === "cn-mainland" ? rawRecent.filter((glyph) => !CN_HIDDEN_FLAG_EMOJIS.has(glyph)) : rawRecent;
   const recentCustomItems = trimRecent(recentCustom ?? customHistory);
   const select = (emoji: string) => {
     if (recentEmojis == null) setHistory((prev) => recentItems([emoji, ...prev]));
@@ -76,7 +83,7 @@ export function EmojiPicker({ onSelect, onSelectItem, packs, recentCustom, recen
 
   if (!packs?.length) {
     return (
-      <Panel key={`${language}:${attempt}`} {...props} language={language} onSelect={select} recent={recent}
+      <Panel key={`${language}:${regionPolicy}:${attempt}`} {...props} language={language} regionPolicy={regionPolicy} onSelect={select} recent={recent}
         searchRef={searchRef} onRetry={() => setAttempt((n) => n + 1)} />
     );
   }
@@ -92,7 +99,7 @@ export function EmojiPicker({ onSelect, onSelectItem, packs, recentCustom, recen
             onSelectItem?.({ kind: "custom", packId: pack.id, id: item.id, item });
           }} />
       ) : (
-        <Panel bare key={`${language}:${attempt}`} language={language} onSelect={select} recent={recent}
+        <Panel bare key={`${language}:${regionPolicy}:${attempt}`} language={language} regionPolicy={regionPolicy} onSelect={select} recent={recent}
           aria-label={props["aria-label"]} searchRef={searchRef} onRetry={() => setAttempt((n) => n + 1)} />
       )}
     </div>
@@ -101,6 +108,7 @@ export function EmojiPicker({ onSelect, onSelectItem, packs, recentCustom, recen
 
 interface PanelProps extends Omit<EmojiPickerProps, "recentEmojis"> {
   language: string;
+  regionPolicy: RegionPolicy;
   recent: readonly string[];
   onRetry: () => void;
   searchRef: Ref<HTMLInputElement>;
@@ -108,7 +116,7 @@ interface PanelProps extends Omit<EmojiPickerProps, "recentEmojis"> {
   bare?: boolean;
 }
 
-function Panel({ ref, language, onSelect, recent, onRetry, searchRef, className, "aria-label": label, bare = false }: PanelProps) {
+function Panel({ ref, language, regionPolicy, onSelect, recent, onRetry, searchRef, className, "aria-label": label, bare = false }: PanelProps) {
   const t = useStrings(emojiPickerStrings);
   const viewport = useRef<HTMLDivElement>(null);
   const keyboard = useRef(false);
@@ -119,15 +127,19 @@ function Panel({ ref, language, onSelect, recent, onRetry, searchRef, className,
   const { focusProps, isFocusVisible } = useFocusRing();
   const resolve = useCallback<EmojiDataResolver>(async (locale, { signal }) => {
     try {
-      const data = await loadEmojiCatalog(locale);
+      const raw = await loadEmojiCatalog(locale);
       signal?.throwIfAborted();
+      const data =
+        regionPolicy === "cn-mainland"
+          ? { ...raw, emojis: raw.emojis.filter((item) => !CN_HIDDEN_FLAG_EMOJIS.has(item.emoji)) }
+          : raw;
       setCatalog(data);
       return data;
     } catch (error) {
       if (!signal?.aborted) setFailed(true);
       throw error;
     }
-  }, []);
+  }, [regionPolicy]);
   return (
     <Picker.Root ref={ref} {...(bare ? {} : { role: "group", "aria-label": label ?? t.panel })}
       className={bare ? "ui-emoji-picker__pane" : className ? `ui-emoji-picker ${className}` : "ui-emoji-picker"}

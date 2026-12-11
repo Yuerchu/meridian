@@ -63,6 +63,7 @@
   }
 
   .m-file-preview__source {
+    position: relative;
     height: 100%;
     overflow: auto;
     overscroll-behavior: contain;
@@ -106,6 +107,7 @@
   }
 
   .m-file-preview__markdown {
+    position: relative;
     height: 100%;
     overflow: auto;
     overscroll-behavior: contain;

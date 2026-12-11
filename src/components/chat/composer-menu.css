@@ -57,6 +57,7 @@
   }
 
   .m-composer-menu__submenu {
+    position: relative;
     max-height: min(20rem, 60svh);
     overflow-y: auto;
     overscroll-behavior: contain;

@@ -108,6 +108,7 @@
   }
 
   .ui-tool-diff__content {
+    position: relative;
     max-height: 18lh;
     overflow: auto;
     overscroll-behavior: contain;
@@ -213,6 +214,7 @@
   }
 
   .ui-tool-views__scroll-lg {
+    position: relative;
     max-height: 18lh;
     overflow: auto;
     overscroll-behavior: contain;
@@ -220,6 +222,7 @@
   }
 
   .ui-tool-views__list-scroll {
+    position: relative;
     max-height: 16lh;
     overflow: auto;
     overscroll-behavior: contain;
@@ -299,6 +302,7 @@
   }
 
   .ui-tool-views__plain-text {
+    position: relative;
     max-height: 18lh;
     margin: 0;
     overflow: auto;
@@ -327,6 +331,7 @@
   }
 
   .ui-tool-views__stderr-text {
+    position: relative;
     max-height: 12lh;
     margin: 0;
     overflow: auto;

@@ -56,6 +56,7 @@
   }
 
   .m-log-viewer__list {
+    position: relative;
     min-height: 0;
     flex: 1;
     overflow-y: auto;

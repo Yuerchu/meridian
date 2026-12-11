@@ -143,6 +143,7 @@
   }
 
   .m-shell-command-bubble__output {
+    position: relative;
     margin: 0;
     max-height: 20rem;
     min-height: 2.5rem;

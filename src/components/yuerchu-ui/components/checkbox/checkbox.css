@@ -2,6 +2,8 @@
   .ui-checkbox {
     --ui-checkbox-size: var(--icon-md);
 
+    /* 为 React Aria 内置的 VisuallyHidden 隐藏 input 建立包含块，防止其逸出滚动容器导致点击聚焦时外层误滚 */
+    position: relative;
     display: inline-flex;
     align-items: flex-start;
     gap: var(--space-2);

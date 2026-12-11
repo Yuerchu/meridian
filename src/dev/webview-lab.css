@@ -14,6 +14,7 @@
   }
 
   .m-dev-webview-lab {
+    position: relative;
     height: 100%;
     overflow-y: auto;
     scrollbar-gutter: stable;
@@ -71,6 +72,7 @@
   }
 
   .m-dev-webview-lab__report {
+    position: relative;
     margin: 0;
     max-height: 24rem;
     overflow: auto;
@@ -267,6 +269,7 @@
   }
 
   .m-dev-webview-lab__perf {
+    position: relative;
     max-height: 8rem;
     overflow: auto;
     overscroll-behavior: contain;

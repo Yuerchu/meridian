@@ -1,10 +1,11 @@
 "use client";
 
-import type { ReactNode, Ref } from "react";
+import { useMotionValue } from "motion/react";
+import type { PointerEvent as ReactPointerEvent, ReactNode, Ref } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { mergeProps, mergeRefs, useFocusRing, useHover, useKeyboard, useMove, usePress } from "react-aria";
 import type { GripDirection } from "./resize-grip";
-import { ResizeGrip, useGripDirection } from "./resize-grip";
+import { ResizeGrip, rubberOverdragRatio, useGripDirection } from "./resize-grip";
 import { useStrings } from "../../lib/i18n";
 import { resizablePanelsStrings } from "./resizable-panels.strings";
 import "./resizable-panels.css";
@@ -19,8 +20,6 @@ import "./resizable-panels.css";
 
 /** 键盘每按一下调整多少（百分比） */
 const STEP = 5;
-/** 拖过头多少像素时，分隔条走到上限的一半（上限是 CSS 的 --ui-resizable-stretch） */
-const OVERDRAG_HALF = 40;
 
 /**
  * 面板尺寸边界：数字表示百分比（`0`–`100`）；字符串支持像素（如 `"240px"`）、`rem`（如 `"15rem"`）或百分比（如 `"30%"`）。
@@ -214,15 +213,17 @@ export function ResizablePanels({
   // 双击（两次按下没有移动、间隔不到 300 毫秒）回到默认大小
   const lastTap = useRef(0);
   const [isDragging, setDragging] = useState(false);
-  // 拖到最小 / 最大还往外拖：分隔条不是原地停住，而是带着阻力多走一小段，拖得越远越走不动，松手弹回。
-  // 越界量写进 --ui-resizable-over（-1~1，正的是往右 / 往下），走多远由 CSS 按 --ui-resizable-stretch 算，减弱动效时不动。
-  // 直接改根元素的属性，不触发重新渲染（拖动时每帧都在变）；往哪边越界记在 overSide 里，只在变的时候渲染
+  // 拖到最小 / 最大还往外拖：仅对超出部分施加指数阻尼 bounded + sign(excess) * 18 * (1 - exp(-|excess| / 36))，松手弹簧回弹。
+  // 越界比例写进 --ui-resizable-over（-1~1），乘以 CSS 的 --ui-resizable-stretch（标准 18px，减弱动效为 0px）。
   const [overSide, setOverSide] = useState<GripDirection>();
+  const overdragValue = useMotionValue(0);
   const stretch = (px: number) => {
     const el = containerRef.current;
     if (!el) return;
-    if (px === 0) el.style.removeProperty("--ui-resizable-over");
-    else el.style.setProperty("--ui-resizable-over", (Math.sign(px) * (1 - 1 / (Math.abs(px) / OVERDRAG_HALF + 1))).toFixed(3));
+    const ratio = rubberOverdragRatio(px);
+    overdragValue.set(ratio);
+    if (ratio === 0) el.style.removeProperty("--ui-resizable-over");
+    else el.style.setProperty("--ui-resizable-over", ratio.toFixed(4));
     setOverSide(px === 0 ? undefined : px < 0 ? "start" : "end");
   };
   const { moveProps } = useMove({
@@ -300,6 +301,16 @@ export function ResizablePanels({
     },
   });
 
+  const capturePointer = {
+    onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // 合成事件或无活动 pointerId 时忽略
+      }
+    },
+  };
+
   // 第一块的大小：CSS clamp 保证首屏和窗口缩放时同步守住 px / rem 边界，再加上拖过头时多走的那一段
   const clampedTrack = needsMeasure ? `clamp(${limitToCss(parsedMin)}, ${current}%, ${limitToCss(parsedMax)})` : `${current}%`;
   const first = `calc(${clampedTrack} + var(--ui-resizable-over, 0) * var(--ui-resizable-stretch))`;
@@ -317,7 +328,7 @@ export function ResizablePanels({
         {children[0]}
       </div>
       <div
-        {...mergeProps(moveProps, pressProps, keyboardProps, focusProps, hoverProps)}
+        {...mergeProps(capturePointer, moveProps, pressProps, keyboardProps, focusProps, hoverProps)}
         role="separator"
         tabIndex={0}
         aria-label={ariaLabel}
@@ -329,8 +340,17 @@ export function ResizablePanels({
         className="ui-resizable__handle"
         data-focus-visible={isFocusVisible || undefined}
         data-hovered={isHovered || undefined}
+        data-resizing={isDragging || undefined}
       >
-        <ResizeGrip isVisible={isHovered || isFocusVisible} isActive={isDragging || isFocusVisible} direction={direction} limit={limit} orientation={orientation} />
+        <ResizeGrip
+          isVisible={isHovered || isFocusVisible}
+          isActive={isDragging || isFocusVisible}
+          isDragging={isDragging}
+          direction={direction}
+          limit={limit}
+          overdrag={overdragValue}
+          orientation={orientation}
+        />
       </div>
       <div className="ui-resizable__panel">{children[1]}</div>
     </div>

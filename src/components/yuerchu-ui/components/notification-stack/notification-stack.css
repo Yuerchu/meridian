@@ -43,6 +43,7 @@
     > .ui-toast-region[data-placement="bottom-end"] {
     --ui-toast-shared-space: calc(var(--ui-toast-top) + var(--ui-toast-bottom) + var(--space-2));
     max-height: calc((100% - var(--ui-toast-shared-space)) / 2);
+    /* stylelint-disable-next-line ui/css-scroll-containing-block -- .ui-toast-region 已在 toast.css 中声明 position: fixed */
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;

@@ -6,6 +6,7 @@ import { mergeRefs } from "react-aria";
 import type { Key } from "react-aria-components";
 import { Group } from "react-aria-components";
 import { withUiClass } from "../../lib/class-name";
+import { useGroupRipple } from "../../lib/group-ripple";
 import { useStrings } from "../../lib/i18n";
 import { ChevronDownIcon } from "../../lib/icons";
 import type { ButtonProps } from "../button/button";
@@ -101,11 +102,13 @@ export function SplitButton({
 }: SplitButtonProps) {
   const t = useStrings(splitButtonStrings);
   const groupRef = useRef<HTMLDivElement>(null);
+  const rippleProps = useGroupRipple(groupRef, isDisabled);
   const resolvedMenuLabel = menuLabel ?? t.moreOptions;
   const resolvedGroupLabel = ariaLabel ?? (ariaLabelledby ? undefined : typeof children === "string" ? children : resolvedMenuLabel);
 
   return (
     <Group
+      {...rippleProps}
       ref={mergeRefs(groupRef, ref)}
       isDisabled={isDisabled}
       aria-label={resolvedGroupLabel}

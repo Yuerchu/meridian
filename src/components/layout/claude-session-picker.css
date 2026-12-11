@@ -50,6 +50,7 @@
   }
 
   .m-session-picker__list {
+    position: relative;
     min-height: 10rem;
     flex: 1;
     overflow-y: auto;

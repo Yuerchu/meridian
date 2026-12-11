@@ -1,6 +1,7 @@
 @layer components {
   /* ---------- 列表：一个带边框的面板，行之间有分隔线 ---------- */
   .ui-grid-list {
+    position: relative;
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
