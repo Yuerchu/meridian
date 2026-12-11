@@ -1,5 +1,6 @@
 @layer components {
   .m-board-page {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
@@ -151,6 +152,7 @@
   }
 
   .m-board-column__body {
+    position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;

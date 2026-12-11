@@ -23,6 +23,7 @@
   }
 
   .m-icon-picker__grid {
+    position: relative;
     display: grid;
     max-height: 40vh;
     grid-template-columns: repeat(3, minmax(0, 1fr));

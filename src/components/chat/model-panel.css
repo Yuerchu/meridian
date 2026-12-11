@@ -211,6 +211,7 @@
   }
 
   .m-model-panel__list {
+    position: relative;
     display: flex;
     min-height: 0;
     flex: 1;
@@ -263,6 +264,7 @@
   }
 
   .m-model-panel__rail {
+    position: relative;
     display: flex;
     width: 42px;
     flex-shrink: 0;

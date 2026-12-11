@@ -2,6 +2,7 @@
   /* The welcome page: one question above the composer, centred in whatever
      height the window leaves, scrolling when a phone keyboard leaves little. */
   .m-welcome {
+    position: relative;
     display: flex;
     height: 100%;
     overflow-y: auto;

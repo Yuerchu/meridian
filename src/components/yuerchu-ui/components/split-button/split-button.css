@@ -18,18 +18,13 @@
     --ui-split-button-radius: calc(var(--radius-control) + 2px);
   }
 
-  .ui-split-button[data-variant="secondary"] {
-    box-shadow: var(--shadow-resting);
-  }
-
-  .ui-split-button[data-variant="secondary"][data-disabled] {
-    box-shadow: none;
-  }
-
   .ui-split-button > .ui-button {
-    --ui-button-shadow: none;
-
     position: relative;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard),
+      border-radius var(--dur-fast) var(--ease-standard);
   }
 
   .ui-split-button > .ui-split-button__action {
@@ -50,7 +45,7 @@
     margin-inline-start: -1px;
   }
 
-  /* 主变体两半无边框，靠内部 1px 分隔线区分主操作与下拉触发区 */
+  /* 主变体两半无边框，靠内部 1px 分隔线区分主操作与下拉触发区；推开瞬间淡出避免悬空 */
   .ui-split-button[data-variant="primary"] > .ui-split-button__trigger::before {
     content: "";
     position: absolute;
@@ -59,6 +54,11 @@
     width: 1px;
     background: var(--ui-split-button-divider);
     pointer-events: none;
+    transition: opacity var(--dur-fast) var(--ease-standard);
+  }
+
+  .ui-split-button[data-variant="primary"] > .ui-split-button__trigger:is([data-ripple-origin], [data-ripple-wave])::before {
+    opacity: 0;
   }
 
   .ui-split-button[data-variant="primary"] > .ui-split-button__trigger[data-disabled]:not([data-pending])::before {
@@ -72,9 +72,32 @@
     z-index: 1;
   }
 
-  /* 拼接状态下按下不缩放，避免两半之间露缝 */
+  /* 拼接状态下按下不缩放，改为沿接缝把另一半向外弹开再回弹 */
   .ui-split-button > .ui-button[data-pressed]:not([data-disabled]) {
     transform: none;
+  }
+
+  .ui-split-button > .ui-button[data-ripple-origin] {
+    z-index: 2;
+  }
+
+  .ui-split-button[data-variant="secondary"] > .ui-button[data-ripple-origin] {
+    --ui-button-border: var(--border-control);
+  }
+
+  .ui-split-button[data-variant="secondary"] > .ui-button[data-ripple-wave]:not([data-disabled]) {
+    --ui-button-border: var(--border-hover);
+  }
+
+  /* 推开瞬间两半露出的接缝角微微柔化，松手弹簧回位恢复无缝拼接 */
+  .ui-split-button > .ui-split-button__action:is([data-ripple-origin], [data-ripple-wave]) {
+    border-start-end-radius: calc(var(--radius-item) * 0.4);
+    border-end-end-radius: calc(var(--radius-item) * 0.4);
+  }
+
+  .ui-split-button > .ui-split-button__trigger:is([data-ripple-origin], [data-ripple-wave]) {
+    border-start-start-radius: calc(var(--radius-item) * 0.4);
+    border-end-start-radius: calc(var(--radius-item) * 0.4);
   }
 
   /* 菜单展开时右侧触发区保持按压深色，与左侧主操作形成清晰区分 */
@@ -83,7 +106,7 @@
   }
 
   .ui-split-button__chevron {
-    transition: transform var(--dur-fast) var(--ease-standard);
+    transition: transform var(--dur-spring) var(--ease-spring);
   }
 
   .ui-split-button__trigger[aria-expanded="true"] .ui-split-button__chevron {
@@ -93,5 +116,10 @@
   /* 整组禁用时保留次按钮的边界，整条轮廓不断 */
   .ui-split-button[data-variant="secondary"] > .ui-button[data-disabled]:not([data-pending]) {
     --ui-button-border: var(--border);
+    --ui-button-shadow: none;
+  }
+
+  .ui-split-button[data-disabled] > .ui-button {
+    --ui-button-shadow: none;
   }
 }

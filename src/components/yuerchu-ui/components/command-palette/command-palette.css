@@ -94,6 +94,7 @@
 
   /* ---------- 结果 ---------- */
   .ui-command-palette__list {
+    position: relative;
     flex: 1;
     min-height: 0;
     padding: var(--ui-popover-padding);

@@ -68,6 +68,7 @@
   /* The soft keyboard does not shrink the visual viewport here, so its height
      is added as bottom padding for the last row to scroll clear of it. */
   .m-inbox__list {
+    position: relative;
     display: flex;
     min-height: 0;
     flex: 1;

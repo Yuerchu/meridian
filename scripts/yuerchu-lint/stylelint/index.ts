@@ -19,6 +19,7 @@ import noVh from "./rules/no-vh.ts";
 import radiusToken from "./rules/radius-token.ts";
 import scrollbar from "./rules/scrollbar.ts";
 import scrollbarGutter from "./rules/scrollbar-gutter.ts";
+import scrollContainingBlock from "./rules/scroll-containing-block.ts";
 import spacingToken from "./rules/spacing-token.ts";
 import stateDataAttr from "./rules/state-data-attr.ts";
 import zIndexToken from "./rules/z-index-token.ts";
@@ -46,6 +47,7 @@ export const plugins = [
   radiusToken,
   scrollbar,
   scrollbarGutter,
+  scrollContainingBlock,
   spacingToken,
   stateDataAttr,
   zIndexToken,

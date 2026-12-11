@@ -26,6 +26,7 @@
   }
 
   .m-remote-picker__list {
+    position: relative;
     min-height: 12rem;
     max-height: 22rem;
     overflow-y: auto;

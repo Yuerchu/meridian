@@ -12,6 +12,7 @@
   /* overflow-anchor: none lets the scroller own the scroll position instead of
      letting the browser nudge scrollTop on fractional row heights. */
   .m-message-scroller__viewport {
+    position: relative;
     width: 100%;
     height: 100%;
     min-height: 0;

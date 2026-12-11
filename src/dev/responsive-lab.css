@@ -6,6 +6,7 @@
   }
 
   .m-dev-responsive-frame {
+    position: relative;
     height: 100svh;
     overflow-y: auto;
     scrollbar-gutter: stable;
@@ -45,6 +46,7 @@
   }
 
   .m-dev-responsive-lab__controls {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
@@ -80,6 +82,7 @@
   }
 
   .m-dev-responsive-lab__stage {
+    position: relative;
     min-width: 0;
     flex: 1;
     overflow: auto;

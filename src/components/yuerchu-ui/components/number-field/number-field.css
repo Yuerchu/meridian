@@ -1,25 +1,79 @@
 @layer components {
-  /* 尺寸、输入框样式沿用 .ui-text-field / .ui-input（text-field.css），这里只加右侧的 −、+ 按钮 */
   .ui-number-field {
     --ui-number-step-inset: var(--space-1);
     --ui-number-step-size: calc(var(--ui-input-height) - 2 * var(--ui-number-step-inset));
   }
 
-  .ui-number-field .ui-input {
-    padding-inline-end: calc(2 * var(--ui-number-step-size) + 1px + var(--ui-number-step-inset) + var(--space-2));
-    font-variant-numeric: tabular-nums;
-  }
-
-  .ui-number-field__steppers {
-    position: absolute;
-    inset-inline-end: var(--ui-number-step-inset);
+  /* 标签行：左侧字段名，右侧边界提示（触及最小/最大值时短暂浮出） */
+  .ui-number-field__head {
     display: flex;
-    gap: 1px;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
   }
 
+  .ui-number-field__limit {
+    flex-shrink: 0;
+    color: var(--text-secondary);
+    font: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* 三段一体化外框：[ − | 居中数值与前后缀 | + ] */
+  .ui-number-field__control {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    height: var(--ui-input-height);
+    padding: 0 var(--ui-number-step-inset);
+    border: 1px solid var(--border-control);
+    border-radius: var(--ui-input-radius);
+    background: var(--surface);
+    transition:
+      border-color var(--dur-fast) var(--ease-standard),
+      box-shadow var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .ui-number-field__control[data-hovered]:not([data-disabled]) {
+    border-color: var(--border-control-hover);
+  }
+
+  .ui-number-field__control[data-focus-within]:not([data-disabled]),
+  .ui-number-field__control[data-scrubbing]:not([data-disabled]) {
+    border-color: var(--accent);
+    box-shadow: var(--focus-glow);
+  }
+
+  .ui-number-field__control[data-invalid],
+  .ui-number-field__control[data-warn],
+  .ui-number-field__control[data-strain] {
+    border-color: var(--danger);
+  }
+
+  .ui-number-field__control[data-invalid][data-focus-within],
+  .ui-number-field__control[data-warn][data-focus-within],
+  .ui-number-field__control[data-strain][data-focus-within] {
+    box-shadow: 0 0 0 3px var(--danger-bg);
+  }
+
+  .ui-number-field__control[data-disabled] {
+    border-color: var(--border);
+    background: var(--surface-muted);
+    cursor: not-allowed;
+  }
+
+  .ui-number-field__control[data-readonly]:not([data-disabled]) {
+    background: var(--surface-sunken);
+  }
+
+  /* 左右步进按钮 */
   .ui-number-field__step {
     display: inline-grid;
     place-items: center;
+    flex: none;
     box-sizing: border-box;
     width: var(--ui-number-step-size);
     height: var(--ui-number-step-size);
@@ -31,11 +85,20 @@
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
+    user-select: none;
+    touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     transition:
       color var(--dur-fast) var(--ease-standard),
       background-color var(--dur-fast) var(--ease-standard),
+      opacity var(--dur-fast) var(--ease-standard),
       transform var(--dur-fast) var(--ease-standard);
+  }
+
+  .ui-number-field__step-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .ui-number-field__step svg {
@@ -43,13 +106,18 @@
     height: var(--icon-size);
   }
 
-  .ui-number-field__step[data-hovered]:not([data-disabled]) {
+  .ui-number-field__step[data-hovered]:not([data-disabled], [data-limit]) {
     background: var(--surface-muted);
     color: var(--text);
   }
 
-  .ui-number-field__step[data-pressed]:not([data-disabled]) {
+  .ui-number-field__step[data-pressed]:not([data-disabled], [data-limit]) {
     transform: scale(var(--press-scale));
+  }
+
+  .ui-number-field__step[data-limit]:not([data-disabled]) {
+    color: var(--text-muted);
+    opacity: 0.55;
   }
 
   .ui-number-field__step[data-disabled] {
@@ -57,29 +125,157 @@
     cursor: not-allowed;
   }
 
-  @media (forced-colors: active) {
-    .ui-number-field__step[data-disabled] {
-      color: GrayText;
-    }
+  /* 中间数值区：水平居中，允许橡皮筋位移与垂直滚轮裁剪 */
+  .ui-number-field__value-wrap {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 0 var(--space-1);
+    cursor: text;
   }
 
-  /* 有前后缀时（边框在外层，见 text-field.css）：−、+ 按钮排在后缀后面，不再叠在输入框上 */
-  .ui-text-field__control[data-has-affix] .ui-number-field__steppers {
-    position: static;
-    flex: none;
-    margin-inline-end: var(--ui-number-step-inset);
+  .ui-number-field__control[data-disabled] .ui-number-field__value-wrap {
+    cursor: not-allowed;
   }
 
-  .ui-number-field .ui-text-field__control[data-has-affix] .ui-input {
-    padding-inline-end: var(--space-2);
+  .ui-number-field__value {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    font: var(--text-body);
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    will-change: transform;
   }
 
-  .ui-number-field .ui-text-field__control[data-has-affix] .ui-input:has(+ .ui-text-field__affix) {
-    padding-inline-end: var(--space-1);
+  .ui-number-field[data-size="sm"] .ui-number-field__value {
+    font: var(--text-small);
   }
 
-  .ui-number-field .ui-text-field__affix[data-side="end"] {
-    padding-inline-end: var(--space-2);
+  .ui-number-field__control[data-disabled] .ui-number-field__value {
+    color: var(--text-muted);
+  }
+
+  /* 数值与前后缀紧凑相邻 */
+  .ui-number-field__affix {
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    color: var(--text-secondary);
+    font: inherit;
+  }
+
+  .ui-number-field__affix[data-side="start"] {
+    padding-inline: 0 var(--space-1);
+  }
+
+  .ui-number-field__affix[data-side="end"] {
+    padding-inline: var(--space-1) 0;
+  }
+
+  .ui-number-field__affix-char {
+    display: inline-flex;
+    overflow: hidden;
+    white-space: pre;
+  }
+
+  /* 数值网格：mirror 撑开精确宽度，display 展示滚轮，原生 input 叠在正上方负责编辑与无障碍 */
+  .ui-number-field__number {
+    position: relative;
+    display: inline-grid;
+    align-items: center;
+    justify-items: center;
+    min-width: 1ch;
+    max-width: 100%;
+  }
+
+  .ui-number-field__mirror {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    white-space: pre;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    padding: 0 var(--space-1);
+  }
+
+  .ui-number-field__display {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .ui-number-field__display[data-hidden] {
+    visibility: hidden;
+  }
+
+  .ui-number-field__column {
+    position: relative;
+    display: inline-flex;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .ui-number-field__sizer {
+    visibility: hidden;
+    user-select: none;
+  }
+
+  .ui-number-field__glyph {
+    position: absolute;
+    inset-inline: 0;
+    display: inline-flex;
+    justify-content: center;
+  }
+
+  .ui-number-field__symbol {
+    display: inline-flex;
+    justify-content: center;
+    overflow: hidden;
+    white-space: pre;
+  }
+
+  /* 覆盖 .ui-input 外框样式，与滚轮文字逐像素重合 */
+  .ui-number-field .ui-number-field__input {
+    grid-area: 1 / 1;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    padding: 0 var(--space-1);
+    border-color: transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    text-align: center;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    color: transparent;
+    caret-color: var(--text);
+  }
+
+  .ui-number-field .ui-number-field__input:is([data-focused], [data-focus-within], [data-hovered]:not([data-disabled]), [data-invalid], [data-disabled]) {
+    border-color: transparent;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .ui-number-field__number[data-editing] .ui-number-field__input,
+  .ui-number-field__number[data-empty] .ui-number-field__input {
+    color: var(--text);
+  }
+
+  .ui-number-field__control[data-disabled] .ui-number-field__number[data-editing] .ui-number-field__input,
+  .ui-number-field__control[data-disabled] .ui-number-field__number[data-empty] .ui-number-field__input {
+    color: var(--text-muted);
   }
 
   /* 可以拖的标签：左右箭头光标；触屏上横向拖不触发页面滚动 */
@@ -91,5 +287,20 @@
 
   .ui-number-field__scrub[data-scrubbing] {
     color: var(--text);
+  }
+
+  @media (forced-colors: active) {
+    .ui-number-field__step[data-disabled],
+    .ui-number-field__step[data-limit] {
+      color: GrayText;
+      opacity: 1;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .ui-number-field__value,
+    .ui-number-field[data-size="sm"] .ui-number-field__value {
+      font: var(--text-body-lg);
+    }
   }
 }

@@ -6,6 +6,7 @@
     --ui-scroll-overflow-start: 0px;
     --ui-scroll-overflow-end: 0px;
 
+    position: relative;
     min-width: 0;
     min-height: 0;
     overscroll-behavior: contain;

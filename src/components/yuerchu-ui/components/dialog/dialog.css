@@ -116,6 +116,7 @@
     gap: var(--space-4);
     min-height: 0;
     padding: var(--ui-dialog-padding);
+    /* stylelint-disable-next-line ui/css-scroll-containing-block -- 关闭按钮 .ui-dialog__close 需相对外层 .ui-dialog 固定在右上角，正文由 .ui-dialog__body 建立包含块 */
     overflow: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
@@ -189,6 +190,7 @@
   }
 
   .ui-dialog__body {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);

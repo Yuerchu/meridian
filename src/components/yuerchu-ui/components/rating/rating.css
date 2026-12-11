@@ -27,6 +27,16 @@
     height: var(--ui-rating-cell);
   }
 
+  /* 整颗星的视觉容器：焦点环框住整颗星，避免半星模式下把焦点框劈成竖条 */
+  .ui-rating__visual {
+    display: inline-grid;
+    place-items: center;
+    width: var(--control-sm);
+    height: var(--control-sm);
+    border-radius: var(--radius-item);
+    transition: transform var(--dur-spring) var(--ease-spring);
+  }
+
   .ui-rating__star {
     position: relative;
     display: inline-block;
@@ -39,13 +49,18 @@
     display: block;
     width: var(--icon-lg);
     height: var(--icon-lg);
-    stroke: currentColor;
     stroke-width: 1.5;
     stroke-linejoin: round;
   }
 
   .ui-rating__outline {
     fill: none;
+    stroke: var(--text-muted);
+    transition: stroke var(--dur-fast) var(--ease-standard);
+  }
+
+  .ui-rating__star[data-filled] .ui-rating__outline {
+    stroke: currentColor;
   }
 
   .ui-rating__fill {
@@ -53,10 +68,12 @@
     inset-block: 0;
     inset-inline-start: 0;
     overflow: hidden;
+    transition: width var(--dur-fast) var(--ease-standard);
   }
 
   .ui-rating__fill svg {
     fill: currentColor;
+    stroke: currentColor;
   }
 
   .ui-rating__fill:dir(rtl) svg {
@@ -66,8 +83,8 @@
   .ui-rating__option {
     position: absolute;
     inset: 0;
-    border-radius: var(--radius-item);
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .ui-rating__option[data-half="start"] {
@@ -78,11 +95,16 @@
     inset-inline-start: 50%;
   }
 
-  .ui-rating__option[data-hovered]:not([data-disabled]) {
-    background: var(--surface-inset);
+  /* 悬停半星或整星时，直接由星形实时填充预览 + 轻盈放大反馈（不再在半格上画竖条阴影）；减弱动效下 --press-scale=1 自动归零 */
+  .ui-rating__cell:has(.ui-rating__option[data-hovered]:not([data-disabled])) .ui-rating__visual {
+    transform: scale(calc(1 + (1 - var(--press-scale)) * 4.5));
   }
 
-  .ui-rating__option[data-focus-visible] {
+  .ui-rating__cell:has(.ui-rating__option[data-pressed]:not([data-disabled])) .ui-rating__visual {
+    transform: scale(var(--press-scale));
+  }
+
+  .ui-rating__cell:has(.ui-rating__option[data-focus-visible]) .ui-rating__visual {
     outline: var(--focus-ring);
     outline-offset: var(--focus-ring-offset);
   }
@@ -99,6 +121,11 @@
     color: var(--text-secondary);
     font: var(--text-body);
     font-variant-numeric: tabular-nums;
+    transition: color var(--dur-fast) var(--ease-standard);
+  }
+
+  .ui-rating__value[data-previewing] {
+    color: var(--text);
   }
 
   @media (pointer: coarse) {
@@ -108,8 +135,10 @@
   }
 
   @media (forced-colors: active) {
-    .ui-rating__star {
+    .ui-rating__star,
+    .ui-rating__outline {
       color: CanvasText;
+      stroke: CanvasText;
     }
   }
 }

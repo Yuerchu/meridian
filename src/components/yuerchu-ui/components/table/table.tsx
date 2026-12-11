@@ -562,7 +562,7 @@ function ResizerGrip({ id, isHovered, isFocusVisible, isResizing }: { id: Key; i
   const shrink = textDirection === "rtl" ? "end" : "start";
   const grow = textDirection === "rtl" ? "start" : "end";
   const limit = width <= layout.getColumnMinWidth(id) ? shrink : width >= layout.getColumnMaxWidth(id) ? grow : undefined;
-  return <ResizeGrip isVisible={isHovered || isFocusVisible} isActive={isResizing} isFocusVisible={isFocusVisible} direction={direction} limit={limit} />;
+  return <ResizeGrip size="sm" isVisible={isHovered || isFocusVisible} isActive={isResizing} isDragging={isResizing} isFocusVisible={isFocusVisible} direction={direction} limit={limit} />;
 }
 
 export interface TableBodyProps<T extends object> extends AriaTableBodyProps<T> {}

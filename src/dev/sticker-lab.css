@@ -21,6 +21,7 @@
   }
 
   .m-dev-sticker-lab__scroller {
+    position: relative;
     min-height: 0;
     flex: 1;
     overflow-y: auto;

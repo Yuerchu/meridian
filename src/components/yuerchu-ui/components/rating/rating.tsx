@@ -53,20 +53,25 @@ export interface RatingProps {
   className?: string;
 }
 
+const STAR_PATH = "M12 2 15 8.5 22 9.5 17 14.5 18.2 22 12 18.5 5.8 22 7 14.5 2 9.5 9 8.5Z";
+
 // 星形仅作视觉装饰，不参与键盘焦点与读屏播报。
 function Star({ amount }: { amount: number }) {
-  const shape = "M12 2 15 8.5 22 9.5 17 14.5 18.2 22 12 18.5 5.8 22 7 14.5 2 9.5 9 8.5Z";
   return (
-    <span className="ui-rating__star" aria-hidden="true">
-      <svg className="ui-rating__outline" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d={shape} /></svg>
+    <span className="ui-rating__star" data-filled={amount > 0 || undefined} aria-hidden="true">
+      <svg className="ui-rating__outline" viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+        <path d={STAR_PATH} />
+      </svg>
       <span className="ui-rating__fill" style={{ width: `${amount * 100}%` }}>
-        <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d={shape} /></svg>
+        <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+          <path d={STAR_PATH} />
+        </svg>
       </span>
     </span>
   );
 }
 
-/** 基于单选组实现星级评分，支持 Tab 进出、方向键选择以及半星拆分为左右两个选项。 */
+/** 基于单选组实现星级评分，支持 Tab 进出、方向键选择、悬停实时预览以及半星拆分为左右两个选项。 */
 export function Rating({
   label,
   "aria-label": ariaLabel,
@@ -84,17 +89,23 @@ export function Rating({
   const t = useStrings(ratingStrings);
   const format = useNumberFormatter({ maximumFractionDigits: 1 });
   const [own, setOwn] = useState(defaultValue);
+  const [hovered, setHovered] = useState<number | null>(null);
   if (!Number.isInteger(maxValue) || maxValue < 1 || maxValue > 10) {
     throw new Error("Rating maxValue must be an integer between 1 and 10.");
   }
   const raw = value ?? own;
   const bounded = Number.isFinite(raw) ? Math.min(maxValue, Math.max(0, raw)) : 0;
   const current = isReadOnly ? bounded : Math.round(bounded / step) * step;
+  const preview = !isReadOnly && !isDisabled ? hovered : null;
+  const displayed = preview ?? current;
   const text = current === 0 ? t.empty : t.score({ value: format.format(current), max: maxValue });
-  const stars = Array.from({ length: maxValue }, (_, i) => Math.min(1, Math.max(0, current - i)));
+  const stars = Array.from({ length: maxValue }, (_, i) => Math.min(1, Math.max(0, displayed - i)));
   const change = (next: number) => {
     setOwn(next);
     onChange?.(next);
+  };
+  const setHoverOption = (score: number, active: boolean) => {
+    setHovered((prev) => (active ? score : prev === score ? null : prev));
   };
   const classes = className ? `ui-rating ${className}` : "ui-rating";
   if (isReadOnly) {
@@ -102,9 +113,15 @@ export function Rating({
       <div className={classes} data-readonly="">
         {label ? <span className="ui-label">{label}</span> : null}
         <span role="img" aria-label={`${ariaLabel ?? (typeof label === "string" ? label : t.label)}: ${text}`}>
-          <span className="ui-rating__stars">{stars.map((amount, i) => <Star key={i} amount={amount} />)}</span>
+          <span className="ui-rating__stars">
+            {stars.map((amount, i) => (
+              <Star key={i} amount={amount} />
+            ))}
+          </span>
         </span>
-        <span className="ui-rating__value" aria-hidden="true">{format.format(current)} / {maxValue}</span>
+        <span className="ui-rating__value" aria-hidden="true">
+          {format.format(current)} / {maxValue}
+        </span>
       </div>
     );
   }
@@ -123,13 +140,16 @@ export function Rating({
       <div className="ui-rating__stars">
         {stars.map((amount, i) => (
           <span className="ui-rating__cell" key={i}>
-            <Star amount={amount} />
+            <span className="ui-rating__visual" aria-hidden="true">
+              <Star amount={amount} />
+            </span>
             {step === 0.5 ? (
               <Radio
                 value={String(i + 0.5)}
                 aria-label={t.score({ value: format.format(i + 0.5), max: maxValue })}
                 className="ui-rating__option"
                 data-half="start"
+                onHoverChange={(active) => setHoverOption(i + 0.5, active)}
               />
             ) : null}
             <Radio
@@ -137,13 +157,18 @@ export function Rating({
               aria-label={t.score({ value: format.format(i + 1), max: maxValue })}
               className="ui-rating__option"
               data-half={step === 0.5 ? "end" : null}
+              onHoverChange={(active) => setHoverOption(i + 1, active)}
             />
           </span>
         ))}
       </div>
-      <span className="ui-rating__value" aria-hidden="true">{format.format(current)} / {maxValue}</span>
+      <span className="ui-rating__value" data-previewing={preview !== null || undefined} aria-hidden="true">
+        {format.format(displayed)} / {maxValue}
+      </span>
       {allowsClear && current > 0 ? (
-        <Button variant="ghost" size="sm" isDisabled={isDisabled} onPress={() => change(0)}>{t.clear}</Button>
+        <Button variant="ghost" size="sm" isDisabled={isDisabled} onPress={() => change(0)}>
+          {t.clear}
+        </Button>
       ) : null}
     </RadioGroup>
   );

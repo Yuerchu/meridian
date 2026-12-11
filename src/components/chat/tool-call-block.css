@@ -166,6 +166,7 @@
   }
 
   .m-tool-call-block__ask-result-scroll {
+    position: relative;
     max-height: 10rem;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -274,6 +275,7 @@
   }
 
   .m-tool-call-block__plain-text {
+    position: relative;
     max-height: 18rem;
     overflow: auto;
     overscroll-behavior: contain;
@@ -302,6 +304,7 @@
   }
 
   .m-tool-call-block__scroll-lg {
+    position: relative;
     max-height: 18rem;
     overflow: auto;
     overscroll-behavior: contain;
@@ -362,6 +365,7 @@
   }
 
   .m-tool-call-block__list-scroll {
+    position: relative;
     max-height: 18rem;
     overflow: auto;
     overscroll-behavior: contain;
@@ -420,6 +424,7 @@
   }
 
   .m-tool-call-block__command-scroll {
+    position: relative;
     max-height: 12rem;
     overflow: auto;
     overscroll-behavior: contain;
@@ -517,6 +522,7 @@
   }
 
   .m-tool-call-block__args-list-value[data-kind='string'] {
+    position: relative;
     max-height: 12rem;
     overflow: auto;
     overscroll-behavior: contain;
@@ -703,6 +709,7 @@
   }
 
   .m-tool-call-block__exit-plan-body {
+    position: relative;
     max-height: 24rem;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -859,6 +866,7 @@
   }
 
   .m-tool-call-block__card-outcome-detail {
+    position: relative;
     max-height: 10rem;
     overflow-y: auto;
     overscroll-behavior: contain;
