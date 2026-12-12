@@ -13,6 +13,8 @@ import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
 import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
 import { ModelIcon } from '@/components/ui/model-icon'
 import { SettingsHeader, SettingsPane, SettingsSelect, SettingsSkeleton } from '../primitives'
+import { ModelsDevBatchDrawer } from './models-dev-batch-drawer'
+import { ModelsDevSyncCard } from './models-dev-sync-card'
 import type {
   CapabilityDomain,
   LogicalModelInfoResponse,
@@ -151,6 +153,7 @@ export function ModelsSettings() {
   const [attachModelId, setAttachModelId] = useState('')
   const [attachProtocol, setAttachProtocol] = useState<string>(AUTO_PROTOCOL)
   const [attaching, setAttaching] = useState(false)
+  const [batchOpen, setBatchOpen] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
@@ -390,6 +393,7 @@ export function ModelsSettings() {
       )}
 
       <div data-slot="models-settings-list" className="m-models-settings">
+        <ModelsDevSyncCard onSynced={refresh} onOpenBatch={() => setBatchOpen(true)} />
         <SegmentedControl
           aria-label={t('settings.models.domainFilter')}
           selectedKey={domainFilter}
@@ -627,6 +631,8 @@ export function ModelsSettings() {
           />
         </div>
       </Drawer>
+
+      <ModelsDevBatchDrawer isOpen={batchOpen} onOpenChange={setBatchOpen} providerId={null} onApplied={refresh} />
 
       {confirmDialog}
     </SettingsPane>

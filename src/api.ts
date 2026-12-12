@@ -185,6 +185,16 @@ import type {
   ModelDeploymentUpdateRequest,
   ModelProfileInfoResponse,
   ModelProfileListResponse,
+  ModelsDevBatchApplyRequest,
+  ModelsDevBatchApplyResponse,
+  ModelsDevBatchPreviewRequest,
+  ModelsDevBatchPreviewResponse,
+  ModelsDevConfigUpdateRequest,
+  ModelsDevModelFetchRequest,
+  ModelsDevModelLookupResponse,
+  ModelsDevStatusInfoResponse,
+  ModelsDevSyncReportResponse,
+  ModelsDevSyncRequest,
   PendingApprovalListResponse,
   PlanDocumentInfoResponse,
   PlanFileConflictResolveRequest,
@@ -430,6 +440,19 @@ export const api = {
     switchProfile: (request: ModelDeploymentProfileSwitchRequest) =>
       invoke<ModelConfigInfoResponse>('switch_model_deployment_profile', { request }),
     delete: (request: ModelDeploymentDeleteRequest) => invoke<void>('delete_model_deployment', { request }),
+  },
+
+  modelsDev: {
+    getStatus: () => invoke<ModelsDevStatusInfoResponse>('get_models_dev_status'),
+    setConfig: (request: ModelsDevConfigUpdateRequest) =>
+      invoke<ModelsDevStatusInfoResponse>('set_models_dev_config', { request }),
+    sync: (request: ModelsDevSyncRequest) => invoke<ModelsDevSyncReportResponse>('invoke_models_dev_sync', { request }),
+    fetchModel: (request: ModelsDevModelFetchRequest) =>
+      invoke<ModelsDevModelLookupResponse>('fetch_models_dev_model', { request }),
+    fetchBatchPreview: (request: ModelsDevBatchPreviewRequest) =>
+      invoke<ModelsDevBatchPreviewResponse>('fetch_models_dev_batch_preview', { request }),
+    applyBatchPrices: (request: ModelsDevBatchApplyRequest) =>
+      invoke<ModelsDevBatchApplyResponse>('update_models_dev_batch_prices', { request }),
   },
 
   projects: {

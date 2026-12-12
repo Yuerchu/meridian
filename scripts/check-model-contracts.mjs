@@ -115,6 +115,7 @@ const REQUIRED_FILES = [
   'src-tauri/src/commands/memory.rs',
   'src-tauri/src/commands/message.rs',
   'src-tauri/src/commands/model_config.rs',
+  'src-tauri/src/commands/models_dev.rs',
   'src-tauri/src/commands/preference.rs',
   'src-tauri/src/commands/project.rs',
   'src-tauri/src/commands/provider.rs',

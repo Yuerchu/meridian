@@ -23,6 +23,14 @@ vi.mock('@/api', () => ({
     assistants: {
       list: vi.fn(),
     },
+    modelsDev: {
+      getStatus: vi.fn(),
+      setConfig: vi.fn(),
+      sync: vi.fn(),
+      fetchModel: vi.fn(),
+      fetchBatchPreview: vi.fn(),
+      applyBatchPrices: vi.fn(),
+    },
   },
 }))
 
@@ -428,6 +436,66 @@ describe('ModelPage', () => {
         expect.objectContaining({
           profile: expect.objectContaining({
             capability_overrides: { supported_efforts: ['low', 'max'], default_effort: 'max' },
+          }),
+        }),
+      ),
+    )
+  })
+
+  it('prefills limits, prices, and tiers from models.dev into the draft without saving immediately', async () => {
+    const user = userEvent.setup()
+    mockApi.modelsDev.fetchModel.mockResolvedValue({
+      snapshot_version: 'snap-1',
+      snapshot_fetched_at: 1_700_000_000_000,
+      provider_catalog_id: 'deepseek',
+      candidates: [
+        {
+          models_dev_provider_id: 'deepseek',
+          models_dev_model_id: 'm1',
+          display_name: 'DeepSeek Flash',
+          match_kind: 'provider_exact',
+          context_window: 1_048_576,
+          max_output_tokens: 393_216,
+          input_price: '0.15' as never,
+          output_price: '0.6' as never,
+          cache_read_price: '0.003' as never,
+          cache_write_price: null,
+          pricing_tiers: [],
+        },
+      ],
+    })
+
+    renderPage()
+    const fetchBtn = await screen.findByRole('button', { name: i18n.t('settings.modelsDev.fetchButton') })
+    await user.click(fetchBtn)
+
+    await waitFor(() =>
+      expect(mockApi.modelsDev.fetchModel).toHaveBeenCalledWith({
+        provider_id: 'p1',
+        model_id: 'm1',
+        query: null,
+        force_refresh: false,
+      }),
+    )
+
+    const confirmBtn = await screen.findByRole('button', { name: i18n.t('settings.modelsDev.applyToForm') })
+    await user.click(confirmBtn)
+
+    // Prefilling only updates the form draft and must NOT save to DB yet.
+    expect(mockApi.modelConfigs.set).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+    await waitFor(() =>
+      expect(mockApi.modelConfigs.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            context_window: 1_048_576,
+            compact_threshold: safeThreshold(1_048_576, 393_216),
+            max_output_tokens: 393_216,
+            input_price: '0.15',
+            output_price: '0.6',
+            cache_read_price: '0.003',
+            cache_write_price: null,
           }),
         }),
       ),

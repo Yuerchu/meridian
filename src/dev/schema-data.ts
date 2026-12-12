@@ -688,6 +688,13 @@ const RAW_TABLES: RawTable[] = [
         '多通道切换策略（sticky_manual / auto_failover_stateless / user_opt_in_failover）',
       ],
       ['is_archived', 'INTEGER', ['NN'], '0', '软归档标记（0/1），逻辑模型独立存在不随通道删空而自动销毁'],
+      [
+        'pricing_source',
+        'TEXT',
+        ['NULL'],
+        'NULL',
+        '基础价格来源（<code>manual</code> | <code>models_dev</code>，m0028）。NULL 表示未定价或迁移前的存量行，批量预览时保守推断',
+      ],
     ],
     rels: [
       '被 <code>model_configs.profile_id</code> 引用，<b>没有 ON DELETE</b>：还有模型指着的档案不许删，没有档案的配置也跑不了一轮（没有窗口）。',

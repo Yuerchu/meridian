@@ -2,7 +2,7 @@ import './provider-page.css'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { open as dialogOpen } from '@tauri-apps/plugin-dialog'
-import { Bin, Key, Plus, RefreshCw } from '@keyline-icons/react/two-tone'
+import { Bin, Key, ListChecks, Plus, RefreshCw } from '@keyline-icons/react/two-tone'
 import { DataTable, type DataTableColumn } from '@/components/yuerchu-ui/components/data-table/data-table'
 import { Drawer } from '@/components/yuerchu-ui/components/drawer/drawer'
 import { Spinner } from '@/components/yuerchu-ui/components/spinner/spinner'
@@ -40,6 +40,7 @@ import {
   usesVertexServiceAccount,
 } from './catalog'
 import { isPriced } from './pricing'
+import { ModelsDevBatchDrawer } from '../models/models-dev-batch-drawer'
 import { LocalModelSettings } from './local-model-settings'
 import { isRemote } from '@/lib/transport'
 import type {
@@ -256,6 +257,7 @@ function ProviderEditor({
   const [modelConfigs, setModelConfigs] = useState<Map<string, ModelConfigInfoResponse>>(new Map())
   const [modelFilter, setModelFilter] = useState('')
   const [addingModel, setAddingModel] = useState(false)
+  const [batchPricingOpen, setBatchPricingOpen] = useState(false)
   const [newModelId, setNewModelId] = useState('')
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
   /** Above this many, a filter box appears. */
@@ -1370,6 +1372,17 @@ function ProviderEditor({
             {t('settings.provider.models')}
           </SettingsSectionLabel>
           <div data-slot="provider-models-actions" className="m-provider-page__models-actions">
+            {modelConfigs.size > 0 && (
+              <Button
+                data-slot="provider-models-batch-price-btn"
+                size="sm"
+                icon={<ListChecks />}
+                variant="secondary"
+                onPress={() => setBatchPricingOpen(true)}
+              >
+                {t('settings.modelsDev.batchProviderButton')}
+              </Button>
+            )}
             <Button size="sm" icon={<Plus />} variant="secondary" onPress={() => setAddingModel(true)}>
               {t('settings.provider.addModel')}
             </Button>
@@ -1464,6 +1477,13 @@ function ProviderEditor({
             description={t('settings.provider.addModelHint')}
           />
         </Drawer>
+        <ModelsDevBatchDrawer
+          isOpen={batchPricingOpen}
+          onOpenChange={setBatchPricingOpen}
+          providerId={provider.id}
+          providerName={provider.name}
+          onApplied={loadModelConfigs}
+        />
         {allModels.length === 0 && !fetchingModels && !modelsError && (
           <p data-slot="provider-models-hint" className="m-provider-page__note">
             {t('settings.provider.fetchModelsHint')}

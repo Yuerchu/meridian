@@ -26,6 +26,7 @@ pub mod media_gen;
 pub mod memory;
 pub mod message;
 pub mod model_config;
+pub mod models_dev;
 pub mod notify;
 pub mod plan_review;
 pub mod preference;

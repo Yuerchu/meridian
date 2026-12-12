@@ -226,6 +226,23 @@ macro_rules! with_all_commands {
                 request: $crate::commands::model_config::ModelDeploymentDeleteRequest,
             ),
 
+            async commands::models_dev => get_models_dev_status(),
+            async commands::models_dev => set_models_dev_config(
+                request: $crate::commands::models_dev::ModelsDevConfigUpdateRequest,
+            ),
+            async commands::models_dev => invoke_models_dev_sync(
+                request: $crate::commands::models_dev::ModelsDevSyncRequest,
+            ),
+            async commands::models_dev => fetch_models_dev_model(
+                request: $crate::commands::models_dev::ModelsDevModelFetchRequest,
+            ),
+            async commands::models_dev => fetch_models_dev_batch_preview(
+                request: $crate::commands::models_dev::ModelsDevBatchPreviewRequest,
+            ),
+            async commands::models_dev => update_models_dev_batch_prices(
+                request: $crate::commands::models_dev::ModelsDevBatchApplyRequest,
+            ),
+
             async commands::media_gen => create_media_generation(
                 request: $crate::commands::media_gen::MediaGenerationCreateRequest,
             ),

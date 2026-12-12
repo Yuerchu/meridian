@@ -1,0 +1,114 @@
+@layer components {
+  .m-models-dev-batch {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .m-models-dev-batch__meta,
+  .m-models-dev-batch__toolbar,
+  .m-models-dev-batch__quick {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .m-models-dev-batch__quick {
+    justify-content: flex-start;
+  }
+
+  .m-models-dev-batch__muted {
+    margin: 0;
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-models-dev-batch__loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-block: var(--space-6);
+  }
+
+  .m-models-dev-batch__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .m-models-dev-batch__row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+  }
+
+  .m-models-dev-batch__row[data-disabled] {
+    background: var(--surface-muted);
+  }
+
+  .m-models-dev-batch__row-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  .m-models-dev-batch__row-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .m-models-dev-batch__model {
+    color: var(--text);
+    font: var(--text-body-medium);
+    overflow-wrap: anywhere;
+  }
+
+  .m-models-dev-batch__provider {
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-models-dev-batch__diff-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-3);
+    margin-block-start: var(--space-1);
+  }
+
+  .m-models-dev-batch__diff-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font: var(--text-caption);
+  }
+
+  .m-models-dev-batch__diff-label {
+    color: var(--text-secondary);
+  }
+
+  .m-models-dev-batch__diff-value {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-models-dev-batch__diff-value[data-changed] {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .m-models-dev-batch__footer-count {
+    margin-inline-end: auto;
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+}

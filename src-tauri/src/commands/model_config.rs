@@ -6,7 +6,7 @@ use crate::commands::entity_response::{
     ModelDeploymentInfoResponse, ModelPricingInfoResponse, ModelProfileInfoResponse, ModelProfileListResponse,
     ProviderCapabilityOverrides, validate_model_server_tools,
 };
-use meridian_core::db::entity::model_profile::ModelProfileChangeset;
+use meridian_core::db::entity::model_profile::{ModelProfileChangeset, PricingSource};
 use meridian_core::db::entity::{model_config, model_profile, provider};
 use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::cap::{Db, Snapshot, WriteTx};
@@ -119,9 +119,14 @@ async fn upsert_model_config_unless_plan_barrier(
         return Ok(refused);
     }
     let profile_id = new.profile_id.clone();
-    if !profile_is_new && profile_ops::get(tx, &profile_id).await?.is_none() {
-        return Ok(GuardedModelConfigMutation::ModelChanged);
-    }
+    let existing_profile = if profile_is_new {
+        None
+    } else {
+        let Some(existing) = profile_ops::get(tx, &profile_id).await? else {
+            return Ok(GuardedModelConfigMutation::ModelChanged);
+        };
+        Some(existing)
+    };
     if let Err(error) = validate_profile_overrides_against_deployments(
         tx,
         &profile_id,
@@ -135,7 +140,8 @@ async fn upsert_model_config_unless_plan_barrier(
     let saved_profile = if profile_is_new {
         profile_ops::insert(tx, profile.into_model(profile_id)).await?
     } else {
-        profile_ops::update(tx, &profile_id, profile.into_changeset()).await?
+        let existing = existing_profile.as_ref().expect("checked above");
+        profile_ops::update(tx, &profile_id, profile.into_changeset(existing)).await?
     };
     let row = config_ops::upsert(tx, new).await?;
     let count = profile_model_counts(tx)
@@ -169,7 +175,31 @@ struct ProfileWrite {
 }
 
 impl ProfileWrite {
+    fn has_any_base_price(&self) -> bool {
+        self.input_price.is_some()
+            || self.output_price.is_some()
+            || self.cache_read_price.is_some()
+            || self.cache_write_price.is_some()
+    }
+
+    fn pricing_source_for_update(&self, existing: &model_profile::Model) -> Option<PricingSource> {
+        if !self.has_any_base_price() {
+            return None;
+        }
+        let unchanged = existing.input_price == self.input_price
+            && existing.output_price == self.output_price
+            && existing.cache_read_price == self.cache_read_price
+            && existing.cache_write_price == self.cache_write_price
+            && existing.pricing_tiers == self.pricing_tiers;
+        if unchanged {
+            existing.pricing_source
+        } else {
+            Some(PricingSource::Manual)
+        }
+    }
+
     fn into_model(self, id: String) -> model_profile::Model {
+        let pricing_source = self.has_any_base_price().then_some(PricingSource::Manual);
         model_profile::Model {
             id,
             name: self.name,
@@ -192,10 +222,12 @@ impl ProfileWrite {
             icon: None,
             routing_policy: self.routing_policy,
             is_archived: SqlBool::FALSE,
+            pricing_source,
         }
     }
 
-    fn into_changeset(self) -> ModelProfileChangeset {
+    fn into_changeset(self, existing: &model_profile::Model) -> ModelProfileChangeset {
+        let pricing_source = self.pricing_source_for_update(existing);
         ModelProfileChangeset {
             name: self.name,
             capability_domain: self.capability_domain,
@@ -210,6 +242,7 @@ impl ProfileWrite {
             cache_ttl: self.cache_ttl,
             pricing_tiers: self.pricing_tiers,
             capability_overrides: self.capability_overrides,
+            pricing_source,
             updated_at: self.now,
         }
     }
@@ -948,6 +981,11 @@ pub async fn create_logical_model(
             .unwrap_or("openai_chat");
         meridian_core::provider::canonical_models::resolve_layered_capabilities(cid, proto, None, Some(raw), None)?;
     }
+    let pricing_source = (request.input_price.0.is_some()
+        || request.output_price.0.is_some()
+        || request.cache_read_price.0.is_some()
+        || request.cache_write_price.0.is_some())
+    .then_some(PricingSource::Manual);
     let row = model_profile::Model {
         id: uuid::Uuid::new_v4().to_string(),
         name: request.name.trim().to_owned(),
@@ -970,6 +1008,7 @@ pub async fn create_logical_model(
         icon: request.icon.0.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
         routing_policy: request.routing_policy,
         is_archived: SqlBool::FALSE,
+        pricing_source,
     };
     let saved = app
         .services()
@@ -1197,6 +1236,7 @@ pub async fn attach_model_deployment(
                     icon: None,
                     routing_policy,
                     is_archived: SqlBool::FALSE,
+                    pricing_source: None,
                 };
                 profile_ops::insert(tx, new_profile).await?
             };

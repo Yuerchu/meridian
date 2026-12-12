@@ -97,6 +97,11 @@ export interface DemoState {
   preferences: { [K in keyof PreferenceInfoValueByKey]: PreferenceInfoValueByKey[K] }
   serviceKeys: Set<string>
   planReview: PlanReviewInfoResponse
+  modelsDevAutoSync: boolean
+  modelsDevLastSyncAt: number | null
+  modelsDevSnapshotVersion: string | null
+  modelsDevSnapshotFetchedAt: number | null
+  modelsDevProfileSources: Record<string, 'manual' | 'models_dev'>
   /** Counter for ids minted while the page is open. */
   serial: number
 }
@@ -432,6 +437,14 @@ export function createDemoState(options: DemoOptions = {}, now = Date.now()): De
     preferences: buildPreferences(),
     serviceKeys: new Set(['tavily']),
     planReview: buildPlanReview(now),
+    modelsDevAutoSync: false,
+    modelsDevLastSyncAt: null,
+    modelsDevSnapshotVersion: null,
+    modelsDevSnapshotFetchedAt: null,
+    modelsDevProfileSources: {
+      'demo-profile-sonnet': 'models_dev',
+      'demo-profile-haiku': 'manual',
+    },
     serial: 0,
   }
 }

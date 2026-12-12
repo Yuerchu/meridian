@@ -65,6 +65,15 @@ import type {
   ModelDeploymentProfileSwitchRequest,
   ModelDeploymentUpdateRequest,
   ModelProfileInfoResponse,
+  ModelsDevBatchApplyRequest,
+  ModelsDevBatchPreviewItemInfoResponse,
+  ModelsDevBatchPreviewRequest,
+  ModelsDevConfigUpdateRequest,
+  ModelsDevModelCandidateInfoResponse,
+  ModelsDevModelFetchRequest,
+  ModelsDevPricingSourceStatus,
+  ModelsDevPricingValuesInfoResponse,
+  ModelsDevSyncRequest,
   PendingApprovalInfoResponse,
   PreferenceKey,
   ProviderCreateRequest,
@@ -1893,6 +1902,345 @@ const media: Record<string, DemoHandler> = {
   },
 }
 
+const DEMO_MODELS_DEV_URL = 'https://models.dev/api.json'
+
+const DEMO_MODELS_DEV_ENTRIES: Array<{
+  provider_id: string
+  model_id: string
+  display_name: string
+  context_window: number
+  max_output_tokens: number
+  pricing: ModelsDevPricingValuesInfoResponse
+}> = [
+  {
+    provider_id: 'anthropic',
+    model_id: 'claude-sonnet-5',
+    display_name: 'Claude Sonnet 5',
+    context_window: 1_000_000,
+    max_output_tokens: 64_000,
+    pricing: {
+      input_price: decimal('3'),
+      output_price: decimal('15'),
+      cache_read_price: decimal('0.3'),
+      cache_write_price: decimal('3.75'),
+      pricing_tiers: [
+        {
+          min_prompt_tokens: 200_000,
+          input_price: decimal('6'),
+          output_price: decimal('22.5'),
+          cache_read_price: decimal('0.6'),
+          cache_write_price: decimal('7.5'),
+          cache_write_1h_price: null,
+        },
+      ],
+    },
+  },
+  {
+    provider_id: 'anthropic',
+    model_id: 'claude-haiku-5',
+    display_name: 'Claude Haiku 5',
+    context_window: 200_000,
+    max_output_tokens: 64_000,
+    pricing: {
+      input_price: decimal('0.8'),
+      output_price: decimal('4'),
+      cache_read_price: decimal('0.08'),
+      cache_write_price: decimal('1'),
+      pricing_tiers: [],
+    },
+  },
+  {
+    provider_id: 'deepseek',
+    model_id: 'deepseek-chat',
+    display_name: 'DeepSeek Chat',
+    context_window: 128_000,
+    max_output_tokens: 8_192,
+    pricing: {
+      input_price: decimal('0.27'),
+      output_price: decimal('1.1'),
+      cache_read_price: decimal('0.07'),
+      cache_write_price: null,
+      pricing_tiers: [],
+    },
+  },
+  {
+    provider_id: 'deepseek',
+    model_id: 'deepseek-reasoner',
+    display_name: 'DeepSeek Reasoner',
+    context_window: 128_000,
+    max_output_tokens: 64_000,
+    pricing: {
+      input_price: decimal('0.55'),
+      output_price: decimal('2.19'),
+      cache_read_price: decimal('0.14'),
+      cache_write_price: null,
+      pricing_tiers: [],
+    },
+  },
+  {
+    provider_id: 'openai',
+    model_id: 'gpt-5.6',
+    display_name: 'GPT-5.6',
+    context_window: 1_050_000,
+    max_output_tokens: 128_000,
+    pricing: {
+      input_price: decimal('5'),
+      output_price: decimal('30'),
+      cache_read_price: decimal('0.5'),
+      cache_write_price: decimal('6.25'),
+      pricing_tiers: [
+        {
+          min_prompt_tokens: 272_000,
+          input_price: decimal('10'),
+          output_price: decimal('45'),
+          cache_read_price: decimal('1'),
+          cache_write_price: decimal('12.5'),
+          cache_write_1h_price: null,
+        },
+      ],
+    },
+  },
+]
+
+function ensureDemoModelsDevSnapshot(state: DemoState, forceRefresh: boolean): { version: string; fetchedAt: number } {
+  if (forceRefresh || state.modelsDevSnapshotVersion === null || state.modelsDevSnapshotFetchedAt === null) {
+    state.modelsDevSnapshotVersion = mintId(state, 'demo-mdev-snap')
+    state.modelsDevSnapshotFetchedAt = state.now
+  }
+  return { version: state.modelsDevSnapshotVersion, fetchedAt: state.modelsDevSnapshotFetchedAt }
+}
+
+function demoPricingOf(entry: (typeof DEMO_MODELS_DEV_ENTRIES)[number]): ModelsDevPricingValuesInfoResponse {
+  return {
+    ...entry.pricing,
+    pricing_tiers: entry.pricing.pricing_tiers.map((tier) => ({ ...tier })),
+  }
+}
+
+function demoPricingEqual(a: ModelsDevPricingValuesInfoResponse, b: ModelsDevPricingValuesInfoResponse): boolean {
+  return (
+    a.input_price === b.input_price &&
+    a.output_price === b.output_price &&
+    a.cache_read_price === b.cache_read_price &&
+    a.cache_write_price === b.cache_write_price &&
+    JSON.stringify(a.pricing_tiers) === JSON.stringify(b.pricing_tiers)
+  )
+}
+
+const modelsDev: Record<string, DemoHandler> = {
+  get_models_dev_status: (_args, { state }) => ({
+    auto_sync_enabled: state.modelsDevAutoSync,
+    last_sync_at: state.modelsDevLastSyncAt,
+    snapshot_fetched_at: state.modelsDevSnapshotFetchedAt,
+    snapshot_version: state.modelsDevSnapshotVersion,
+    api_url: DEMO_MODELS_DEV_URL,
+  }),
+  set_models_dev_config: (args, { state }) => {
+    const req = request<ModelsDevConfigUpdateRequest>(args)
+    state.modelsDevAutoSync = req.auto_sync_enabled
+    return {
+      auto_sync_enabled: state.modelsDevAutoSync,
+      last_sync_at: state.modelsDevLastSyncAt,
+      snapshot_fetched_at: state.modelsDevSnapshotFetchedAt,
+      snapshot_version: state.modelsDevSnapshotVersion,
+      api_url: DEMO_MODELS_DEV_URL,
+    }
+  },
+  invoke_models_dev_sync: (args, { state }) => {
+    const req = request<ModelsDevSyncRequest>(args)
+    const snap = ensureDemoModelsDevSnapshot(state, req.force_refresh)
+    let filled = 0
+    let kept = 0
+    let unmatched = 0
+    for (const cfg of state.modelConfigs) {
+      const provider = state.providers.find((p) => p.id === cfg.provider_id)
+      const entry = provider?.catalog_id
+        ? DEMO_MODELS_DEV_ENTRIES.find((e) => e.provider_id === provider.catalog_id && e.model_id === cfg.model_id)
+        : undefined
+      if (!entry || cfg.overrides_pricing) {
+        unmatched += 1
+        continue
+      }
+      const p = cfg.profile
+      const unpriced =
+        p.input_price === null && p.output_price === null && p.cache_read_price === null && p.cache_write_price === null
+      if (!unpriced) {
+        kept += 1
+        continue
+      }
+      const pricing = demoPricingOf(entry)
+      p.input_price = pricing.input_price
+      p.output_price = pricing.output_price
+      p.cache_read_price = pricing.cache_read_price
+      p.cache_write_price = pricing.cache_write_price
+      p.updated_at = state.now
+      cfg.effective_pricing = {
+        ...cfg.effective_pricing,
+        input_price: pricing.input_price,
+        output_price: pricing.output_price,
+        cache_read_price: pricing.cache_read_price,
+        cache_write_price: pricing.cache_write_price,
+      }
+      state.modelsDevProfileSources[p.id] = 'models_dev'
+      filled += 1
+    }
+    state.modelsDevLastSyncAt = state.now
+    return {
+      filled,
+      kept,
+      ambiguous: 0,
+      unmatched,
+      synced_at: state.now,
+      snapshot_version: snap.version,
+    }
+  },
+  fetch_models_dev_model: (args, { state }) => {
+    const req = request<ModelsDevModelFetchRequest>(args)
+    const provider = state.providers.find((p) => p.id === req.provider_id)
+    if (!provider) throw `provider \`${req.provider_id}\` does not exist`
+    const snap = ensureDemoModelsDevSnapshot(state, req.force_refresh)
+    const needle = (req.query?.trim() || req.model_id).toLowerCase()
+    const exactProvider: ModelsDevModelCandidateInfoResponse[] = []
+    const cross: ModelsDevModelCandidateInfoResponse[] = []
+    for (const entry of DEMO_MODELS_DEV_ENTRIES) {
+      if (
+        entry.model_id.toLowerCase() === needle ||
+        entry.model_id.toLowerCase().includes(needle) ||
+        entry.display_name.toLowerCase().includes(needle)
+      ) {
+        const isExact = provider.catalog_id === entry.provider_id && entry.model_id.toLowerCase() === needle
+        const candidate: ModelsDevModelCandidateInfoResponse = {
+          models_dev_provider_id: entry.provider_id,
+          models_dev_model_id: entry.model_id,
+          display_name: entry.display_name,
+          match_kind: isExact ? 'provider_exact' : 'cross_provider',
+          context_window: entry.context_window,
+          max_output_tokens: entry.max_output_tokens,
+          ...demoPricingOf(entry),
+        }
+        if (isExact) exactProvider.push(candidate)
+        else cross.push(candidate)
+      }
+    }
+    return {
+      snapshot_version: snap.version,
+      snapshot_fetched_at: snap.fetchedAt,
+      provider_catalog_id: provider.catalog_id,
+      candidates: [...exactProvider, ...cross],
+    }
+  },
+  fetch_models_dev_batch_preview: (args, { state }) => {
+    const req = request<ModelsDevBatchPreviewRequest>(args)
+    const snap = ensureDemoModelsDevSnapshot(state, req.force_refresh)
+    const items: ModelsDevBatchPreviewItemInfoResponse[] = []
+    for (const cfg of state.modelConfigs) {
+      if (req.provider_id !== null && cfg.provider_id !== req.provider_id) continue
+      const provider = state.providers.find((p) => p.id === cfg.provider_id)
+      if (!provider || cfg.profile.capability_domain !== 'chat') continue
+      const current_pricing: ModelsDevPricingValuesInfoResponse = cfg.overrides_pricing
+        ? {
+            input_price: cfg.input_price,
+            output_price: cfg.output_price,
+            cache_read_price: cfg.cache_read_price,
+            cache_write_price: cfg.cache_write_price,
+            pricing_tiers: cfg.pricing_tiers,
+          }
+        : {
+            input_price: cfg.profile.input_price,
+            output_price: cfg.profile.output_price,
+            cache_read_price: cfg.profile.cache_read_price,
+            cache_write_price: cfg.profile.cache_write_price,
+            pricing_tiers: cfg.profile.pricing_tiers,
+          }
+      const entry = provider.catalog_id
+        ? DEMO_MODELS_DEV_ENTRIES.find((e) => e.provider_id === provider.catalog_id && e.model_id === cfg.model_id)
+        : undefined
+      const match_status = !provider.catalog_id ? 'unmatched_provider' : entry ? 'matched' : 'unmatched_model'
+      const unpriced =
+        cfg.profile.input_price === null &&
+        cfg.profile.output_price === null &&
+        cfg.profile.cache_read_price === null &&
+        cfg.profile.cache_write_price === null
+      const source_status: ModelsDevPricingSourceStatus = cfg.overrides_pricing
+        ? 'relay_override'
+        : unpriced
+          ? 'unpriced'
+          : (state.modelsDevProfileSources[cfg.profile.id] ?? 'manual')
+      const proposed_pricing = entry ? demoPricingOf(entry) : null
+      const has_diff = proposed_pricing !== null && !demoPricingEqual(current_pricing, proposed_pricing)
+      items.push({
+        config_id: cfg.id,
+        provider_id: provider.id,
+        provider_name: provider.name,
+        model_id: cfg.model_id,
+        profile_id: cfg.profile.id,
+        profile_name: cfg.profile.name,
+        profile_model_count: cfg.profile.model_count,
+        profile_updated_at: cfg.profile.updated_at,
+        config_updated_at: cfg.updated_at,
+        source_status,
+        match_status,
+        models_dev_provider_id: entry?.provider_id ?? null,
+        models_dev_model_id: entry?.model_id ?? null,
+        current_pricing,
+        proposed_pricing,
+        has_diff,
+        can_apply: match_status === 'matched' && source_status !== 'relay_override' && has_diff,
+      })
+    }
+    return {
+      snapshot_version: snap.version,
+      snapshot_fetched_at: snap.fetchedAt,
+      items,
+    }
+  },
+  update_models_dev_batch_prices: (args, { state }) => {
+    const req = request<ModelsDevBatchApplyRequest>(args)
+    if (state.modelsDevSnapshotVersion !== req.snapshot_version) {
+      throw 'stale preview: models.dev snapshot has changed since preview; preview again'
+    }
+    if (req.items.length === 0) throw 'no models were selected'
+    const appliedProfiles = new Set<string>()
+    for (const item of req.items) {
+      const cfg = state.modelConfigs.find((c) => c.id === item.config_id)
+      if (!cfg) throw `stale preview: model config \`${item.config_id}\` no longer exists`
+      if (cfg.overrides_pricing) throw `relay pricing override cannot be batch-overwritten for \`${cfg.model_id}\``
+      if (
+        cfg.updated_at !== item.expected_config_updated_at ||
+        cfg.profile.updated_at !== item.expected_profile_updated_at
+      ) {
+        throw `stale preview: \`${cfg.model_id}\` changed since preview`
+      }
+      const provider = state.providers.find((p) => p.id === cfg.provider_id)
+      const entry = provider?.catalog_id
+        ? DEMO_MODELS_DEV_ENTRIES.find((e) => e.provider_id === provider.catalog_id && e.model_id === cfg.model_id)
+        : undefined
+      if (!entry) throw `no models.dev pricing match for \`${cfg.model_id}\``
+      const pricing = demoPricingOf(entry)
+      cfg.profile.input_price = pricing.input_price
+      cfg.profile.output_price = pricing.output_price
+      cfg.profile.cache_read_price = pricing.cache_read_price
+      cfg.profile.cache_write_price = pricing.cache_write_price
+      cfg.profile.pricing_tiers = pricing.pricing_tiers
+      cfg.profile.updated_at = state.now + 1
+      cfg.effective_pricing = {
+        ...cfg.effective_pricing,
+        input_price: pricing.input_price,
+        output_price: pricing.output_price,
+        cache_read_price: pricing.cache_read_price,
+        cache_write_price: pricing.cache_write_price,
+        pricing_tiers: pricing.pricing_tiers,
+      }
+      state.modelsDevProfileSources[cfg.profile.id] = 'models_dev'
+      appliedProfiles.add(cfg.profile.id)
+    }
+    return {
+      applied_profiles: appliedProfiles.size,
+      applied_configs: req.items.length,
+    }
+  },
+}
+
 export const DEMO_HANDLERS: Record<string, DemoHandler> = {
   ...conversations,
   ...chat,
@@ -1900,6 +2248,7 @@ export const DEMO_HANDLERS: Record<string, DemoHandler> = {
   ...projects,
   ...board,
   ...providers,
+  ...modelsDev,
   ...assistants,
   ...mcp,
   ...media,

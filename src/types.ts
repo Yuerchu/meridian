@@ -3896,3 +3896,120 @@ export interface RemoteSessionInfoResponse {
 }
 
 export type RemoteLiveConversationIdsResponse = string[]
+
+// ── models.dev sync, single-model prefill & batch diff preview ──────────
+
+export interface ModelsDevStatusInfoResponse {
+  auto_sync_enabled: boolean
+  last_sync_at: number | null
+  snapshot_fetched_at: number | null
+  snapshot_version: string | null
+  api_url: string
+}
+
+export interface ModelsDevConfigUpdateRequest {
+  auto_sync_enabled: boolean
+}
+
+export interface ModelsDevSyncRequest {
+  force_refresh: boolean
+}
+
+export interface ModelsDevSyncReportResponse {
+  filled: number
+  kept: number
+  ambiguous: number
+  unmatched: number
+  synced_at: number
+  snapshot_version: string
+}
+
+export type ModelsDevMatchKind = 'provider_exact' | 'cross_provider'
+
+export interface ModelsDevModelFetchRequest {
+  provider_id: string
+  model_id: string
+  query: string | null
+  force_refresh: boolean
+}
+
+export interface ModelsDevModelCandidateInfoResponse {
+  models_dev_provider_id: string
+  models_dev_model_id: string
+  display_name: string | null
+  match_kind: ModelsDevMatchKind
+  context_window: number | null
+  max_output_tokens: number | null
+  input_price: DecimalString | null
+  output_price: DecimalString | null
+  cache_read_price: DecimalString | null
+  cache_write_price: DecimalString | null
+  pricing_tiers: PriceTier[]
+}
+
+export interface ModelsDevModelLookupResponse {
+  snapshot_version: string
+  snapshot_fetched_at: number
+  provider_catalog_id: string | null
+  candidates: ModelsDevModelCandidateInfoResponse[]
+}
+
+export type ModelsDevPricingSourceStatus = 'unpriced' | 'manual' | 'models_dev' | 'relay_override'
+
+export type ModelsDevBatchMatchStatus = 'matched' | 'unmatched_provider' | 'unmatched_model'
+
+export interface ModelsDevBatchPreviewRequest {
+  provider_id: string | null
+  force_refresh: boolean
+}
+
+export interface ModelsDevPricingValuesInfoResponse {
+  input_price: DecimalString | null
+  output_price: DecimalString | null
+  cache_read_price: DecimalString | null
+  cache_write_price: DecimalString | null
+  pricing_tiers: PriceTier[]
+}
+
+export interface ModelsDevBatchPreviewItemInfoResponse {
+  config_id: string
+  provider_id: string
+  provider_name: string
+  model_id: string
+  profile_id: string
+  profile_name: string
+  profile_model_count: number
+  profile_updated_at: number
+  config_updated_at: number
+  source_status: ModelsDevPricingSourceStatus
+  match_status: ModelsDevBatchMatchStatus
+  models_dev_provider_id: string | null
+  models_dev_model_id: string | null
+  current_pricing: ModelsDevPricingValuesInfoResponse
+  proposed_pricing: ModelsDevPricingValuesInfoResponse | null
+  has_diff: boolean
+  can_apply: boolean
+}
+
+export interface ModelsDevBatchPreviewResponse {
+  snapshot_version: string
+  snapshot_fetched_at: number
+  items: ModelsDevBatchPreviewItemInfoResponse[]
+}
+
+export interface ModelsDevBatchApplyItemRequest {
+  config_id: string
+  profile_id: string
+  expected_profile_updated_at: number
+  expected_config_updated_at: number
+}
+
+export interface ModelsDevBatchApplyRequest {
+  snapshot_version: string
+  items: ModelsDevBatchApplyItemRequest[]
+}
+
+export interface ModelsDevBatchApplyResponse {
+  applied_profiles: number
+  applied_configs: number
+}
