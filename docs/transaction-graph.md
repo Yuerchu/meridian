@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：276
+- 事务根（非测试）：280
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -152,9 +152,13 @@
 | `src-tauri/crates/core/src/plan_files.rs` › `mark_applied` | sea-write | plan_review |
 | `src-tauri/crates/core/src/plan_files.rs` › `mark_conflict` | sea-write | plan_review |
 | `src-tauri/crates/core/src/plan_files.rs` › `reconcile_document_inner` | sea-write | plan_review |
+| `src-tauri/crates/core/src/provider/models_dev.rs` › `apply_batch` | sea-write | model_price, model_profile |
 | `src-tauri/crates/core/src/provider/models_dev.rs` › `apply` | sea-write | model_price, model_profile |
 | `src-tauri/crates/core/src/provider/models_dev.rs` › `fill_one` | sea-write | model_price, model_profile |
-| `src-tauri/crates/core/src/provider/models_dev.rs` › `sync_once` | sea-write | preference |
+| `src-tauri/crates/core/src/provider/models_dev.rs` › `preview_batch` | sea-read | model_price |
+| `src-tauri/crates/core/src/provider/models_dev.rs` › `set_auto_sync_enabled` | sea-write | preference |
+| `src-tauri/crates/core/src/provider/models_dev.rs` › `sync_auto_with_transport` | sea-write | preference |
+| `src-tauri/crates/core/src/provider/models_dev.rs` › `sync_manual_with_transport` | sea-write | preference |
 | `src-tauri/crates/core/src/remote_agent/reconcile.rs` › `reconcile_conversation` | sea-write | audit, conversation, memory, message, model_config, model_profile, provider, remote_agent_session |
 | `src-tauri/crates/core/src/remote_agent/registry.rs` › `open_session` | sea-write | conversation, remote_agent_session |
 | `src-tauri/crates/core/src/remote_agent/registry.rs` › `open_session` | sea-write | remote_agent_session |

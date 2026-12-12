@@ -1398,6 +1398,7 @@ mod tests {
             icon: None,
             routing_policy: meridian_core::provider::RoutingPolicy::StickyManual,
             is_archived: meridian_core::db::types::SqlBool::FALSE,
+            pricing_source: None,
         }
     }
 

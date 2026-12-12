@@ -244,6 +244,19 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
     },
   },
   delete_model_config: { args: { request: { id: 'demo-model-haiku' } } },
+  get_models_dev_status: {},
+  set_models_dev_config: { args: { request: { auto_sync_enabled: true } } },
+  invoke_models_dev_sync: { args: { request: { force_refresh: false } } },
+  fetch_models_dev_model: {
+    args: {
+      request: { provider_id: PROVIDER.anthropic, model_id: 'claude-sonnet-5', query: null, force_refresh: false },
+    },
+  },
+  fetch_models_dev_batch_preview: { args: { request: { provider_id: null, force_refresh: false } } },
+  update_models_dev_batch_prices: {
+    args: { request: { snapshot_version: 'stale', items: [] } },
+    reject: true,
+  },
   list_logical_models: {},
   create_logical_model: {
     args: {

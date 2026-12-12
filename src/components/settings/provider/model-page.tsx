@@ -2,7 +2,7 @@ import './model-page.css'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button as AriaButton, Disclosure, DisclosurePanel, Heading } from 'react-aria-components'
-import { ChevronRight } from '@keyline-icons/react/two-tone'
+import { ChevronRight, CloudDownload } from '@keyline-icons/react/two-tone'
 import { Checkbox, CheckboxGroup } from '@/components/yuerchu-ui/components/checkbox/checkbox'
 import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
 import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
@@ -20,6 +20,7 @@ import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/s
 import { SettingsPage } from '../settings-page'
 import { useSettingsDraft, type SettingsStack } from '../settings-stack'
 import { PriceTierEditor } from './price-tier-editor'
+import { ModelsDevFillDrawer, type ModelsDevFormPatch } from './models-dev-fill-drawer'
 import { parseTokenCount, safeThreshold, triFrom, triTo, type Tri } from './capabilities'
 import { optionalPrice, tiersFrom, tiersTo, type PriceField, type TierDraft } from './pricing'
 import type {
@@ -160,6 +161,7 @@ function ModelConfigEditor({
   const { t } = useTranslation()
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [modelsDevOpen, setModelsDevOpen] = useState(false)
   const [saved, markSaved] = useTemporaryFlag()
   const [invalidLimits, setInvalidLimits] = useState<ReadonlySet<LimitField>>(() => new Set())
   const limitRefs = {
@@ -1224,10 +1226,60 @@ function ModelConfigEditor({
     </SettingsGroup>
   )
 
+  const handleApplyModelsDevPatch = useCallback((patch: ModelsDevFormPatch) => {
+    if (patch.contextWindow !== undefined) setContextWindow(patch.contextWindow)
+    if (patch.compactThreshold !== undefined) setCompactThreshold(patch.compactThreshold)
+    if (patch.maxOutput !== undefined) setMaxOutput(patch.maxOutput)
+    if (patch.prices) {
+      const nextInput = patch.prices.input_price ?? ''
+      const nextOutput = patch.prices.output_price ?? ''
+      const nextCacheRead = patch.prices.cache_read_price ?? ''
+      const nextCacheWrite = patch.prices.cache_write_price ?? ''
+      if (patch.priceTarget === 'override') {
+        setOverrideInput(nextInput)
+        setOverrideOutput(nextOutput)
+        setOverrideCache(nextCacheRead)
+        setOverrideCacheWrite(nextCacheWrite)
+      } else {
+        setInputPrice(nextInput)
+        setOutputPrice(nextOutput)
+        setCachePrice(nextCacheRead)
+        setCacheWritePrice(nextCacheWrite)
+      }
+    }
+    if (patch.pricingTiers) {
+      const drafts = tiersFrom(patch.pricingTiers)
+      if (patch.priceTarget === 'override') {
+        setOverrideTiers(drafts)
+        setShowOverrideTiers(drafts.length > 0)
+      } else {
+        setTiers(drafts)
+        setShowTiers(drafts.length > 0)
+      }
+    }
+    setInvalidLimits(new Set())
+    setInvalidPrices(new Set())
+    setPriceError(null)
+    setDirty(true)
+  }, [])
+
   return (
     <SettingsPage
       title={profileName || modelId}
       subtitle={profileName && profileName !== modelId ? modelId : undefined}
+      actions={
+        isChatDomain ? (
+          <Button
+            data-slot="model-fetch-models-dev-btn"
+            size="sm"
+            variant="secondary"
+            icon={<CloudDownload />}
+            onPress={() => setModelsDevOpen(true)}
+          >
+            {t('settings.modelsDev.fetchButton')}
+          </Button>
+        ) : undefined
+      }
 
       footer={
         <>
@@ -1283,6 +1335,29 @@ function ModelConfigEditor({
       </SettingsGroup>
       {form}
       {providerSection}
+      <ModelsDevFillDrawer
+        isOpen={modelsDevOpen}
+        onOpenChange={setModelsDevOpen}
+        providerId={providerId}
+        modelId={modelId}
+        current={{
+          contextWindow,
+          compactThreshold,
+          maxOutput,
+          inputDraft: inputPrice,
+          outputDraft: outputPrice,
+          cacheReadDraft: cachePrice,
+          cacheWriteDraft: cacheWritePrice,
+          pricingTiersCount: tiers.length,
+          overridesPricing,
+          overrideInputDraft: overrideInput,
+          overrideOutputDraft: overrideOutput,
+          overrideCacheReadDraft: overrideCache,
+          overrideCacheWriteDraft: overrideCacheWrite,
+          overrideTiersCount: overrideTiers.length,
+        }}
+        onApply={handleApplyModelsDevPatch}
+      />
     </SettingsPage>
   )
 }

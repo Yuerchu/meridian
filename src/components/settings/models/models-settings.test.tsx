@@ -18,6 +18,14 @@ vi.mock('@/api', () => ({
       switchProfile: vi.fn(),
       delete: vi.fn(),
     },
+    modelsDev: {
+      getStatus: vi.fn(),
+      setConfig: vi.fn(),
+      sync: vi.fn(),
+      fetchModel: vi.fn(),
+      fetchBatchPreview: vi.fn(),
+      applyBatchPrices: vi.fn(),
+    },
   },
 }))
 
@@ -122,6 +130,13 @@ beforeEach(() => {
   mockApi.modelDeployments.update.mockResolvedValue({} as never)
   mockApi.modelDeployments.switchProfile.mockResolvedValue({} as never)
   mockApi.modelDeployments.delete.mockResolvedValue(undefined)
+  mockApi.modelsDev.getStatus.mockResolvedValue({
+    auto_sync_enabled: false,
+    last_sync_at: null,
+    snapshot_fetched_at: null,
+    snapshot_version: null,
+    api_url: 'https://models.dev/api.json',
+  })
 })
 
 describe('ModelsSettings', () => {

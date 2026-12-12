@@ -1,0 +1,20 @@
+@layer components {
+  .m-models-dev-sync {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .m-models-dev-sync__actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .m-models-dev-sync__status {
+    margin: 0;
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+}
