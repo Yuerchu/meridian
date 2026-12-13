@@ -3,7 +3,6 @@
     position: relative;
     height: 100%;
     overflow-y: auto;
-    scrollbar-gutter: stable;
     background: var(--background);
     color: var(--text);
   }

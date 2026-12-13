@@ -14,43 +14,21 @@ function ruleBlock(file: string, selector: string): string {
 }
 
 describe('scrollbar-gutter reservation', () => {
-  const stableContainers: Array<[file: string, selector: string]> = [
-    ['src/components/settings/settings-shell.css', '.m-settings-shell'],
-    ['src/components/layout/app-sidebar.css', '.m-sidebar__body'],
-    ['src/components/ui/message-scroller.css', '.m-message-scroller__viewport'],
-    ['src/components/chat/empty-state.css', '.m-welcome'],
-    ['src/components/chat/changes-panel.css', '.m-changes__body'],
-    ['src/components/board/board-page.css', '.m-board-page'],
-    ['src/components/board/board-page.css', '.m-board-column__body'],
-    ['src/components/studio/studio-page.css', '.m-studio'],
-    ['src/components/plan-review/plan-review-page.css', '.m-plan-review__scroll'],
-    ['src/components/plan-review/plan-tiptap.css', '.m-plan-review-editor__content'],
-    ['src/components/plan-review/plan-comments-pane.css', '.m-plan-comments-pane__list'],
-    ['src/components/settings/logs/log-viewer.css', '.m-log-viewer__list'],
-    ['src/components/settings/assistant-settings.css', '.m-assistant__scroll'],
-    ['src/components/settings/font-picker.css', '.m-font-picker__list'],
-    ['src/components/settings/provider/icon-picker.css', '.m-icon-picker__grid'],
+  const noRightGutterContainers: Array<[file: string, selector: string]> = [
+    ['src/components/yuerchu-ui/components/dialog/dialog.css', '.ui-dialog__content'],
+    ['src/components/yuerchu-ui/components/drawer/drawer.css', '.ui-drawer__body'],
+    ['src/components/yuerchu-ui/components/command-palette/command-palette.css', '.ui-command-palette__list'],
+    ['src/components/yuerchu-ui/components/tool-views/tool-views.css', '.ui-tool-diff__content'],
     ['src/components/layout/notification-inbox.css', '.m-inbox__list'],
-    ['src/components/layout/claude-session-picker.css', '.m-session-picker__list'],
-    ['src/components/layout/remote-session-picker.css', '.m-remote-picker__list'],
-    ['src/components/chat/composer-suggestions.css', '.m-composer-suggestions__list'],
     ['src/components/chat/model-panel.css', '.m-model-panel__list'],
-    ['src/components/chat/composer-menu.css', '.m-composer-menu__submenu'],
-    ['src/components/chat/turn-outline.css', '.m-turn-outline__popover'],
-    ['src/components/chat/file-preview.css', '.m-file-preview__source'],
-    ['src/components/chat/file-preview.css', '.m-file-preview__markdown'],
-    ['src/components/chat/work-record-card.css', '.m-work-record__drawer-body'],
-    ['src/dev/gallery/shell.css', '.m-dev-gallery'],
-    ['src/dev/webview-lab.css', '.m-dev-webview-lab'],
-    ['src/dev/responsive-lab.css', '.m-dev-responsive-frame'],
-    ['src/dev/responsive-lab.css', '.m-dev-responsive-lab__controls'],
-    ['src/dev/schema-lab.css', '.m-dev-schema-detail__body'],
-    ['src/dev/sticker-lab.css', '.m-dev-sticker-lab__scroller'],
   ]
 
-  it.each(stableContainers)('%s (%s) reserves scrollbar-gutter: stable', (file, selector) => {
-    expect(ruleBlock(file, selector)).toMatch(/scrollbar-gutter:\s*stable\b/)
-  })
+  it.each(noRightGutterContainers)(
+    '%s (%s) does not force a one-sided scrollbar-gutter: stable strip on non-scrolling Windows viewports',
+    (file, selector) => {
+      expect(ruleBlock(file, selector)).not.toMatch(/scrollbar-gutter:\s*stable\b/)
+    },
+  )
 
   it('prevents double scrollbar gutter between Sidebar wrapper and AppSidebar body', () => {
     expect(ruleBlock('src/components/layout/app-shell.css', '.m-app-frame')).toMatch(

@@ -7,7 +7,6 @@
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     padding: var(--space-5);
     gap: var(--space-5);
   }

@@ -94,7 +94,6 @@
     display: block;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     border-block-end: 1px solid var(--border);
   }
 

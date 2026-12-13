@@ -50,7 +50,7 @@
       position: relative;
       min-height: 0;
       overflow: auto;
-      scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, stable);
+      scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, auto);
       border-radius: var(--radius-panel);
       background: var(--surface);
       box-shadow: var(--shadow-resting);
@@ -91,7 +91,7 @@
       position: relative;
       min-height: 0;
       overflow: auto;
-      scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, stable);
+      scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, auto);
       border-radius: var(--radius-panel);
       background: var(--surface);
       box-shadow: var(--shadow-resting);
@@ -112,7 +112,7 @@
   .ui-sidebar-layout[data-embedded] > .ui-sidebar-layout__main {
     position: relative;
     overflow: auto;
-    scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, stable);
+    scrollbar-gutter: var(--ui-sidebar-main-scrollbar-gutter, auto);
   }
 
   /* 非内嵌宽屏贴边布局：面板内容让出上下与左侧安全区，背景仍铺满边缘 */
@@ -229,7 +229,7 @@
     padding: var(--space-2);
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: var(--ui-sidebar-scrollbar-gutter, stable);
+    scrollbar-gutter: var(--ui-sidebar-scrollbar-gutter, auto);
   }
 
   .ui-sidebar__footer {

@@ -15,7 +15,6 @@
 
   .ui-scroll-area[data-orientation="vertical"] {
     overflow: hidden auto;
-    scrollbar-gutter: stable;
   }
 
   .ui-scroll-area[data-orientation="horizontal"] {
@@ -24,7 +23,6 @@
 
   .ui-scroll-area[data-orientation="both"] {
     overflow: auto;
-    scrollbar-gutter: stable;
   }
 
   /* 边缘渐隐：按实际溢出像素平滑过渡，不耦合容器底色；滚动到尽头时不施加对应端遮罩 */

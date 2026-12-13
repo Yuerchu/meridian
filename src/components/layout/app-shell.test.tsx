@@ -7,12 +7,20 @@ import { clearSettingsTabDirty, isSettingsTabDirty, setSettingsTabDirty } from '
 interface SidebarCallbacks {
   onSelect: (id: string) => void
   onCreate: () => void | Promise<void>
+  onOpenBoard: () => void
+  onOpenStudio: () => void
+  onOpenSettings: () => void
   onCloseSettings: () => void
   onSettingsTabChange: (tab: ShellProps['settingsTab']) => void
 }
 
+interface PaletteCallbacks {
+  onOpenSettingsTab: (tab: ShellProps['settingsTab']) => void
+}
+
 const confirmMocks = vi.hoisted(() => ({ confirm: vi.fn() }))
 const sidebarCapture = vi.hoisted(() => ({ props: null as SidebarCallbacks | null }))
+const paletteCapture = vi.hoisted(() => ({ props: null as PaletteCallbacks | null }))
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('@/hooks/use-confirm', () => ({
@@ -42,7 +50,12 @@ vi.mock('./app-sidebar', () => ({
 }))
 vi.mock('./approval-notifications', () => ({ ApprovalNotifications: () => null }))
 vi.mock('./notification-inbox', () => ({ NotificationInbox: () => null }))
-vi.mock('./command-palette', () => ({ CommandPalette: () => null }))
+vi.mock('./command-palette', () => ({
+  CommandPalette: (props: PaletteCallbacks) => {
+    paletteCapture.props = props
+    return null
+  },
+}))
 vi.mock('./remote-status', () => ({ RemoteStatus: () => null }))
 vi.mock('@/components/chat/changes-panel', () => ({ ChangesPanel: () => null }))
 vi.mock('@/components/chat/chat-view', () => ({ ChatView: () => null }))
@@ -72,6 +85,12 @@ function renderShell(overrides: Partial<ShellProps> = {}) {
     onRenameProject: vi.fn().mockResolvedValue(undefined),
     onOpenSettings: vi.fn(),
     onCloseSettings: vi.fn(),
+    onOpenBoard: vi.fn(),
+    onCloseBoard: vi.fn(),
+    onOpenStudio: vi.fn(),
+    onCloseStudio: vi.fn(),
+    onToggleArchive: vi.fn().mockResolvedValue(undefined),
+    onMoveToProject: vi.fn().mockResolvedValue(null),
     onSettingsTabChange: vi.fn(),
     onCreateWithDraft: vi.fn().mockResolvedValue(undefined),
     onInitialDraftConsumed: vi.fn(),
@@ -165,4 +184,21 @@ it('uses the skip link as a focus move without changing the hash', () => {
   expect(click.defaultPrevented).toBe(true)
   expect(window.location.hash).toBe('#playground/navigation')
   expect(main).toHaveFocus()
+})
+
+it('opens studio, board, settings, and search settings tabs synchronously when no guard is active', () => {
+  const props = renderShell({ page: 'chat', settingsTab: 'provider' })
+
+  sidebarCapture.props!.onOpenStudio()
+  expect(props.onOpenStudio).toHaveBeenCalledTimes(1)
+
+  sidebarCapture.props!.onOpenBoard()
+  expect(props.onOpenBoard).toHaveBeenCalledTimes(1)
+
+  sidebarCapture.props!.onOpenSettings()
+  expect(props.onOpenSettings).toHaveBeenCalledTimes(1)
+
+  paletteCapture.props!.onOpenSettingsTab('general')
+  expect(props.onSettingsTabChange).toHaveBeenCalledWith('general')
+  expect(props.onOpenSettings).toHaveBeenCalledTimes(2)
 })

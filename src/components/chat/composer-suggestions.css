@@ -20,7 +20,6 @@
     max-height: 17rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     outline: none;
   }
 

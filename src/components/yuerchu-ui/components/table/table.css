@@ -121,7 +121,6 @@
     position: relative;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .ui-table__container[data-sticky-header] .ui-table__column {
