@@ -2,11 +2,16 @@
 ; FastIME / Meridian IME (`$INSTDIR\ime\`).
 ;
 ; Included via `bundle.windows.nsis.installerHooks` in `tauri.windows.conf.json`
-; using Tauri's stock NSIS template. Because Tauri places `!include` at the top
-; of the script (before template defines and includes), this file only declares
-; macros, which expand inside the install/uninstall sections once all template
-; symbols (`${UNINSTKEY}`, `${StrCase}`, `${StrLoc}`, `nsis_tauri_utils`, ...)
-; are in scope.
+; using Tauri's stock NSIS template. Tauri includes this file at the top level
+; after `StrFunc.nsh` (which only declares the installer variants `${StrCase}`
+; and `${StrLoc}`). Declare the uninstaller variants idempotently here so the
+; cleanup macro can run in both install and uninstall sections.
+
+!include "StrFunc.nsh"
+${Using:StrFunc} StrCase
+${Using:StrFunc} StrLoc
+${Using:StrFunc} UnStrCase
+${Using:StrFunc} UnStrLoc
 
 !define LEGACY_IME_CLSID "{E3D669E0-5381-4735-B334-F5620824047C}"
 
@@ -20,19 +25,21 @@
 ; Unregister any legacy bundled TSF DLLs in `$INSTDIR\ime` — but only when the
 ; COM CLSID in HKLM still points inside `$INSTDIR\ime\`, so an independently
 ; installed standalone FastIME is never unregistered.
-!macro LegacyImeCleanup
+; Pass `""` from install sections and `"Un"` from uninstall sections so NSIS
+; calls `StrCase`/`StrLoc` vs `un.StrCase`/`un.StrLoc`.
+!macro LegacyImeCleanup UN
   !insertmacro LegacyImeKillHost
 
   ${If} ${FileExists} "$INSTDIR\ime\*.*"
   ${OrIf} ${FileExists} "$SMSTARTUP\Meridian IME.lnk"
-    ${StrCase} $R5 "$INSTDIR\ime\" "L"
+    ${${UN}StrCase} $R5 "$INSTDIR\ime\" "L"
 
     ; Check 64-bit CLSID registration before unregistering x64 DLLs.
     SetRegView 64
     ReadRegStr $R4 HKLM "SOFTWARE\Classes\CLSID\${LEGACY_IME_CLSID}\InprocServer32" ""
     SetRegView lastused
-    ${StrCase} $R4 $R4 "L"
-    ${StrLoc} $R6 $R4 $R5 ">"
+    ${${UN}StrCase} $R4 $R4 "L"
+    ${${UN}StrLoc} $R6 $R4 $R5 ">"
     ${If} $R6 != ""
       FindFirst $R0 $R1 "$INSTDIR\ime\fastime_tsf*.dll"
       ${DoWhile} $R1 != ""
@@ -61,8 +68,8 @@
     SetRegView 32
     ReadRegStr $R4 HKLM "SOFTWARE\Classes\CLSID\${LEGACY_IME_CLSID}\InprocServer32" ""
     SetRegView lastused
-    ${StrCase} $R4 $R4 "L"
-    ${StrLoc} $R6 $R4 $R5 ">"
+    ${${UN}StrCase} $R4 $R4 "L"
+    ${${UN}StrLoc} $R6 $R4 $R5 ">"
     ${If} $R6 != ""
       FindFirst $R0 $R1 "$INSTDIR\ime\fastime_tsf32*.dll"
       ${DoWhile} $R1 != ""
@@ -91,7 +98,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro LegacyImeCleanup
+  !insertmacro LegacyImeCleanup ""
 
   ; Remove any pre-perMachine per-user install under HKCU so Add/Remove Programs
   ; does not keep two entries after upgrading.
@@ -109,7 +116,7 @@
 
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
-    !insertmacro LegacyImeCleanup
+    !insertmacro LegacyImeCleanup "Un"
   ${EndIf}
 !macroend
 
