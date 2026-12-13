@@ -51,6 +51,12 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
   update_message_rating: { args: { request: { id: `${CONV.rich}-m4`, rating: -1 } } },
   read_message_context_item: { args: { request: { conversation_id: CONV.rich, item_id: 'demo-ctx-scroller' } } },
   get_conversation_context: { args: { request: { conversation_id: CONV.rich } } },
+  get_prefix_bound_thinking_impact: {
+    args: { request: { assistant_id: null, provider_id: null, model_id: null } },
+  },
+  reset_prefix_bound_thinking: {
+    args: { request: { assistant_id: null, provider_id: null, model_id: null } },
+  },
   get_todo_list: { args: { request: { conversation_id: CONV.rich } } },
   invoke_conversation_compaction: {
     args: { request: { conversation_id: CONV.rich, custom_instructions: null } },

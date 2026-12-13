@@ -5,6 +5,12 @@ import { ArrowInDownDashedPanel, Plug } from '@keyline-icons/react/two-tone'
 import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { api } from '@/api'
+import { useConfirm } from '@/hooks/use-confirm'
+import {
+  commitPrefixBoundThinkingReset,
+  confirmPrefixBoundThinkingChange,
+  GLOBAL_THINKING_PREFIX_SCOPE,
+} from '@/lib/thinking-prefix-guard'
 import type {
   AnthropicToolSearchStrategy,
   McpConnectionStatusInfoResponse,
@@ -78,19 +84,32 @@ export function McpServerListPage({
     }
   }, [])
 
+  const { confirm, confirmDialog } = useConfirm()
+
   const updateAnthropicSearch = useCallback(
     async (value: AnthropicToolSearchStrategy) => {
+      if (value === anthropicSearch) return
+      setLoadError(null)
+      let affectedConversations: number
+      try {
+        const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+        if (!guard.proceed) return
+        affectedConversations = guard.affectedConversations
+      } catch (reason) {
+        setLoadError(String(reason))
+        return
+      }
       const previous = anthropicSearch
       setAnthropicSearch(value)
-      setLoadError(null)
       try {
         await api.preferences.set({ key: 'tools.anthropic_search_strategy', value })
+        await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, affectedConversations)
       } catch (reason) {
         setAnthropicSearch(previous)
         setLoadError(String(reason))
       }
     },
-    [anthropicSearch],
+    [anthropicSearch, confirm, t],
   )
 
   const updateDefaultPolicy = useCallback(
@@ -98,17 +117,30 @@ export function McpServerListPage({
       if (!defaultPolicy) return
       const next: McpDefaultPolicyInfoResponse = { ...defaultPolicy, ...patch }
       const previous = defaultPolicy
-      setDefaultPolicy(next)
+      const affectsToolsPrefix = next.scope !== previous.scope || next.loading !== previous.loading
       setLoadError(null)
+      let affectedConversations = 0
+      if (affectsToolsPrefix) {
+        try {
+          const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+          if (!guard.proceed) return
+          affectedConversations = guard.affectedConversations
+        } catch (reason) {
+          setLoadError(String(reason))
+          return
+        }
+      }
+      setDefaultPolicy(next)
       try {
         const saved = await api.mcp.setDefaultPolicy(next)
         setDefaultPolicy(saved)
+        await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, affectedConversations)
       } catch (reason) {
         setDefaultPolicy(previous)
         setLoadError(String(reason))
       }
     },
-    [defaultPolicy],
+    [defaultPolicy, confirm, t],
   )
 
   useEffect(() => {
@@ -279,6 +311,7 @@ export function McpServerListPage({
           />
         </SettingsGroup>
       </div>
+      {confirmDialog}
     </SettingsPage>
   )
 }

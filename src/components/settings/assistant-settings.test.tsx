@@ -32,6 +32,10 @@ vi.mock('@/api', () => ({
     modelConfigs: {
       get: vi.fn(),
     },
+    conversations: {
+      getPrefixBoundThinkingImpact: vi.fn(),
+      resetPrefixBoundThinking: vi.fn(),
+    },
   },
 }))
 
@@ -93,6 +97,8 @@ describe('AssistantSettings tool mode segment', () => {
     mockApi.modelConfigs.get.mockResolvedValue(null)
     mockApi.providers.getCapabilities.mockRejectedValue(new Error('none'))
     mockApi.assistants.update.mockResolvedValue(ASSISTANT)
+    mockApi.conversations.getPrefixBoundThinkingImpact.mockResolvedValue({ affected_conversations: 0 })
+    mockApi.conversations.resetPrefixBoundThinking.mockResolvedValue({ cleared_messages: 0 })
   })
 
   it('switches all and custom modes and keeps custom tools in the save payload', async () => {
@@ -125,6 +131,49 @@ describe('AssistantSettings tool mode segment', () => {
         }),
       ),
     )
+  })
+
+  it('warns before saving a system prompt change when Anthropic thinking conversations are affected and cancels by default', async () => {
+    mockApi.conversations.getPrefixBoundThinkingImpact.mockResolvedValue({ affected_conversations: 2 })
+    mockApi.conversations.resetPrefixBoundThinking.mockResolvedValue({ cleared_messages: 4 })
+    const user = userEvent.setup()
+    render(<AssistantSettings />)
+
+    await user.click(await screen.findByRole('button', { name: /Assistant One/ }))
+    const promptInput = await screen.findByRole('textbox', { name: i18n.t('settings.assistant.systemPrompt') })
+    await user.type(promptInput, ' Extra rule.')
+    await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent(i18n.t('settings.thinkingPrefixWarning.title'))
+    expect(dialog).toHaveTextContent('2')
+
+    // Default choice: cancel keeps the configuration unchanged.
+    await user.click(within(dialog).getByRole('button', { name: i18n.t('settings.thinkingPrefixWarning.cancel') }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(mockApi.assistants.update).not.toHaveBeenCalled()
+    expect(mockApi.conversations.resetPrefixBoundThinking).not.toHaveBeenCalled()
+
+    // Explicit confirmation saves and resets invalidated thinking blocks.
+    await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+    const secondDialog = await screen.findByRole('alertdialog')
+    await user.click(
+      within(secondDialog).getByRole('button', { name: i18n.t('settings.thinkingPrefixWarning.confirm') }),
+    )
+
+    await waitFor(() =>
+      expect(mockApi.assistants.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: ASSISTANT.id,
+          system_prompt: 'You are helpful. Extra rule.',
+        }),
+      ),
+    )
+    expect(mockApi.conversations.resetPrefixBoundThinking).toHaveBeenCalledWith({
+      assistant_id: ASSISTANT.id,
+      provider_id: null,
+      model_id: null,
+    })
   })
 })
 
@@ -159,6 +208,8 @@ describe('AssistantSettings model lock', () => {
       default_cache_ttl: '5m',
       default_cache_ttl_secs: null,
     } as never)
+    mockApi.conversations.getPrefixBoundThinkingImpact.mockResolvedValue({ affected_conversations: 0 })
+    mockApi.conversations.resetPrefixBoundThinking.mockResolvedValue({ cleared_messages: 0 })
     mockApi.assistants.update.mockResolvedValue(bound)
   })
 

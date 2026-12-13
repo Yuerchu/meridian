@@ -11,6 +11,11 @@ import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/se
 import { useTemporaryFlag } from '@/hooks/use-temporary-flag'
 import { parseStringArrayText } from '@/lib/strict-json'
 import { api } from '@/api'
+import {
+  commitPrefixBoundThinkingReset,
+  confirmPrefixBoundThinkingChange,
+  GLOBAL_THINKING_PREFIX_SCOPE,
+} from '@/lib/thinking-prefix-guard'
 import type {
   McpServerInfoResponse,
   McpServerToolInfoResponse,
@@ -238,27 +243,41 @@ function McpServerEditor({
     t,
   ])
   const handleConnect = useCallback(async () => {
-    setConnecting(true)
     setError(null)
+    let affectedConversations: number
+    try {
+      const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+      if (!guard.proceed) return
+      affectedConversations = guard.affectedConversations
+    } catch (reason) {
+      setError(String(reason))
+      return
+    }
+    setConnecting(true)
     try {
       await api.mcp.connectServer({ id: server.id })
       setTools(await api.mcp.listServerTools({ server_id: server.id }))
       setConnected(true)
+      await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, affectedConversations)
     } catch (reason) {
       setError(String(reason))
     } finally {
       setConnecting(false)
     }
-  }, [server.id])
+  }, [server.id, confirm, t])
   const handleDisconnect = useCallback(async () => {
+    setError(null)
     try {
+      const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+      if (!guard.proceed) return
       await api.mcp.disconnectServer({ id: server.id })
       setTools([])
       setConnected(false)
+      await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, guard.affectedConversations)
     } catch (reason) {
       setError(String(reason))
     }
-  }, [server.id])
+  }, [server.id, confirm, t])
   const handleToggleAutoConnect = useCallback(
     async (next: boolean) => {
       const previous = autoConnect
@@ -277,24 +296,46 @@ function McpServerEditor({
   )
   const handleToggleTool = useCallback(
     async (toolName: string, next: boolean) => {
+      setError(null)
+      let affectedConversations: number
+      try {
+        const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+        if (!guard.proceed) return
+        affectedConversations = guard.affectedConversations
+      } catch (reason) {
+        setError(String(reason))
+        return
+      }
       const previous = tools
       setTools((current) => current.map((tool) => (tool.name === toolName ? { ...tool, enabled: next } : tool)))
-      setError(null)
       try {
         await api.mcp.setToolEnabled({ server_id: server.id, tool_name: toolName, enabled: next })
+        await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, affectedConversations)
       } catch (reason) {
         setTools(previous)
         setError(String(reason))
       }
     },
-    [server.id, tools],
+    [server.id, tools, confirm, t],
   )
   const handleUpdateServerPolicy = useCallback(
     async (patch: Partial<McpToolPolicyOverrideResponse>) => {
       const previous = serverPolicy
       const next: McpToolPolicyOverrideResponse = { ...serverPolicy, ...patch }
-      setServerPolicy(next)
+      const affectsToolsPrefix = next.scope !== previous.scope || next.loading !== previous.loading
       setError(null)
+      let affectedConversations = 0
+      if (affectsToolsPrefix) {
+        try {
+          const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+          if (!guard.proceed) return
+          affectedConversations = guard.affectedConversations
+        } catch (reason) {
+          setError(String(reason))
+          return
+        }
+      }
+      setServerPolicy(next)
       try {
         const updated = await api.mcp.setServerPolicy({
           server_id: server.id,
@@ -304,21 +345,34 @@ function McpServerEditor({
         })
         setServerPolicy(updated.default_policy ?? { scope: null, loading: null, approval: null })
         setTools(await api.mcp.listServerTools({ server_id: server.id }))
+        await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, affectedConversations)
         onSaved()
       } catch (reason) {
         setServerPolicy(previous)
         setError(String(reason))
       }
     },
-    [server.id, serverPolicy, onSaved],
+    [server.id, serverPolicy, onSaved, confirm, t],
   )
   const handleUpdateToolPolicy = useCallback(
     async (toolName: string, patch: Partial<McpToolPolicyOverrideResponse>) => {
       const previous = toolPolicies
       const current = toolPolicies[toolName] ?? { scope: null, loading: null, approval: null }
       const next: McpToolPolicyOverrideResponse = { ...current, ...patch }
-      setToolPolicies({ ...toolPolicies, [toolName]: next })
+      const affectsToolsPrefix = next.scope !== current.scope || next.loading !== current.loading
       setError(null)
+      let affectedConversations = 0
+      if (affectsToolsPrefix) {
+        try {
+          const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+          if (!guard.proceed) return
+          affectedConversations = guard.affectedConversations
+        } catch (reason) {
+          setError(String(reason))
+          return
+        }
+      }
+      setToolPolicies({ ...toolPolicies, [toolName]: next })
       try {
         const updated = await api.mcp.setToolPolicy({
           server_id: server.id,
@@ -329,13 +383,14 @@ function McpServerEditor({
         })
         setToolPolicies(updated.tool_policies ?? {})
         setTools(await api.mcp.listServerTools({ server_id: server.id }))
+        await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, affectedConversations)
         onSaved()
       } catch (reason) {
         setToolPolicies(previous)
         setError(String(reason))
       }
     },
-    [server.id, toolPolicies, onSaved],
+    [server.id, toolPolicies, onSaved, confirm, t],
   )
   const handleApproveDriftedTools = useCallback(
     async (toolNames: string[]) => {
@@ -361,14 +416,24 @@ function McpServerEditor({
       return
     setDeleting(true)
     try {
+      let affectedConversations = 0
+      if (connected) {
+        const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+        if (!guard.proceed) {
+          setDeleting(false)
+          return
+        }
+        affectedConversations = guard.affectedConversations
+      }
       await api.mcp.deleteServer({ id: server.id })
+      await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, affectedConversations)
     } catch (reason) {
       setError(String(reason))
       setDeleting(false)
       return
     }
     onDeleted()
-  }, [confirm, t, server.id, onDeleted])
+  }, [confirm, t, server.id, connected, onDeleted])
   const isHttp = transportType === 'streamablehttp'
   const transportLabel = isHttp ? t('settings.mcp.transportHttp') : t('settings.mcp.transportStdio')
   return (

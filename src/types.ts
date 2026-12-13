@@ -79,6 +79,26 @@ export interface ConversationContextReadRequest {
   conversation_id: string
 }
 
+export interface PrefixBoundThinkingImpactReadRequest {
+  assistant_id: string | null
+  provider_id: string | null
+  model_id: string | null
+}
+
+export interface PrefixBoundThinkingImpactResponse {
+  affected_conversations: number
+}
+
+export interface PrefixBoundThinkingResetRequest {
+  assistant_id: string | null
+  provider_id: string | null
+  model_id: string | null
+}
+
+export interface PrefixBoundThinkingResetResponse {
+  cleared_messages: number
+}
+
 export interface ConversationSearchRequest {
   query: string
   limit: number | null

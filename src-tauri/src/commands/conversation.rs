@@ -852,6 +852,77 @@ pub async fn get_conversation_context(
     })
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrefixBoundThinkingImpactReadRequest {
+    pub assistant_id: RequiredNullable<String>,
+    pub provider_id: RequiredNullable<String>,
+    pub model_id: RequiredNullable<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct PrefixBoundThinkingImpactResponse {
+    pub affected_conversations: usize,
+}
+
+#[tauri::command]
+pub async fn get_prefix_bound_thinking_impact(
+    app: tauri::AppHandle,
+    request: PrefixBoundThinkingImpactReadRequest,
+) -> Result<PrefixBoundThinkingImpactResponse, String> {
+    let services = app.services();
+    let scope = db::sea::ops::message::PrefixBoundThinkingScope {
+        assistant_id: request.assistant_id.0.as_deref(),
+        provider_id: request.provider_id.0.as_deref(),
+        model_id: request.model_id.0.as_deref(),
+    };
+    let affected_conversations =
+        db::sea::ops::message::count_conversations_with_prefix_bound_thinking(&services.db, &scope)
+            .await
+            .map_err(|e| e.to_string())?;
+    Ok(PrefixBoundThinkingImpactResponse { affected_conversations })
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrefixBoundThinkingResetRequest {
+    pub assistant_id: RequiredNullable<String>,
+    pub provider_id: RequiredNullable<String>,
+    pub model_id: RequiredNullable<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct PrefixBoundThinkingResetResponse {
+    pub cleared_messages: usize,
+}
+
+#[tauri::command]
+pub async fn reset_prefix_bound_thinking(
+    app: tauri::AppHandle,
+    request: PrefixBoundThinkingResetRequest,
+) -> Result<PrefixBoundThinkingResetResponse, String> {
+    let services = app.services();
+    let assistant_id = request.assistant_id.0;
+    let provider_id = request.provider_id.0;
+    let model_id = request.model_id.0;
+    let (cleared_messages, affected_conversations) = services
+        .db
+        .write(async |tx| {
+            let scope = db::sea::ops::message::PrefixBoundThinkingScope {
+                assistant_id: assistant_id.as_deref(),
+                provider_id: provider_id.as_deref(),
+                model_id: model_id.as_deref(),
+            };
+            db::sea::ops::message::strip_prefix_bound_thinking(tx, &scope).await
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    for conv_id in affected_conversations {
+        services.cache_lifecycle.cancel(&conv_id);
+    }
+    Ok(PrefixBoundThinkingResetResponse { cleared_messages })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

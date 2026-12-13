@@ -14,7 +14,12 @@ import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { EmptyState } from '@/components/yuerchu-ui/components/empty-state/empty-state'
 import { useTemporaryFlag } from '@/hooks/use-temporary-flag'
 import { api } from '@/api'
-import { useConfirm } from '@/hooks/use-confirm'
+import { useConfirm, type ConfirmOptions } from '@/hooks/use-confirm'
+import {
+  commitPrefixBoundThinkingReset,
+  confirmPrefixBoundThinkingChange,
+  GLOBAL_THINKING_PREFIX_SCOPE,
+} from '@/lib/thinking-prefix-guard'
 import type { CustomToolExecution, CustomToolInfoResponse, McpToolInfoResponse, ToolPermission } from '@/types'
 import { parseCustomToolExecution } from '@/lib/custom-tool-execution'
 import { SavedHint, SettingsHeader, SettingsPane, SettingsSelect, SettingsSkeleton } from './primitives'
@@ -25,10 +30,12 @@ import { titleIfTruncated } from '@/lib/truncation'
 
 export function CustomToolEditor({
   tool,
+  confirm,
   onSave,
   onDelete,
 }: {
   tool?: CustomToolInfoResponse
+  confirm?: (options: ConfirmOptions) => Promise<boolean>
   onSave: () => void
   onDelete?: () => void
 }) {
@@ -108,6 +115,12 @@ export function CustomToolEditor({
       if (timeout !== null && (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647)) {
         throw new Error(t('settings.tools.invalidTimeout'))
       }
+      let affectedConversations = 0
+      if (confirm) {
+        const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+        if (!guard.proceed) return
+        affectedConversations = guard.affectedConversations
+      }
       if (tool) {
         await api.tools.updateCustom({
           id: tool.id,
@@ -135,6 +148,7 @@ export function CustomToolEditor({
           timeout_ms: timeout,
         })
       }
+      await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, affectedConversations)
       setSavedDraft(draft)
       markSaved()
       onSave()
@@ -380,6 +394,7 @@ export function ToolMarketplace() {
         {showCreate && (
           <div className="m-tools__create">
             <CustomToolEditor
+              confirm={confirm}
               onSave={() => {
                 setShowCreate(false)
                 refresh()
@@ -425,6 +440,7 @@ export function ToolMarketplace() {
                       {isExpanded && (
                         <CustomToolEditor
                           tool={ct}
+                          confirm={confirm}
                           onSave={refresh}
                           onDelete={async () => {
                             if (
@@ -435,7 +451,17 @@ export function ToolMarketplace() {
                               }))
                             )
                               return
+                            const guard = await confirmPrefixBoundThinkingChange(
+                              GLOBAL_THINKING_PREFIX_SCOPE,
+                              confirm,
+                              t,
+                            )
+                            if (!guard.proceed) return
                             await api.tools.deleteCustom({ id: ct.id })
+                            await commitPrefixBoundThinkingReset(
+                              GLOBAL_THINKING_PREFIX_SCOPE,
+                              guard.affectedConversations,
+                            )
                             setExpandedToolId(null)
                             refresh()
                           }}

@@ -29,6 +29,10 @@ vi.mock('@/api', () => ({
       approveAlwaysTools: vi.fn(),
       disconnectServer: vi.fn(),
     },
+    conversations: {
+      getPrefixBoundThinkingImpact: vi.fn(),
+      resetPrefixBoundThinking: vi.fn(),
+    },
   },
 }))
 
@@ -82,6 +86,8 @@ describe('McpSettings pages', () => {
     mockApi.mcp.updateServer.mockResolvedValue(undefined as never)
     mockApi.mcp.deleteServer.mockResolvedValue(undefined as never)
     mockApi.mcp.setToolEnabled.mockResolvedValue(undefined as never)
+    mockApi.conversations.getPrefixBoundThinkingImpact.mockResolvedValue({ affected_conversations: 0 })
+    mockApi.conversations.resetPrefixBoundThinking.mockResolvedValue({ cleared_messages: 0 })
   })
 
   it('lists servers as rows of one card, name and transport on one line', async () => {
