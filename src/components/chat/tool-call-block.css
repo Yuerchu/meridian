@@ -170,7 +170,6 @@
     max-height: 10rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .m-tool-call-block__ask-chromeless {
@@ -279,7 +278,6 @@
     max-height: 18rem;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     padding: var(--space-2) var(--space-3);
     font: var(--text-caption);
     font-family: var(--font-mono);
@@ -308,7 +306,6 @@
     max-height: 18rem;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .m-tool-call-block__search-file:not(:first-child) {
@@ -369,7 +366,6 @@
     max-height: 18rem;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     padding-block: var(--space-1);
   }
 
@@ -428,7 +424,6 @@
     max-height: 12rem;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     padding: 2px 36px 2px var(--space-1);
   }
 
@@ -526,7 +521,6 @@
     max-height: 12rem;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     border-radius: calc(var(--radius-item) - 4px);
     background-color: color-mix(in oklch, var(--surface-muted) 40%, transparent);
     padding: var(--space-1) var(--space-2);
@@ -713,7 +707,6 @@
     max-height: 24rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .m-tool-call-block__feedback-box {
@@ -870,7 +863,6 @@
     max-height: 10rem;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     white-space: pre-wrap;
     padding-inline: 2px;
     font: var(--text-caption);

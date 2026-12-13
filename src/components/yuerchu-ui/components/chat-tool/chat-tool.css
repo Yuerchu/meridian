@@ -414,7 +414,6 @@
     margin: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     border-radius: calc(var(--radius-item) - var(--space-1));
     background-color: color-mix(in srgb, var(--surface-muted) 40%, transparent);
     padding: var(--space-1) var(--space-2);
@@ -461,7 +460,6 @@
     min-width: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .ui-tool-value__table {
@@ -570,7 +568,6 @@
     min-width: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     padding: var(--space-2) var(--space-3);
   }
 
@@ -580,7 +577,6 @@
     margin: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     padding: var(--space-2) var(--space-3);
     color: var(--text);
     font: var(--text-code);

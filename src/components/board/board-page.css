@@ -10,7 +10,6 @@
     padding: var(--space-4);
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .m-board-page__header {
@@ -160,6 +159,5 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 }

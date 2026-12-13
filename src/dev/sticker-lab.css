@@ -26,7 +26,6 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     padding-inline: var(--space-6);
   }
 

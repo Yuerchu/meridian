@@ -61,7 +61,6 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
     border: 1px solid var(--border);
     border-radius: var(--radius-item);
     outline: 1px solid transparent;

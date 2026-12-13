@@ -231,13 +231,23 @@ export function AppShell(props: ShellProps) {
   // Mobile drawer: back gesture closes it before leaving the app.
   useHistoryLevel(drawerOpen, () => setDrawerOpen(false))
 
-  const openBoard = async () => {
-    if (!(await leavePlanReview())) return
-    if (page === 'settings') {
-      if (!(await requestLeaveSettings())) return
-      clearSettingsTabDirty(settingsTab)
+  // Fast-path synchronous handover when no leave guard needs to prompt: closing
+  // a mobile drawer or command palette and opening the next page then land in
+  // the same commit, reusing the history entry with no `go(-1)` round-trip.
+  const openBoard = () => {
+    if (usePlanReviewStore.getState().activeReviewId === null && (page !== 'settings' || !settingsDirty)) {
+      if (page === 'settings') clearSettingsTabDirty(settingsTab)
+      onOpenBoard()
+      return
     }
-    onOpenBoard()
+    void (async () => {
+      if (!(await leavePlanReview())) return
+      if (page === 'settings') {
+        if (!(await requestLeaveSettings())) return
+        clearSettingsTabDirty(settingsTab)
+      }
+      onOpenBoard()
+    })()
   }
 
   const canHostSessions = platform !== 'android' || isRemote
@@ -325,13 +335,53 @@ export function AppShell(props: ShellProps) {
       projects.find((p) => p.id === activeConversation.project_id)?.source_type === 'local'),
   )
 
-  const openStudio = async () => {
-    if (!(await leavePlanReview())) return
-    if (page === 'settings') {
-      if (!(await requestLeaveSettings())) return
-      clearSettingsTabDirty(settingsTab)
+  const openStudio = () => {
+    if (usePlanReviewStore.getState().activeReviewId === null && (page !== 'settings' || !settingsDirty)) {
+      if (page === 'settings') clearSettingsTabDirty(settingsTab)
+      onOpenStudio()
+      return
     }
-    onOpenStudio()
+    void (async () => {
+      if (!(await leavePlanReview())) return
+      if (page === 'settings') {
+        if (!(await requestLeaveSettings())) return
+        clearSettingsTabDirty(settingsTab)
+      }
+      onOpenStudio()
+    })()
+  }
+
+  const openSettings = () => {
+    if (usePlanReviewStore.getState().activeReviewId === null) {
+      onOpenSettings()
+      return
+    }
+    void leavePlanReview().then((left) => {
+      if (left) onOpenSettings()
+    })
+  }
+
+  const openSettingsTab = (tab: typeof settingsTab) => {
+    const needPlanGuard = usePlanReviewStore.getState().activeReviewId !== null
+    const needSettingsGuard = page === 'settings' && tab !== settingsTab && settingsDirty
+    if (!needPlanGuard && !needSettingsGuard) {
+      if (tab !== settingsTab) {
+        clearSettingsTabDirty(settingsTab)
+        onSettingsTabChange(tab)
+      }
+      onOpenSettings()
+      return
+    }
+    void (async () => {
+      if (needPlanGuard && !(await leavePlanReview())) return
+      if (page === 'settings') {
+        if (!(await changeSettingsTab(tab))) return
+      } else if (tab !== settingsTab) {
+        clearSettingsTabDirty(settingsTab)
+        onSettingsTabChange(tab)
+      }
+      onOpenSettings()
+    })()
   }
 
   const commandShortcut =
@@ -391,14 +441,10 @@ export function AppShell(props: ShellProps) {
               onOpenSearch={() => setPaletteOpen(true)}
               onDelete={onDelete}
               page={page}
-              onOpenBoard={() => void openBoard()}
+              onOpenBoard={openBoard}
               onAttachToBoard={canHostSessions ? (id) => void requestAttachToBoard(id) : undefined}
-              onOpenStudio={() => void openStudio()}
-              onOpenSettings={() => {
-                void leavePlanReview().then((left) => {
-                  if (left) onOpenSettings()
-                })
-              }}
+              onOpenStudio={openStudio}
+              onOpenSettings={openSettings}
               onCloseSettings={() => void closeSettings()}
               settingsTab={settingsTab}
               onSettingsTabChange={(tab) => void changeSettingsTab(tab)}
@@ -587,21 +633,13 @@ export function AppShell(props: ShellProps) {
                             initialDraft={pendingDraft}
                             onInitialDraftConsumed={onInitialDraftConsumed}
                             onCreate={createConversation}
-                            onOpenSettingsTab={(tab) => {
-                              void changeSettingsTab(tab).then((changed) => {
-                                if (changed) onOpenSettings()
-                              })
-                            }}
+                            onOpenSettingsTab={openSettingsTab}
                           />
                         ) : (
                           <EmptyState
                             onSubmit={onCreateWithDraft}
                             onCreate={onCreate}
-                            onOpenSettingsTab={(tab) => {
-                              void changeSettingsTab(tab).then((changed) => {
-                                if (changed) onOpenSettings()
-                              })
-                            }}
+                            onOpenSettingsTab={openSettingsTab}
                             activeProjectId={activeProjectId}
                           />
                         )}
@@ -653,13 +691,7 @@ export function AppShell(props: ShellProps) {
                 {page === 'studio' && (
                   <div data-slot="studio-layer" className="m-app-layer">
                     <Suspense fallback={null}>
-                      <StudioPage
-                        onOpenModelsSettings={() => {
-                          void changeSettingsTab('models').then((changed) => {
-                            if (changed) onOpenSettings()
-                          })
-                        }}
-                      />
+                      <StudioPage onOpenModelsSettings={() => openSettingsTab('models')} />
                     </Suspense>
                   </div>
                 )}
@@ -698,14 +730,7 @@ export function AppShell(props: ShellProps) {
             projects={projects}
             onSelectConversation={(id) => void selectConversation(id)}
             onSelectProject={onSelectProject}
-            onOpenSettingsTab={(tab) => {
-              void leavePlanReview().then((left) => {
-                if (!left) return
-                void changeSettingsTab(tab).then((changed) => {
-                  if (changed) onOpenSettings()
-                })
-              })
-            }}
+            onOpenSettingsTab={openSettingsTab}
             onCreate={createConversation}
           />
           <AttachBoardDialog

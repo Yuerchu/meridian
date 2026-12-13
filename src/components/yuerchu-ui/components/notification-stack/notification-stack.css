@@ -46,7 +46,6 @@
     /* stylelint-disable-next-line ui/css-scroll-containing-block -- .ui-toast-region 已在 toast.css 中声明 position: fixed */
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .ui-notification-stack {
@@ -67,7 +66,6 @@
   .ui-notification-stack[data-scrollable] {
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   /* Toast 用原生视图过渡时，栈只画避让后的新位置，不在页面的旧快照中再叠一份。 */

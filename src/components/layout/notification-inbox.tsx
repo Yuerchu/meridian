@@ -186,6 +186,11 @@ export function NotificationInbox({
         placement="bottom end"
         offset={8}
         isNonModal
+        // Clicking the bell while open moves focus from the dialog back onto
+        // the trigger on mousedown. Without excluding the trigger, React Aria's
+        // `shouldCloseOnBlur` closes the popover on mousedown and `onPress` on
+        // mouseup immediately reopens it.
+        shouldCloseOnInteractOutside={(element) => !triggerRef.current?.contains(element)}
         className="m-inbox__popover"
       >
         <Dialog aria-label={t('notifications.inbox.title')} className="m-inbox__dialog">

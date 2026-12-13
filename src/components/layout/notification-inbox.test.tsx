@@ -122,6 +122,19 @@ describe('the bell', () => {
 })
 
 describe('the inbox', () => {
+  it('closes on the very next bell click even while focus sits inside the dialog', async () => {
+    seed([])
+    render(<NotificationInbox onSelect={async () => true} transcriptInert={false} />)
+    const dialog = await open()
+    // Match browser focus order: the dialog takes focus on open, so the second
+    // click blurs it onto the bell on mousedown before `onPress` fires.
+    dialog.focus()
+    expect(dialog).toHaveFocus()
+
+    await userEvent.click(bell())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('fills the popover and scrolls as one box bounded by the popover’s own max-height', async () => {
     seed(Array.from({ length: 12 }, (_, i) => call(`q${i}`, `c${i}`)))
     render(<NotificationInbox onSelect={async () => true} transcriptInert={false} />)

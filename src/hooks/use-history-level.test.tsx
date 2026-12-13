@@ -298,6 +298,173 @@ describe('useHistoryLevel', () => {
     unmount()
   })
 
+  it('keeps a page opened asynchronously after a drawer/palette closes while go(-1) is in flight', async () => {
+    // Replace the synchronous fake history with one that queues `go(delta)`
+    // asynchronously, matching real WebView/Chromium traversal timing.
+    const entries: Array<{ __meridianDepth: number } | null> = [null]
+    let index = 0
+    const queuedTraversals: Array<() => void> = []
+    const asyncFake = {
+      get state() {
+        return entries[index]
+      },
+      pushState(state: { __meridianDepth: number }) {
+        entries.splice(index + 1)
+        entries.push(state)
+        index = entries.length - 1
+      },
+      go(delta: number) {
+        const target = Math.max(0, Math.min(entries.length - 1, index + delta))
+        queuedTraversals.push(() => {
+          if (target === index) return
+          index = target
+          window.dispatchEvent(new PopStateEvent('popstate', { state: entries[index] }))
+        })
+      },
+    }
+    vi.stubGlobal('history', asyncFake)
+
+    const closedPage = vi.fn()
+    let resolveGuard: (() => void) | null = null
+
+    function Shell() {
+      const [palette, setPalette] = useState(false)
+      const [page, setPage] = useState<'chat' | 'settings'>('chat')
+      useHistoryLevel(page === 'settings', () => {
+        closedPage()
+        setPage('chat')
+      })
+      return (
+        <>
+          <button type="button" data-testid="open-palette" onClick={() => setPalette(true)} />
+          <Drawer
+            open={palette}
+            onClose={() => setPalette(false)}
+            onPick={() => {
+              // Mirrors CommandPalette closing synchronously while an async
+              // leave guard resolves before opening the destination page.
+              setPalette(false)
+              void new Promise<void>((resolve) => {
+                resolveGuard = resolve
+              }).then(() => setPage('settings'))
+            }}
+          />
+          <span data-testid="page">{page}</span>
+        </>
+      )
+    }
+
+    const { getByTestId, unmount } = render(<Shell />)
+
+    await act(async () => {
+      getByTestId('open-palette').click()
+    })
+    expect(depth()).toBe(1)
+    expect(entries[index]?.__meridianDepth).toBe(1)
+
+    // Palette closes synchronously and schedules an async `go(-1)`.
+    await act(async () => {
+      getByTestId('pick').click()
+    })
+    expect(queuedTraversals).toHaveLength(1)
+    expect(depth()).toBe(0)
+
+    // Before `go(-1)` lands, the async guard resolves and opens Settings.
+    await act(async () => {
+      resolveGuard?.()
+    })
+    expect(getByTestId('page').textContent).toBe('settings')
+    expect(depth()).toBe(1)
+
+    // Now the queued `go(-1)` completes and fires `popstate(null)` (depth 0).
+    // The bridge must absorb its own echo and re-push depth 1 for Settings.
+    await act(async () => {
+      queuedTraversals.shift()?.()
+    })
+    expect(getByTestId('page').textContent).toBe('settings')
+    expect(closedPage).not.toHaveBeenCalled()
+    expect(depth()).toBe(1)
+    expect(entries[index]?.__meridianDepth).toBe(1)
+
+    // A subsequent real back gesture closes Settings as expected.
+    await act(async () => {
+      asyncFake.go(-1)
+      queuedTraversals.shift()?.()
+    })
+    expect(closedPage).toHaveBeenCalledTimes(1)
+    expect(getByTestId('page').textContent).toBe('chat')
+    expect(depth()).toBe(0)
+
+    unmount()
+  })
+
+  it('still settles outer levels when a real back gesture lands below an in-flight go(-1)', async () => {
+    const entries: Array<{ __meridianDepth: number } | null> = [null]
+    let index = 0
+    const queuedTraversals: Array<() => void> = []
+    const asyncFake = {
+      get state() {
+        return entries[index]
+      },
+      pushState(state: { __meridianDepth: number }) {
+        entries.splice(index + 1)
+        entries.push(state)
+        index = entries.length - 1
+      },
+      go(delta: number) {
+        const target = Math.max(0, Math.min(entries.length - 1, index + delta))
+        queuedTraversals.push(() => {
+          index = target
+          window.dispatchEvent(new PopStateEvent('popstate', { state: entries[index] }))
+        })
+      },
+    }
+    vi.stubGlobal('history', asyncFake)
+
+    const closedOuter = vi.fn()
+    function Nested() {
+      const [outer, setOuter] = useState(false)
+      const [inner, setInner] = useState(false)
+      useHistoryLevel(outer, () => {
+        closedOuter()
+        setOuter(false)
+      })
+      useHistoryLevel(inner, () => setInner(false))
+      return (
+        <>
+          <button type="button" data-testid="outer" onClick={() => setOuter(true)} />
+          <button type="button" data-testid="inner" onClick={() => setInner(true)} />
+          <button type="button" data-testid="close-inner" onClick={() => setInner(false)} />
+        </>
+      )
+    }
+
+    const { getByTestId, unmount } = render(<Nested />)
+    await act(async () => {
+      getByTestId('outer').click()
+    })
+    await act(async () => {
+      getByTestId('inner').click()
+    })
+    expect(depth()).toBe(2)
+
+    // Inner closes programmatically (`go(-1)` aiming for depth 1), but the
+    // browser coalesces a user back press and lands all the way at depth 0.
+    await act(async () => {
+      getByTestId('close-inner').click()
+    })
+    expect(queuedTraversals).toHaveLength(1)
+
+    await act(async () => {
+      index = 0
+      window.dispatchEvent(new PopStateEvent('popstate', { state: entries[0] }))
+    })
+    expect(closedOuter).toHaveBeenCalledTimes(1)
+    expect(depth()).toBe(0)
+
+    unmount()
+  })
+
   it('is inert where the gesture is not ours, which is every desktop and every test', async () => {
     useHistoryStore.setState({ enabled: false, levels: [] })
 

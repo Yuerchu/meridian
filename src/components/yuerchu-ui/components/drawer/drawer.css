@@ -255,7 +255,6 @@
     padding: var(--ui-drawer-body-padding, var(--space-3) var(--ui-drawer-padding) var(--ui-drawer-padding));
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .ui-drawer[data-body-padding="none"] .ui-drawer__header {
@@ -265,7 +264,6 @@
   .ui-drawer[data-body-padding="none"] .ui-drawer__body {
     gap: 0;
     padding: 0;
-    scrollbar-gutter: auto;
   }
 
   .ui-drawer__footer {

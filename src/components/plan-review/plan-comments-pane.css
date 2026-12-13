@@ -43,7 +43,6 @@
     padding: var(--space-3);
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .m-plan-comments-pane__empty {
