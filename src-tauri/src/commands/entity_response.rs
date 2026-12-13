@@ -184,6 +184,10 @@ pub struct ProviderCapabilityOverrides {
     #[serde(skip_serializing_if = "OverrideField::is_unset")]
     supports_fast: OverrideField<bool>,
     #[serde(skip_serializing_if = "OverrideField::is_unset")]
+    fast_mode_headers: OverrideField<std::collections::BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "OverrideField::is_unset")]
+    interleaved_reasoning_field: OverrideField<Option<meridian_core::provider::InterleavedReasoningField>>,
+    #[serde(skip_serializing_if = "OverrideField::is_unset")]
     supports_verbosity: OverrideField<bool>,
     #[serde(skip_serializing_if = "OverrideField::is_unset")]
     thinking_style: OverrideField<meridian_core::provider::ThinkingStyle>,
@@ -191,6 +195,10 @@ pub struct ProviderCapabilityOverrides {
     supported_efforts: OverrideField<Vec<CapabilityEffort>>,
     #[serde(skip_serializing_if = "OverrideField::is_unset")]
     server_tools: OverrideField<Vec<meridian_core::provider::ServerToolKind>>,
+    #[serde(skip_serializing_if = "OverrideField::is_unset")]
+    supports_remote_compaction: OverrideField<bool>,
+    #[serde(skip_serializing_if = "OverrideField::is_unset")]
+    responses_lite: OverrideField<bool>,
     #[serde(skip_serializing_if = "OverrideField::is_unset")]
     default_effort: OverrideField<Option<CapabilityEffort>>,
     #[serde(skip_serializing_if = "OverrideField::is_unset")]
@@ -207,9 +215,18 @@ pub struct ProviderCapabilityOverrides {
     default_cache_ttl: OverrideField<Option<meridian_core::provider::PromptCacheTtl>>,
     #[serde(skip_serializing_if = "OverrideField::is_unset")]
     default_cache_ttl_secs: OverrideField<Option<u32>>,
+    #[serde(skip_serializing_if = "OverrideField::is_unset")]
+    deferred_tool_mode: OverrideField<meridian_core::provider::DeferredToolMode>,
 }
 
 impl ProviderCapabilityOverrides {
+    pub fn from_core(
+        value: &meridian_core::provider::capabilities::ProviderCapabilityOverrides,
+    ) -> Result<Self, String> {
+        let raw = value.to_storage_json()?;
+        Self::from_storage_json(&raw)
+    }
+
     pub fn from_storage_json(raw: &str) -> Result<Self, String> {
         let value: Self = serde_json::from_str(raw)
             .map_err(|error| format!("invalid persisted model_config.capability_overrides: {error}"))?;
@@ -593,6 +610,8 @@ pub struct ModelProfileInfoResponse {
     pub cache_write_1h_price: Option<meridian_core::decimal::Decimal>,
     pub cache_ttl: Option<meridian_core::provider::PromptCacheTtl>,
     pub pricing_tiers: Vec<meridian_core::agent::pricing::PriceTier>,
+    pub derived_capabilities: Option<ProviderCapabilityOverrides>,
+    pub capability_source: Option<model_profile::CapabilitySource>,
     pub capability_overrides: Option<ProviderCapabilityOverrides>,
     /// How many provider deployments point at this logical model (0 is valid:
     /// logical models persist independently of providers).
@@ -605,6 +624,11 @@ impl ModelProfileInfoResponse {
     pub fn from_row(row: model_profile::Model, model_count: i64) -> Result<Self, String> {
         let pricing_tiers = meridian_core::agent::pricing::parse_tiers(row.pricing_tiers.as_deref())
             .map_err(|error| error.to_string())?;
+        let derived_capabilities = row
+            .derived_capabilities
+            .as_deref()
+            .map(ProviderCapabilityOverrides::from_storage_json)
+            .transpose()?;
         let capability_overrides = row
             .capability_overrides
             .as_deref()
@@ -629,6 +653,8 @@ impl ModelProfileInfoResponse {
             cache_write_1h_price: row.cache_write_1h_price,
             cache_ttl: row.cache_ttl,
             pricing_tiers,
+            derived_capabilities,
+            capability_source: row.capability_source,
             capability_overrides,
             model_count,
             created_at: row.created_at,
@@ -1399,6 +1425,8 @@ mod tests {
             routing_policy: meridian_core::provider::RoutingPolicy::StickyManual,
             is_archived: meridian_core::db::types::SqlBool::FALSE,
             pricing_source: None,
+            derived_capabilities: None,
+            capability_source: None,
         }
     }
 

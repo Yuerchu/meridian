@@ -42,12 +42,17 @@ export function caps(over: Partial<ProviderCapabilitiesInfoResponse> = {}): Prov
     supported_efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     default_effort: 'medium',
     supports_fast: false,
+    fast_mode_headers: {},
     supports_verbosity: false,
     default_verbosity: null,
     server_tools: [],
     supported_cache_ttls: [],
     default_cache_ttl: null,
     default_cache_ttl_secs: null,
+    supports_remote_compaction: false,
+    responses_lite: false,
+    deferred_tool_mode: 'none',
+    interleaved_reasoning_field: null,
     ...over,
   }
 }

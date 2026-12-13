@@ -352,6 +352,8 @@ export function ModelsSettings() {
         cache_write_1h_price: null,
         cache_ttl: null,
         pricing_tiers: [],
+        derived_capabilities: null,
+        capability_source: null,
         capability_overrides: null,
       })
       setCreating(false)

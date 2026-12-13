@@ -68,6 +68,7 @@ import type {
   ModelsDevBatchApplyRequest,
   ModelsDevBatchPreviewItemInfoResponse,
   ModelsDevBatchPreviewRequest,
+  ModelsDevCapabilitySourceStatus,
   ModelsDevConfigUpdateRequest,
   ModelsDevModelCandidateInfoResponse,
   ModelsDevModelFetchRequest,
@@ -76,6 +77,7 @@ import type {
   ModelsDevSyncRequest,
   PendingApprovalInfoResponse,
   PreferenceKey,
+  ProviderCapabilityOverrides,
   ProviderCreateRequest,
   ProviderInfoResponse,
   ProviderLocalModelReadRequest,
@@ -279,6 +281,14 @@ function modelConfigFrom(backend: DemoBackend, req: ModelConfigUpsertRequest): M
     cache_ttl: req.profile.cache_ttl,
     pricing_tiers: req.profile.pricing_tiers,
     capability_overrides: req.profile.capability_overrides,
+    derived_capabilities:
+      req.profile.derived_capabilities !== undefined
+        ? req.profile.derived_capabilities
+        : (existing?.profile.derived_capabilities ?? null),
+    capability_source:
+      req.profile.capability_source !== undefined
+        ? req.profile.capability_source
+        : (existing?.profile.capability_source ?? null),
     model_count: 1,
     created_at: existing?.profile.created_at ?? now,
     updated_at: now,
@@ -1151,6 +1161,8 @@ const providers: Record<string, DemoHandler> = {
       cache_ttl: req.cache_ttl,
       pricing_tiers: req.pricing_tiers,
       capability_overrides: req.capability_overrides,
+      derived_capabilities: null,
+      capability_source: null,
       model_count: 0,
       created_at: now,
       updated_at: now,
@@ -1197,6 +1209,8 @@ const providers: Record<string, DemoHandler> = {
       cache_ttl: null,
       pricing_tiers: [],
       capability_overrides: null,
+      derived_capabilities: null,
+      capability_source: null,
       model_count: 1,
       created_at: now,
       updated_at: now,
@@ -1907,14 +1921,17 @@ const DEMO_MODELS_DEV_URL = 'https://models.dev/api.json'
 const DEMO_MODELS_DEV_ENTRIES: Array<{
   provider_id: string
   model_id: string
+  canonical_model_id: string
   display_name: string
   context_window: number
   max_output_tokens: number
   pricing: ModelsDevPricingValuesInfoResponse
+  derived_capabilities: ProviderCapabilityOverrides
 }> = [
   {
     provider_id: 'anthropic',
     model_id: 'claude-sonnet-5',
+    canonical_model_id: 'anthropic/claude-sonnet-5',
     display_name: 'Claude Sonnet 5',
     context_window: 1_000_000,
     max_output_tokens: 64_000,
@@ -1934,10 +1951,20 @@ const DEMO_MODELS_DEV_ENTRIES: Array<{
         },
       ],
     },
+    derived_capabilities: {
+      supports_tools: true,
+      supports_thinking: true,
+      supports_thinking_off: true,
+      thinking_style: 'adaptive',
+      supported_efforts: ['low', 'medium', 'high', 'max'],
+      supports_temperature: true,
+      readable_mime_types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'],
+    },
   },
   {
     provider_id: 'anthropic',
     model_id: 'claude-haiku-5',
+    canonical_model_id: 'anthropic/claude-haiku-5',
     display_name: 'Claude Haiku 5',
     context_window: 200_000,
     max_output_tokens: 64_000,
@@ -1948,10 +1975,19 @@ const DEMO_MODELS_DEV_ENTRIES: Array<{
       cache_write_price: decimal('1'),
       pricing_tiers: [],
     },
+    derived_capabilities: {
+      supports_tools: true,
+      supports_thinking: true,
+      supports_thinking_off: true,
+      thinking_style: 'budget',
+      supports_temperature: true,
+      readable_mime_types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'],
+    },
   },
   {
     provider_id: 'deepseek',
     model_id: 'deepseek-chat',
+    canonical_model_id: 'deepseek/deepseek-chat',
     display_name: 'DeepSeek Chat',
     context_window: 128_000,
     max_output_tokens: 8_192,
@@ -1962,10 +1998,16 @@ const DEMO_MODELS_DEV_ENTRIES: Array<{
       cache_write_price: null,
       pricing_tiers: [],
     },
+    derived_capabilities: {
+      supports_tools: true,
+      supports_thinking: false,
+      supports_temperature: true,
+    },
   },
   {
     provider_id: 'deepseek',
     model_id: 'deepseek-reasoner',
+    canonical_model_id: 'deepseek/deepseek-reasoner',
     display_name: 'DeepSeek Reasoner',
     context_window: 128_000,
     max_output_tokens: 64_000,
@@ -1976,10 +2018,19 @@ const DEMO_MODELS_DEV_ENTRIES: Array<{
       cache_write_price: null,
       pricing_tiers: [],
     },
+    derived_capabilities: {
+      supports_tools: true,
+      supports_thinking: true,
+      supports_thinking_off: true,
+      thinking_style: 'toggle_off',
+      supports_temperature: true,
+      interleaved_reasoning_field: 'reasoning_content',
+    },
   },
   {
     provider_id: 'openai',
     model_id: 'gpt-5.6',
+    canonical_model_id: 'openai/gpt-5.6',
     display_name: 'GPT-5.6',
     context_window: 1_050_000,
     max_output_tokens: 128_000,
@@ -1998,6 +2049,15 @@ const DEMO_MODELS_DEV_ENTRIES: Array<{
           cache_write_1h_price: null,
         },
       ],
+    },
+    derived_capabilities: {
+      supports_tools: true,
+      supports_thinking: true,
+      supports_thinking_off: true,
+      thinking_style: 'effort_only',
+      supported_efforts: ['low', 'medium', 'high', 'xhigh'],
+      supports_temperature: false,
+      readable_mime_types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf'],
     },
   },
 ]
@@ -2112,10 +2172,12 @@ const modelsDev: Record<string, DemoHandler> = {
         const candidate: ModelsDevModelCandidateInfoResponse = {
           models_dev_provider_id: entry.provider_id,
           models_dev_model_id: entry.model_id,
+          canonical_model_id: entry.canonical_model_id,
           display_name: entry.display_name,
           match_kind: isExact ? 'provider_exact' : 'cross_provider',
           context_window: entry.context_window,
           max_output_tokens: entry.max_output_tokens,
+          derived_capabilities: { ...entry.derived_capabilities },
           ...demoPricingOf(entry),
         }
         if (isExact) exactProvider.push(candidate)
@@ -2167,7 +2229,27 @@ const modelsDev: Record<string, DemoHandler> = {
           ? 'unpriced'
           : (state.modelsDevProfileSources[cfg.profile.id] ?? 'manual')
       const proposed_pricing = entry ? demoPricingOf(entry) : null
-      const has_diff = proposed_pricing !== null && !demoPricingEqual(current_pricing, proposed_pricing)
+      const has_price_diff =
+        source_status !== 'relay_override' &&
+        proposed_pricing !== null &&
+        !demoPricingEqual(current_pricing, proposed_pricing)
+      const proposed_context_window = entry?.context_window ?? null
+      const proposed_max_output_tokens = entry?.max_output_tokens ?? null
+      const has_limit_diff =
+        entry !== undefined &&
+        ((proposed_context_window !== null && proposed_context_window !== cfg.profile.context_window) ||
+          (proposed_max_output_tokens !== null && proposed_max_output_tokens !== cfg.profile.max_output_tokens))
+      const proposed_derived_capabilities = entry ? { ...entry.derived_capabilities } : null
+      const has_capability_diff =
+        proposed_derived_capabilities !== null &&
+        JSON.stringify(cfg.profile.derived_capabilities ?? null) !== JSON.stringify(proposed_derived_capabilities)
+      const capability_source_status: ModelsDevCapabilitySourceStatus =
+        cfg.profile.capability_source === 'models_dev'
+          ? 'models_dev'
+          : cfg.profile.capability_source === 'manual'
+            ? 'manual'
+            : 'unset'
+      const has_diff = has_price_diff || has_limit_diff || has_capability_diff
       items.push({
         config_id: cfg.id,
         provider_id: provider.id,
@@ -2179,13 +2261,23 @@ const modelsDev: Record<string, DemoHandler> = {
         profile_updated_at: cfg.profile.updated_at,
         config_updated_at: cfg.updated_at,
         source_status,
+        capability_source_status,
         match_status,
         models_dev_provider_id: entry?.provider_id ?? null,
         models_dev_model_id: entry?.model_id ?? null,
         current_pricing,
         proposed_pricing,
+        current_context_window: cfg.profile.context_window,
+        proposed_context_window,
+        current_max_output_tokens: cfg.profile.max_output_tokens,
+        proposed_max_output_tokens,
+        current_derived_capabilities: cfg.profile.derived_capabilities,
+        proposed_derived_capabilities,
+        has_price_diff,
+        has_limit_diff,
+        has_capability_diff,
         has_diff,
-        can_apply: match_status === 'matched' && source_status !== 'relay_override' && has_diff,
+        can_apply: match_status === 'matched' && has_diff,
       })
     }
     return {
@@ -2204,7 +2296,15 @@ const modelsDev: Record<string, DemoHandler> = {
     for (const item of req.items) {
       const cfg = state.modelConfigs.find((c) => c.id === item.config_id)
       if (!cfg) throw `stale preview: model config \`${item.config_id}\` no longer exists`
-      if (cfg.overrides_pricing) throw `relay pricing override cannot be batch-overwritten for \`${cfg.model_id}\``
+      const applyPrices = item.apply_prices !== false
+      const applyLimits = item.apply_limits === true
+      const applyCapabilities = item.apply_capabilities === true
+      if (!applyPrices && !applyLimits && !applyCapabilities) {
+        throw `no fields selected for \`${cfg.model_id}\``
+      }
+      if (applyPrices && cfg.overrides_pricing) {
+        throw `relay pricing override cannot be batch-overwritten for \`${cfg.model_id}\``
+      }
       if (
         cfg.updated_at !== item.expected_config_updated_at ||
         cfg.profile.updated_at !== item.expected_profile_updated_at
@@ -2216,22 +2316,33 @@ const modelsDev: Record<string, DemoHandler> = {
         ? DEMO_MODELS_DEV_ENTRIES.find((e) => e.provider_id === provider.catalog_id && e.model_id === cfg.model_id)
         : undefined
       if (!entry) throw `no models.dev pricing match for \`${cfg.model_id}\``
-      const pricing = demoPricingOf(entry)
-      cfg.profile.input_price = pricing.input_price
-      cfg.profile.output_price = pricing.output_price
-      cfg.profile.cache_read_price = pricing.cache_read_price
-      cfg.profile.cache_write_price = pricing.cache_write_price
-      cfg.profile.pricing_tiers = pricing.pricing_tiers
-      cfg.profile.updated_at = state.now + 1
-      cfg.effective_pricing = {
-        ...cfg.effective_pricing,
-        input_price: pricing.input_price,
-        output_price: pricing.output_price,
-        cache_read_price: pricing.cache_read_price,
-        cache_write_price: pricing.cache_write_price,
-        pricing_tiers: pricing.pricing_tiers,
+      if (applyPrices) {
+        const pricing = demoPricingOf(entry)
+        cfg.profile.input_price = pricing.input_price
+        cfg.profile.output_price = pricing.output_price
+        cfg.profile.cache_read_price = pricing.cache_read_price
+        cfg.profile.cache_write_price = pricing.cache_write_price
+        cfg.profile.pricing_tiers = pricing.pricing_tiers
+        cfg.effective_pricing = {
+          ...cfg.effective_pricing,
+          input_price: pricing.input_price,
+          output_price: pricing.output_price,
+          cache_read_price: pricing.cache_read_price,
+          cache_write_price: pricing.cache_write_price,
+          pricing_tiers: pricing.pricing_tiers,
+        }
+        state.modelsDevProfileSources[cfg.profile.id] = 'models_dev'
       }
-      state.modelsDevProfileSources[cfg.profile.id] = 'models_dev'
+      if (applyLimits) {
+        cfg.profile.context_window = entry.context_window
+        cfg.profile.compact_threshold = Math.round(entry.context_window * 0.8)
+        cfg.profile.max_output_tokens = entry.max_output_tokens
+      }
+      if (applyCapabilities) {
+        cfg.profile.derived_capabilities = { ...entry.derived_capabilities }
+        cfg.profile.capability_source = 'models_dev'
+      }
+      cfg.profile.updated_at = state.now + 1
       appliedProfiles.add(cfg.profile.id)
     }
     return {

@@ -6,7 +6,7 @@ use crate::commands::entity_response::{
     ModelDeploymentInfoResponse, ModelPricingInfoResponse, ModelProfileInfoResponse, ModelProfileListResponse,
     ProviderCapabilityOverrides, validate_model_server_tools,
 };
-use meridian_core::db::entity::model_profile::{ModelProfileChangeset, PricingSource};
+use meridian_core::db::entity::model_profile::{CapabilitySource, ModelProfileChangeset, PricingSource};
 use meridian_core::db::entity::{model_config, model_profile, provider};
 use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::cap::{Db, Snapshot, WriteTx};
@@ -29,10 +29,11 @@ enum GuardedModelConfigMutation<T> {
 fn validate_overrides_for_provider_model(
     provider_row: &provider::Model,
     model_id: &str,
+    derived_capabilities: Option<&str>,
     profile_overrides: Option<&str>,
     deployment_overrides: Option<&str>,
 ) -> Result<(), String> {
-    if profile_overrides.is_none() && deployment_overrides.is_none() {
+    if derived_capabilities.is_none() && profile_overrides.is_none() && deployment_overrides.is_none() {
         return Ok(());
     }
     let mut caps = meridian_core::provider::registry::get_capabilities(
@@ -41,6 +42,7 @@ fn validate_overrides_for_provider_model(
         provider_row.transport_profile.as_str(),
         model_id,
     )?;
+    meridian_core::provider::capabilities::apply_overrides(&mut caps, derived_capabilities)?;
     meridian_core::provider::capabilities::apply_overrides(&mut caps, profile_overrides)?;
     meridian_core::provider::capabilities::apply_overrides(&mut caps, deployment_overrides)?;
     Ok(())
@@ -49,6 +51,7 @@ fn validate_overrides_for_provider_model(
 async fn validate_profile_overrides_against_deployments(
     tx: &WriteTx,
     profile_id: &str,
+    derived_capabilities: Option<&str>,
     profile_overrides: Option<&str>,
     primary: Option<(&str, &str, Option<&str>)>,
 ) -> Result<Result<(), String>, DbErr> {
@@ -56,13 +59,17 @@ async fn validate_profile_overrides_against_deployments(
         let Some(provider_row) = provider_ops::get(tx, provider_id).await? else {
             return Ok(Err(format!("provider `{provider_id}` does not exist")));
         };
-        if let Err(error) =
-            validate_overrides_for_provider_model(&provider_row, model_id, profile_overrides, deployment_overrides)
-        {
+        if let Err(error) = validate_overrides_for_provider_model(
+            &provider_row,
+            model_id,
+            derived_capabilities,
+            profile_overrides,
+            deployment_overrides,
+        ) {
             return Ok(Err(error));
         }
     }
-    if profile_overrides.is_none() {
+    if derived_capabilities.is_none() && profile_overrides.is_none() {
         return Ok(Ok(()));
     }
     for dep in config_ops::list_by_profile(tx, profile_id).await? {
@@ -76,6 +83,7 @@ async fn validate_profile_overrides_against_deployments(
             && let Err(error) = validate_overrides_for_provider_model(
                 &provider_row,
                 &dep.model_id,
+                derived_capabilities,
                 profile_overrides,
                 dep.capability_overrides.as_deref(),
             )
@@ -130,6 +138,7 @@ async fn upsert_model_config_unless_plan_barrier(
     if let Err(error) = validate_profile_overrides_against_deployments(
         tx,
         &profile_id,
+        profile.derived_capabilities.as_deref(),
         profile.capability_overrides.as_deref(),
         Some((&new.provider_id, &new.model_id, new.capability_overrides.as_deref())),
     )
@@ -170,6 +179,8 @@ struct ProfileWrite {
     cache_write_1h_price: Option<meridian_core::decimal::Decimal>,
     cache_ttl: Option<meridian_core::provider::PromptCacheTtl>,
     pricing_tiers: Option<String>,
+    derived_capabilities: Option<String>,
+    capability_source: Option<CapabilitySource>,
     capability_overrides: Option<String>,
     now: i64,
 }
@@ -198,8 +209,21 @@ impl ProfileWrite {
         }
     }
 
+    fn capability_source_for_update(&self, existing: &model_profile::Model) -> Option<CapabilitySource> {
+        if self.capability_source.is_some() {
+            return self.capability_source;
+        }
+        if self.derived_capabilities.is_none() && existing.derived_capabilities.is_some() {
+            return Some(CapabilitySource::Manual);
+        }
+        existing.capability_source
+    }
+
     fn into_model(self, id: String) -> model_profile::Model {
         let pricing_source = self.has_any_base_price().then_some(PricingSource::Manual);
+        let capability_source = self
+            .capability_source
+            .or_else(|| self.derived_capabilities.as_ref().map(|_| CapabilitySource::ModelsDev));
         model_profile::Model {
             id,
             name: self.name,
@@ -223,11 +247,14 @@ impl ProfileWrite {
             routing_policy: self.routing_policy,
             is_archived: SqlBool::FALSE,
             pricing_source,
+            derived_capabilities: self.derived_capabilities,
+            capability_source,
         }
     }
 
     fn into_changeset(self, existing: &model_profile::Model) -> ModelProfileChangeset {
         let pricing_source = self.pricing_source_for_update(existing);
+        let capability_source = self.capability_source_for_update(existing);
         ModelProfileChangeset {
             name: self.name,
             capability_domain: self.capability_domain,
@@ -242,6 +269,8 @@ impl ProfileWrite {
             cache_ttl: self.cache_ttl,
             pricing_tiers: self.pricing_tiers,
             capability_overrides: self.capability_overrides,
+            derived_capabilities: self.derived_capabilities,
+            capability_source,
             pricing_source,
             updated_at: self.now,
         }
@@ -382,6 +411,8 @@ pub struct ModelProfileUpsertRequest {
     pub cache_ttl: RequiredNullable<meridian_core::provider::PromptCacheTtl>,
     #[serde(deserialize_with = "deserialize_price_tiers")]
     pub pricing_tiers: Vec<meridian_core::agent::pricing::PriceTier>,
+    pub derived_capabilities: RequiredNullable<ProviderCapabilityOverrides>,
+    pub capability_source: RequiredNullable<CapabilitySource>,
     pub capability_overrides: RequiredNullable<ProviderCapabilityOverrides>,
 }
 
@@ -441,6 +472,9 @@ impl ModelProfileUpsertRequest {
         }
         self.pricing_tiers =
             meridian_core::agent::pricing::validate_tiers(self.pricing_tiers).map_err(|error| error.to_string())?;
+        if let Some(derived) = self.derived_capabilities.0.as_ref() {
+            derived.storage_json()?;
+        }
         if let Some(overrides) = self.capability_overrides.0.as_ref() {
             overrides.storage_json()?;
         }
@@ -622,6 +656,13 @@ async fn set_model_config_inner(
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let profile_tiers = (!request.profile.pricing_tiers.is_empty())
         .then(|| serde_json::to_string(&request.profile.pricing_tiers).expect("PriceTier always serializes"));
+    let derived_capabilities = request
+        .profile
+        .derived_capabilities
+        .0
+        .as_ref()
+        .map(ProviderCapabilityOverrides::storage_json)
+        .transpose()?;
     let capability_overrides = request
         .profile
         .capability_overrides
@@ -650,6 +691,8 @@ async fn set_model_config_inner(
         cache_write_1h_price: request.profile.cache_write_1h_price.0,
         cache_ttl: request.profile.cache_ttl.0,
         pricing_tiers: profile_tiers,
+        derived_capabilities,
+        capability_source: request.profile.capability_source.0,
         capability_overrides,
         now,
     };
@@ -904,6 +947,8 @@ pub struct LogicalModelCreateRequest {
     pub cache_ttl: RequiredNullable<meridian_core::provider::PromptCacheTtl>,
     #[serde(deserialize_with = "deserialize_price_tiers")]
     pub pricing_tiers: Vec<meridian_core::agent::pricing::PriceTier>,
+    pub derived_capabilities: RequiredNullable<ProviderCapabilityOverrides>,
+    pub capability_source: RequiredNullable<CapabilitySource>,
     pub capability_overrides: RequiredNullable<ProviderCapabilityOverrides>,
 }
 
@@ -944,6 +989,9 @@ impl LogicalModelCreateRequest {
         }
         self.pricing_tiers =
             meridian_core::agent::pricing::validate_tiers(self.pricing_tiers).map_err(|error| error.to_string())?;
+        if let Some(derived) = self.derived_capabilities.0.as_ref() {
+            derived.storage_json()?;
+        }
         if let Some(overrides) = self.capability_overrides.0.as_ref() {
             overrides.storage_json()?;
         }
@@ -960,6 +1008,12 @@ pub async fn create_logical_model(
     let now = now_ms();
     let pricing_tiers = (!request.pricing_tiers.is_empty())
         .then(|| serde_json::to_string(&request.pricing_tiers).expect("PriceTier always serializes"));
+    let derived_capabilities = request
+        .derived_capabilities
+        .0
+        .as_ref()
+        .map(ProviderCapabilityOverrides::storage_json)
+        .transpose()?;
     let capability_overrides = request
         .capability_overrides
         .0
@@ -979,13 +1033,23 @@ pub async fn create_logical_model(
             .first()
             .map(String::as_str)
             .unwrap_or("openai_chat");
-        meridian_core::provider::canonical_models::resolve_layered_capabilities(cid, proto, None, Some(raw), None)?;
+        meridian_core::provider::canonical_models::resolve_layered_capabilities(
+            cid,
+            proto,
+            derived_capabilities.as_deref(),
+            Some(raw),
+            None,
+        )?;
     }
     let pricing_source = (request.input_price.0.is_some()
         || request.output_price.0.is_some()
         || request.cache_read_price.0.is_some()
         || request.cache_write_price.0.is_some())
     .then_some(PricingSource::Manual);
+    let capability_source = request
+        .capability_source
+        .0
+        .or_else(|| derived_capabilities.is_some().then_some(CapabilitySource::ModelsDev));
     let row = model_profile::Model {
         id: uuid::Uuid::new_v4().to_string(),
         name: request.name.trim().to_owned(),
@@ -1009,6 +1073,8 @@ pub async fn create_logical_model(
         routing_policy: request.routing_policy,
         is_archived: SqlBool::FALSE,
         pricing_source,
+        derived_capabilities,
+        capability_source,
     };
     let saved = app
         .services()
@@ -1212,7 +1278,6 @@ pub async fn attach_model_deployment(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_owned)
-                    .or_else(|| canonical_spec.as_ref().map(|s| s.matched_prefix.clone()))
                     .unwrap_or_else(|| request.model_id.clone());
                 let new_profile = model_profile::Model {
                     id: uuid::Uuid::new_v4().to_string(),
@@ -1237,12 +1302,15 @@ pub async fn attach_model_deployment(
                     routing_policy,
                     is_archived: SqlBool::FALSE,
                     pricing_source: None,
+                    derived_capabilities: None,
+                    capability_source: None,
                 };
                 profile_ops::insert(tx, new_profile).await?
             };
             if let Err(error) = validate_overrides_for_provider_model(
                 &provider_row,
                 &request.model_id,
+                target_profile.derived_capabilities.as_deref(),
                 target_profile.capability_overrides.as_deref(),
                 None,
             ) {
@@ -1363,6 +1431,7 @@ pub async fn update_model_deployment(
             if let Err(error) = validate_overrides_for_provider_model(
                 &provider_row,
                 &existing_dep.model_id,
+                existing_profile.derived_capabilities.as_deref(),
                 existing_profile.capability_overrides.as_deref(),
                 next_deployment_overrides,
             ) {
@@ -1427,6 +1496,7 @@ pub async fn switch_model_deployment_profile(
                     && let Err(error) = validate_overrides_for_provider_model(
                         &provider_row,
                         &existing_dep.model_id,
+                        target_profile.derived_capabilities.as_deref(),
                         target_profile.capability_overrides.as_deref(),
                         existing_dep.capability_overrides.as_deref(),
                     )
@@ -1564,6 +1634,8 @@ mod tests {
             cache_write_1h_price: None,
             cache_ttl: None,
             pricing_tiers: None,
+            derived_capabilities: None,
+            capability_source: None,
             capability_overrides: None,
             now: 4,
         }
@@ -1587,6 +1659,8 @@ mod tests {
                 "cache_write_1h_price": null,
                 "cache_ttl": null,
                 "pricing_tiers": [],
+                "derived_capabilities": null,
+                "capability_source": null,
                 "capability_overrides": null
             },
             "protocol_override": null,
@@ -1685,11 +1759,13 @@ mod tests {
             ..model_row()
         };
 
-        // Catalog default_effort is "high"; overriding supported_efforts to ["low"]
+        // Derived default_effort is "high"; overriding supported_efforts to ["low"]
         // without adjusting default_effort must fail at save time instead of landing.
         let rejected = sea
             .write(async |tx| {
                 let mut prof = profile_write();
+                prof.derived_capabilities =
+                    Some(r#"{"supported_efforts":["low","high","max"],"default_effort":"high"}"#.into());
                 prof.capability_overrides = Some(r#"{"supported_efforts":["low"]}"#.into());
                 upsert_model_config_unless_plan_barrier(tx, &[], true, prof, ds_row()).await
             })

@@ -695,6 +695,20 @@ const RAW_TABLES: RawTable[] = [
         'NULL',
         '基础价格来源（<code>manual</code> | <code>models_dev</code>，m0028）。NULL 表示未定价或迁移前的存量行，批量预览时保守推断',
       ],
+      [
+        'derived_capabilities',
+        'TEXT',
+        ['NULL'],
+        'NULL',
+        'L2 推导能力（JSON，来自 <code>models.dev</code> 快照解析，m0029）。位于 L1 协议安全默认与 L3 用户手动覆盖 <code>capability_overrides</code> 之间，同步可更新但绝不覆盖 L3',
+      ],
+      [
+        'capability_source',
+        'TEXT',
+        ['NULL'],
+        'NULL',
+        '能力推导来源（<code>manual</code> | <code>models_dev</code>，m0029）。<code>manual</code> 表示用户显式放弃推导能力并自行维护，自动同步不会回写 L2',
+      ],
     ],
     rels: [
       '被 <code>model_configs.profile_id</code> 引用，<b>没有 ON DELETE</b>：还有模型指着的档案不许删，没有档案的配置也跑不了一轮（没有窗口）。',

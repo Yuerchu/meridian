@@ -396,12 +396,17 @@ pub struct ProviderCapabilitiesInfoResponse {
     pub supported_efforts: Vec<ProviderCapabilityEffort>,
     pub default_effort: Option<ProviderCapabilityEffort>,
     pub supports_fast: bool,
+    pub fast_mode_headers: std::collections::BTreeMap<String, String>,
+    pub interleaved_reasoning_field: Option<meridian_core::provider::InterleavedReasoningField>,
     pub supports_verbosity: bool,
     pub default_verbosity: Option<ProviderCapabilityVerbosity>,
     pub server_tools: Vec<ServerToolKind>,
+    pub supports_remote_compaction: bool,
+    pub responses_lite: bool,
     pub supported_cache_ttls: Vec<meridian_core::provider::PromptCacheTtl>,
     pub default_cache_ttl: Option<meridian_core::provider::PromptCacheTtl>,
     pub default_cache_ttl_secs: Option<u32>,
+    pub deferred_tool_mode: meridian_core::provider::DeferredToolMode,
 }
 
 impl TryFrom<meridian_core::provider::ProviderCapabilities> for ProviderCapabilitiesInfoResponse {
@@ -431,6 +436,8 @@ impl TryFrom<meridian_core::provider::ProviderCapabilities> for ProviderCapabili
                 .map(ProviderCapabilityEffort::parse)
                 .transpose()?,
             supports_fast: value.supports_fast,
+            fast_mode_headers: value.fast_mode_headers,
+            interleaved_reasoning_field: value.interleaved_reasoning_field,
             supports_verbosity: value.supports_verbosity,
             default_verbosity: value
                 .default_verbosity
@@ -438,9 +445,12 @@ impl TryFrom<meridian_core::provider::ProviderCapabilities> for ProviderCapabili
                 .map(ProviderCapabilityVerbosity::parse)
                 .transpose()?,
             server_tools: value.server_tools,
+            supports_remote_compaction: value.supports_remote_compaction,
+            responses_lite: value.responses_lite,
             supported_cache_ttls: value.supported_cache_ttls,
             default_cache_ttl: value.default_cache_ttl,
             default_cache_ttl_secs: value.default_cache_ttl_secs,
+            deferred_tool_mode: value.deferred_tool_mode,
         })
     }
 }
@@ -1228,57 +1238,57 @@ pub async fn get_provider_capabilities(
     let services = app.services();
     let provider_id = request.provider_id;
     let model_id = request.model_id;
-    let (provider_type, api_format, transport_profile, codex_request_shape, overrides) = services
+    let (
+        provider_type,
+        api_format,
+        transport_profile,
+        codex_request_shape,
+        derived_capabilities,
+        profile_overrides,
+        deployment_overrides,
+    ) = services
         .db
         .read(async |tx| {
             let Some(p) = db::sea::ops::provider::get(tx, &provider_id).await? else {
                 return Ok(Err(format!("provider {provider_id} not found")));
             };
-            // The patch is the model's, not this provider's door to it: the
-            // same correction applies wherever that model is reached. A DB read
-            // failure must surface rather than silently dropping overrides.
-            let overrides = db::sea::ops::model_config::get_with_profile(tx, &provider_id, &model_id)
-                .await?
-                .and_then(|(config, profile)| {
-                    meridian_core::agent::model_config::effective(&config, &profile).capability_overrides
-                });
+            let (derived, profile_ov, dep_ov) =
+                match db::sea::ops::model_config::get_with_profile(tx, &provider_id, &model_id).await? {
+                    Some((config, profile)) => {
+                        let eff = meridian_core::agent::model_config::effective(&config, &profile);
+                        (
+                            eff.derived_capabilities,
+                            eff.capability_overrides,
+                            eff.deployment_capability_overrides,
+                        )
+                    }
+                    None => (None, None, None),
+                };
             Ok::<_, db::sea::DbErr>(Ok((
                 p.provider_type.as_str().to_string(),
                 p.api_format.as_str().to_string(),
                 p.transport_profile.as_str().to_string(),
                 p.codex_request_shape.get(),
-                overrides,
+                derived,
+                profile_ov,
+                dep_ov,
             )))
         })
         .await
         .map_err(|e| e.to_string())??;
-    let mut caps = meridian_core::provider::registry::get_capabilities(
-        &provider_type,
-        &api_format,
-        &transport_profile,
-        &model_id,
-    )?;
-    let local_info = meridian_core::provider::local_model::apply_capabilities(
+    let (caps, _) = meridian_core::agent::resolve_effective_capabilities(
         &services.db,
         Some(&provider_id),
         &provider_type,
-        &mut caps,
+        &api_format,
+        &transport_profile,
+        codex_request_shape,
+        &model_id,
+        derived_capabilities.as_deref(),
+        profile_overrides.as_deref(),
+        deployment_overrides.as_deref(),
     )
     .await?;
-    meridian_core::provider::capabilities::apply_overrides(&mut caps, overrides.as_deref())?;
-    if local_info.is_some() {
-        meridian_core::provider::local_model::narrow_to_adapter(&mut caps);
-    }
-    // After the model's own patch, not before: the shape decides what this
-    // adapter is able to put on the wire, and no per-model correction can hand
-    // back a field the request will not carry. A temperature slider that
-    // renders and then changes nothing is worse than one that is absent.
-    if codex_request_shape {
-        meridian_core::provider::capabilities::narrow_to_codex_shape(&mut caps);
-    }
-    if provider_type == "google" {
-        meridian_core::provider::capabilities::narrow_to_google_wire(Some(&api_format), &model_id, &mut caps);
-    }
     caps.try_into()
 }
 

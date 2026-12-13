@@ -7,7 +7,8 @@
 
   .m-models-dev-batch__meta,
   .m-models-dev-batch__toolbar,
-  .m-models-dev-batch__quick {
+  .m-models-dev-batch__quick,
+  .m-models-dev-batch__scopes {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -15,8 +16,30 @@
     flex-wrap: wrap;
   }
 
-  .m-models-dev-batch__quick {
+  .m-models-dev-batch__quick,
+  .m-models-dev-batch__scopes {
     justify-content: flex-start;
+  }
+
+  .m-models-dev-batch__scopes {
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    gap: var(--space-3);
+  }
+
+  .m-models-dev-batch__scope-label {
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-models-dev-batch__caps {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-block-start: var(--space-1);
+    font: var(--text-caption);
   }
 
   .m-models-dev-batch__muted {
