@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：280
+- 事务根（非测试）：281
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -226,6 +226,7 @@
 | `src-tauri/src/commands/conversation.rs` › `delete_conversation_tree` | sea-write | conversation |
 | `src-tauri/src/commands/conversation.rs` › `get_conversation_context` | sea-read | assistant, conversation, message, message_context_item, project |
 | `src-tauri/src/commands/conversation.rs` › `invoke_conversation_compaction` | sea-read | assistant, conversation |
+| `src-tauri/src/commands/conversation.rs` › `reset_prefix_bound_thinking` | sea-write | message |
 | `src-tauri/src/commands/conversation.rs` › `search_conversations` | sea-read | conversation |
 | `src-tauri/src/commands/logs.rs` › `set_log_level` | sea-write | preference |
 | `src-tauri/src/commands/mcp.rs` › `create_mcp_server` | sea-write | mcp_server |

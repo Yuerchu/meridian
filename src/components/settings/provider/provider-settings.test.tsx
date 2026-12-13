@@ -37,6 +37,10 @@ vi.mock('@/api', () => ({
       get: vi.fn(),
       set: vi.fn(),
     },
+    conversations: {
+      getPrefixBoundThinkingImpact: vi.fn(),
+      resetPrefixBoundThinking: vi.fn(),
+    },
   },
 }))
 

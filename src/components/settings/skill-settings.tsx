@@ -14,6 +14,11 @@ import { EmptyState } from '@/components/yuerchu-ui/components/empty-state/empty
 import { useTemporaryFlag } from '@/hooks/use-temporary-flag'
 import { api } from '@/api'
 import { useConfirm } from '@/hooks/use-confirm'
+import {
+  commitPrefixBoundThinkingReset,
+  confirmPrefixBoundThinkingChange,
+  GLOBAL_THINKING_PREFIX_SCOPE,
+} from '@/lib/thinking-prefix-guard'
 import { SavedHint, SettingsHeader, SettingsPane, SettingsSkeleton } from './primitives'
 import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/settings-list/settings-list'
 import type { SkillInfoResponse } from '@/types'
@@ -260,26 +265,35 @@ export function SkillSettings() {
     async (skill: SkillInfoResponse, enabled: boolean) => {
       setError(null)
       try {
+        const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+        if (!guard.proceed) return
         await api.skills.update({ dir_name: skill.dir_name, is_enabled: enabled })
+        await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, guard.affectedConversations)
         await refresh()
       } catch (e) {
         setError(String(e))
       }
     },
-    [refresh],
+    [refresh, confirm, t],
   )
 
-  const toggleGlobal = useCallback(async (dirName: string, bound: boolean) => {
-    setError(null)
-    try {
-      // The backend caps bindings per anchor, so it is the source of truth for
-      // the resulting set rather than a local optimistic update.
-      const next = await api.skills.setBinding({ layer: 'global', anchor_id: null, dir_name: dirName, bound })
-      setGlobalBound(new Set(next))
-    } catch (e) {
-      setError(String(e))
-    }
-  }, [])
+  const toggleGlobal = useCallback(
+    async (dirName: string, bound: boolean) => {
+      setError(null)
+      try {
+        const guard = await confirmPrefixBoundThinkingChange(GLOBAL_THINKING_PREFIX_SCOPE, confirm, t)
+        if (!guard.proceed) return
+        // The backend caps bindings per anchor, so it is the source of truth for
+        // the resulting set rather than a local optimistic update.
+        const next = await api.skills.setBinding({ layer: 'global', anchor_id: null, dir_name: dirName, bound })
+        setGlobalBound(new Set(next))
+        await commitPrefixBoundThinkingReset(GLOBAL_THINKING_PREFIX_SCOPE, guard.affectedConversations)
+      } catch (e) {
+        setError(String(e))
+      }
+    },
+    [confirm, t],
+  )
 
   if (loading) {
     return <SettingsSkeleton width="wide" data-slot="skill-settings-loading" />

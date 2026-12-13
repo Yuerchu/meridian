@@ -16,7 +16,8 @@ import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { useTemporaryFlag } from '@/hooks/use-temporary-flag'
 import { api } from '@/api'
-import { useConfirm } from '@/hooks/use-confirm'
+import { useConfirm, type ConfirmOptions } from '@/hooks/use-confirm'
+import { commitPrefixBoundThinkingReset, confirmPrefixBoundThinkingChange } from '@/lib/thinking-prefix-guard'
 import { SavedHint, SettingsHeader, SettingsPane, SettingsSelect, SettingsSkeleton } from './primitives'
 import { ProviderModelPicker } from './provider-model-picker'
 import { SubAgentSettings } from './sub-agent-settings'
@@ -45,12 +46,14 @@ function overrideText(limit: number): string {
 function AssistantEditor({
   assistant,
   providers,
+  confirm,
   onSave,
   onDelete,
   onDirtyChange,
 }: {
   assistant: AssistantInfoResponse
   providers: ProviderInfoResponse[]
+  confirm: (options: ConfirmOptions) => Promise<boolean>
   onSave: (id: string, updates: Omit<AssistantUpdateRequest, 'id'>) => Promise<void>
   onDelete?: (id: string) => Promise<void>
   onDirtyChange?: (id: string, dirty: boolean) => void
@@ -224,6 +227,28 @@ function AssistantEditor({
       setSaveError(t('settings.model.limitInvalidError', { field: t('settings.assistant.cacheExpiryPolicy') }))
       return
     }
+    const previousDraft = JSON.parse(savedDraft) as {
+      systemPrompt: string
+      toolMode: 'all' | 'custom'
+      selectedTools: string[]
+    }
+    const sortedTools = [...selectedTools].sort()
+    const prefixChanged =
+      systemPrompt !== previousDraft.systemPrompt ||
+      toolMode !== previousDraft.toolMode ||
+      JSON.stringify(sortedTools) !== JSON.stringify(previousDraft.selectedTools)
+    const thinkingScope = { assistant_id: assistant.id, provider_id: null, model_id: null }
+    let affectedConversations = 0
+    if (prefixChanged) {
+      try {
+        const guard = await confirmPrefixBoundThinkingChange(thinkingScope, confirm, t)
+        if (!guard.proceed) return
+        affectedConversations = guard.affectedConversations
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : String(error))
+        return
+      }
+    }
     try {
       await onSave(assistant.id, {
         name,
@@ -244,6 +269,7 @@ function AssistantEditor({
         cache_max_warm_count: draftMaxWarm,
         cache_compact_min_tokens: draftCompactMin,
       })
+      await commitPrefixBoundThinkingReset(thinkingScope, affectedConversations)
     } catch (error) {
       // A plan review can hold the assistant; said nowhere, the button does
       // nothing and the draft stays dirty with no explanation.
@@ -532,6 +558,9 @@ function AssistantEditor({
                   onChange={async (selected) => {
                     setSkillError(null)
                     try {
+                      const thinkingScope = { assistant_id: assistant.id, provider_id: null, model_id: null }
+                      const guard = await confirmPrefixBoundThinkingChange(thinkingScope, confirm, t)
+                      if (!guard.proceed) return
                       // The cap on bindings per anchor lives in the backend, so
                       // take the returned set rather than guessing locally.
                       const next = await api.skills.setBinding({
@@ -541,6 +570,7 @@ function AssistantEditor({
                         bound: selected,
                       })
                       setBoundSkillDirs(new Set(next))
+                      await commitPrefixBoundThinkingReset(thinkingScope, guard.affectedConversations)
                     } catch (e) {
                       setSkillError(String(e))
                     }
@@ -771,6 +801,7 @@ export function AssistantSettings() {
                     <AssistantEditor
                       assistant={a}
                       providers={providers}
+                      confirm={confirm}
                       onSave={handleSave}
                       onDelete={isDefault ? undefined : handleDelete}
                       onDirtyChange={handleDirtyChange}

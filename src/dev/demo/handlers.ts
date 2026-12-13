@@ -442,6 +442,8 @@ const conversations: Record<string, DemoHandler> = {
     }
     throw `context item not found: ${req.item_id}`
   },
+  get_prefix_bound_thinking_impact: () => ({ affected_conversations: 0 }),
+  reset_prefix_bound_thinking: () => ({ cleared_messages: 0 }),
   get_conversation_context: (args, { state }) => {
     const id = request<{ conversation_id: string }>(args).conversation_id
     const convo = state.conversations.find((c) => c.id === id)

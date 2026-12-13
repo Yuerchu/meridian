@@ -13,6 +13,7 @@ import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { api } from '@/api'
+import { commitPrefixBoundThinkingReset, confirmPrefixBoundThinkingChange } from '@/lib/thinking-prefix-guard'
 import { assistantsWithModelConflicts } from '@/lib/assistant-model-lock'
 import { assertDecimal38_18 } from '@/lib/decimal'
 import { EFFORT_LADDER } from '@/lib/thinking'
@@ -809,6 +810,21 @@ function ModelConfigEditor({
         return
       }
     }
+    const initialServerTools = [...(existing?.server_tools ?? [])].sort()
+    const nextServerTools = [...serverTools].sort()
+    const serverToolsChanged = JSON.stringify(initialServerTools) !== JSON.stringify(nextServerTools)
+    const thinkingScope = { assistant_id: null, provider_id: providerId, model_id: modelId }
+    let affectedConversations = 0
+    if (serverToolsChanged) {
+      try {
+        const guard = await confirmPrefixBoundThinkingChange(thinkingScope, confirm, t)
+        if (!guard.proceed) return
+        affectedConversations = guard.affectedConversations
+      } catch (error) {
+        setPriceError(error instanceof Error ? error.message : String(error))
+        return
+      }
+    }
     setSaving(true)
     try {
       await onSave({
@@ -854,6 +870,7 @@ function ModelConfigEditor({
         // for certain and a stale name costs nothing.
         server_tools: serverTools.length > 0 ? serverTools : null,
       })
+      await commitPrefixBoundThinkingReset(thinkingScope, affectedConversations)
     } catch (error) {
       // The backend refuses for reasons the form cannot see — a plan review
       // holding the model, a conversation set that moved mid-save. Unsaid, the

@@ -158,6 +158,10 @@ import type {
   MemoryCreateRequest,
   MemoryDeleteRequest,
   MemoryEnumsResponse,
+  PrefixBoundThinkingImpactReadRequest,
+  PrefixBoundThinkingImpactResponse,
+  PrefixBoundThinkingResetRequest,
+  PrefixBoundThinkingResetResponse,
   MemoryInfoResponse,
   MemoryListRequest,
   MemoryListResponse,
@@ -342,6 +346,10 @@ export const api = {
     compact: (request: ConversationCompactionRequest) => invoke<void>('invoke_conversation_compaction', { request }),
     getContext: (request: ConversationContextReadRequest) =>
       invoke<ContextInfoResponse>('get_conversation_context', { request }),
+    getPrefixBoundThinkingImpact: (request: PrefixBoundThinkingImpactReadRequest) =>
+      invoke<PrefixBoundThinkingImpactResponse>('get_prefix_bound_thinking_impact', { request }),
+    resetPrefixBoundThinking: (request: PrefixBoundThinkingResetRequest) =>
+      invoke<PrefixBoundThinkingResetResponse>('reset_prefix_bound_thinking', { request }),
     getSnapshot: (request: ConversationSnapshotRequest) =>
       invoke<ConversationSnapshotResponse>('get_conversation_snapshot', { request }),
     export: (request: ConversationExportRequest) =>
