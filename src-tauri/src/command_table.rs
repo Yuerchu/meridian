@@ -97,6 +97,12 @@ macro_rules! with_all_commands {
             async commands::conversation => get_conversation_context(
                 request: $crate::commands::conversation::ConversationContextReadRequest,
             ),
+            async commands::conversation => get_prefix_bound_thinking_impact(
+                request: $crate::commands::conversation::PrefixBoundThinkingImpactReadRequest,
+            ),
+            async commands::conversation => reset_prefix_bound_thinking(
+                request: $crate::commands::conversation::PrefixBoundThinkingResetRequest,
+            ),
 
             async commands::message => get_conversation_snapshot(
                 request: $crate::commands::message::ConversationSnapshotRequest,

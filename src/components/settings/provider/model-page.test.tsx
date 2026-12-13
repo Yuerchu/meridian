@@ -31,6 +31,10 @@ vi.mock('@/api', () => ({
       fetchBatchPreview: vi.fn(),
       applyBatchPrices: vi.fn(),
     },
+    conversations: {
+      getPrefixBoundThinkingImpact: vi.fn(),
+      resetPrefixBoundThinking: vi.fn(),
+    },
   },
 }))
 
@@ -108,6 +112,8 @@ describe('ModelPage', () => {
     vi.clearAllMocks()
     mockApi.modelConfigs.get.mockResolvedValue(EXISTING)
     mockApi.modelConfigs.listProfiles.mockResolvedValue([])
+    mockApi.conversations.getPrefixBoundThinkingImpact.mockResolvedValue({ affected_conversations: 0 })
+    mockApi.conversations.resetPrefixBoundThinking.mockResolvedValue({ cleared_messages: 0 })
     mockApi.providers.getCapabilities.mockResolvedValue({
       supports_tools: true,
       supports_streaming_tools: true,

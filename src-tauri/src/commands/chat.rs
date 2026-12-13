@@ -1834,6 +1834,20 @@ async fn chat_inner(
         parent_cursor =
             persist_todo_injection(&services.db, todo, &conversation_id, &turn_id, parent_cursor, now).await;
     }
+    // After todo, before the user message: persist `<interrupted_turn>` as a
+    // `role="context"` row so Anthropic Preserved Thinking signatures bound to
+    // it remain valid once `confirm_delivered` retires the live report.
+    if let Some(ref report) = interrupted {
+        parent_cursor = meridian_core::agent::persist_interrupted_injection(
+            &services.db,
+            report,
+            &conversation_id,
+            &turn_id,
+            parent_cursor,
+            now,
+        )
+        .await;
+    }
 
     // Absent only when regenerating, which re-answers a question that is already
     // on record.

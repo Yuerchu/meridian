@@ -176,20 +176,38 @@ A new decision about one subsystem goes into that subsystem's file.
   The opposite case is just as deliberate. External channel runners, the hook reviewer and sub-agents each emit to a window that may not be looking, and for them a failed send costs nothing; their `Emit` implementations swallow it and return `Ok`. Handing those `BusEmit` would quietly turn "the window is closed" into "the sub-agent's turn failed". If you add a runner, decide which of the two it is before wiring the bus in.
 - **Messages are a tree, read as one path.** Each row has a `parent_id`; each conversation has a `head_message_id` naming the leaf its active path ends at. Regenerating or editing writes a sibling and leaves the original reachable. Read a conversation with `db::sea::ops::message::active_context` — `sort_order` is insertion order, not transcript position, once branches interleave. Write only through `append_message`, which links the row and moves the head in one transaction. Delete only whole subtrees: dropping a lone row strands its tool results or leaves an answer to nothing. `parent_id` carries no foreign key on purpose (see migration 21).
 - **Branches switch the transcript, not the world.** The todo list, approved plan and collaboration mode stay per-conversation and do not follow a branch switch. Files edited and commands run cannot be rewound either, so making these alone branch-aware would imply more than actually happens.
+- **Only GA (General Availability) provider protocol features are allowed.**
+  Never introduce or depend on vendor beta features or `anthropic-beta` /
+  experimental headers (such as Anthropic's `thinking-binding-controls-*`,
+  `mid-conversation-output-config-*`, `mid-conversation-system-clear-at-*`, or
+  `thinking-display-updates-*`). Stick strictly to each provider's published GA
+  wire contract; if a feature later graduates to GA (like Anthropic tool search
+  and `defer_loading`), drop its legacy beta header.
 - **What was sent is never dropped or rewritten.** Every request's `system`, `tools`
   and earlier messages must replay byte for byte, thinking blocks included — the
   conversation only grows at the end. Removing past content to save room or to
   dodge an error cost real answer quality when hosting Codex, so it is not a
   remedy for anything. Anthropic enforces this: each thinking block is bound to
   the prefix it was produced under, and a changed prefix is a 400 ("The block is
-  bound to a different conversation"). That error is the gate and stays one —
-  never send `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`,
-  never strip thinking to make a request pass. A rendering must therefore be a
+  bound to a different conversation"). Never use the beta
+  `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` header, and
+  never silently strip thinking to hide an internal prefix bug — fix the bug at
+  its source (for example, `<interrupted_turn>` is frozen as a `role="context"`
+  row just like memory and the checklist). When the *user* explicitly saves a
+  prefix-breaking configuration change (editing a System Prompt, toggling
+  tools/MCP/skills/server tools) that affects existing conversations holding
+  Anthropic prefix-bound thinking blocks, the UI must show a secondary warning
+  explaining that discarding thinking chains will cause a prompt cache miss on
+  most messages and degrade model reasoning quality — defaulting to Cancel (no
+  change). Only after explicit user confirmation does the save proceed,
+  discarding the invalidated thinking blocks (and `anthropic_messages.rs` also
+  verifies the GA canonical `prefix_digest` on replay so external schema drift
+  cannot deadlock a conversation with 400). A rendering must therefore be a
   pure function of what was stored when the row was written: nothing may depend
   on which message is current, on a mutable label looked up later, on the machine's
   zone, or on a file read again. When something already in the context changes
   later, say so by appending a notice at the end (a frozen `role="context"` row,
-  as memory and the checklist do), never by editing the row that mentioned it.
+  as memory, the checklist and `<interrupted_turn>` do), never by editing the row that mentioned it.
   Known violators, to be removed rather than copied:
   `trim_to_context_limit`, `cap_user_provided_context`, and `<sent_at>` rendered
   in today's local zone. (`microcompact` was removed in 2026-10;

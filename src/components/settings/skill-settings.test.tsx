@@ -18,6 +18,10 @@ vi.mock('@/api', () => ({
       rescan: vi.fn(),
       setBinding: vi.fn(),
     },
+    conversations: {
+      getPrefixBoundThinkingImpact: vi.fn(),
+      resetPrefixBoundThinking: vi.fn(),
+    },
   },
 }))
 
@@ -50,6 +54,8 @@ describe('SkillSettings editor', () => {
     mockApi.skills.list.mockResolvedValue([SKILL])
     mockApi.skills.listBindings.mockResolvedValue([])
     mockApi.skills.update.mockResolvedValue(SKILL)
+    mockApi.conversations.getPrefixBoundThinkingImpact.mockResolvedValue({ affected_conversations: 0 })
+    mockApi.conversations.resetPrefixBoundThinking.mockResolvedValue({ cleared_messages: 0 })
   })
 
   it('does not send an empty body when SKILL.md could not be read', async () => {
