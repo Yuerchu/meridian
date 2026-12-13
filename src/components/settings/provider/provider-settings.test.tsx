@@ -178,7 +178,7 @@ function modelConfig(overrides: {
       name: overrides.model_id,
       context_window: 128000,
       compact_threshold: 100000,
-      max_output_tokens: null,
+      max_output_tokens: 16000,
       input_price: input,
       output_price: output,
       cache_read_price: null,
@@ -187,6 +187,8 @@ function modelConfig(overrides: {
       cache_ttl: null,
       pricing_tiers: [],
       capability_overrides: overrides.capability_overrides ?? null,
+      derived_capabilities: null,
+      capability_source: null,
       model_count: 1,
       created_at: 0,
       updated_at: 0,
@@ -244,6 +246,7 @@ function fillLimits() {
   for (const [name, value] of [
     ['settings.model.contextWindow', '128000'],
     ['settings.model.compactThreshold', '100000'],
+    ['settings.model.maxOutput', '16000'],
   ] as const) {
     const field = screen.getByRole('textbox', { name: i18n.t(name) })
     fireEvent.change(field, { target: { value } })
@@ -1074,12 +1077,17 @@ describe('ProviderSettings list/detail navigation', () => {
       supported_efforts: ['low', 'medium', 'high'],
       default_effort: 'medium',
       supports_fast: false,
+      fast_mode_headers: {},
       supports_verbosity: false,
       default_verbosity: null,
       server_tools: ['web_search'],
       supported_cache_ttls: [],
       default_cache_ttl: null,
       default_cache_ttl_secs: null,
+      supports_remote_compaction: false,
+      responses_lite: false,
+      deferred_tool_mode: 'none',
+      interleaved_reasoning_field: null,
     })
     mockApi.modelConfigs.set.mockResolvedValue(undefined as never)
     render(<ProviderSettings />)

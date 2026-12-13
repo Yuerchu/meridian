@@ -1,4 +1,5 @@
 use crate::ServicesExt;
+use crate::commands::entity_response::ProviderCapabilityOverrides;
 use crate::commands::model_config::RequiredNullable;
 use meridian_core::agent::pricing::PriceTier;
 use meridian_core::db::sea::ops::{model_price, provider as provider_ops};
@@ -49,6 +50,7 @@ pub struct ModelsDevModelFetchRequest {
 pub struct ModelsDevModelCandidateInfoResponse {
     pub models_dev_provider_id: String,
     pub models_dev_model_id: String,
+    pub canonical_model_id: Option<String>,
     pub display_name: Option<String>,
     pub match_kind: ModelsDevMatchKind,
     pub context_window: Option<i32>,
@@ -58,6 +60,7 @@ pub struct ModelsDevModelCandidateInfoResponse {
     pub cache_read_price: Option<Decimal>,
     pub cache_write_price: Option<Decimal>,
     pub pricing_tiers: Vec<PriceTier>,
+    pub derived_capabilities: Option<ProviderCapabilityOverrides>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -108,11 +111,21 @@ pub struct ModelsDevBatchPreviewItemInfoResponse {
     pub profile_updated_at: i64,
     pub config_updated_at: i64,
     pub source_status: model_price::PricingSourceStatus,
+    pub capability_source_status: model_price::CapabilitySourceStatus,
     pub match_status: model_price::BatchMatchStatus,
     pub models_dev_provider_id: Option<String>,
     pub models_dev_model_id: Option<String>,
     pub current_pricing: ModelsDevPricingValuesInfoResponse,
     pub proposed_pricing: Option<ModelsDevPricingValuesInfoResponse>,
+    pub current_context_window: i32,
+    pub proposed_context_window: Option<i32>,
+    pub current_max_output_tokens: Option<i32>,
+    pub proposed_max_output_tokens: Option<i32>,
+    pub current_derived_capabilities: Option<ProviderCapabilityOverrides>,
+    pub proposed_derived_capabilities: Option<ProviderCapabilityOverrides>,
+    pub has_price_diff: bool,
+    pub has_limit_diff: bool,
+    pub has_capability_diff: bool,
     pub has_diff: bool,
     pub can_apply: bool,
 }
@@ -131,6 +144,9 @@ pub struct ModelsDevBatchApplyItemRequest {
     pub profile_id: String,
     pub expected_profile_updated_at: i64,
     pub expected_config_updated_at: i64,
+    pub apply_prices: bool,
+    pub apply_limits: bool,
+    pub apply_capabilities: bool,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -221,20 +237,30 @@ pub async fn fetch_models_dev_model(
             query_text,
         )
         .into_iter()
-        .map(|candidate| ModelsDevModelCandidateInfoResponse {
-            models_dev_provider_id: candidate.facts.provider_id,
-            models_dev_model_id: candidate.facts.model_id,
-            display_name: candidate.facts.name,
-            match_kind: candidate.match_kind,
-            context_window: candidate.facts.context_window,
-            max_output_tokens: candidate.facts.max_output_tokens,
-            input_price: candidate.facts.input_price,
-            output_price: candidate.facts.output_price,
-            cache_read_price: candidate.facts.cache_read_price,
-            cache_write_price: candidate.facts.cache_write_price,
-            pricing_tiers: candidate.facts.pricing_tiers,
+        .map(|candidate| {
+            let derived_capabilities = candidate
+                .facts
+                .derived_capabilities
+                .as_ref()
+                .map(ProviderCapabilityOverrides::from_core)
+                .transpose()?;
+            Ok::<_, String>(ModelsDevModelCandidateInfoResponse {
+                models_dev_provider_id: candidate.facts.provider_id,
+                models_dev_model_id: candidate.facts.model_id,
+                canonical_model_id: candidate.facts.canonical_model_id,
+                display_name: candidate.facts.name,
+                match_kind: candidate.match_kind,
+                context_window: candidate.facts.context_window,
+                max_output_tokens: candidate.facts.max_output_tokens,
+                input_price: candidate.facts.input_price,
+                output_price: candidate.facts.output_price,
+                cache_read_price: candidate.facts.cache_read_price,
+                cache_write_price: candidate.facts.cache_write_price,
+                pricing_tiers: candidate.facts.pricing_tiers,
+                derived_capabilities,
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(ModelsDevModelLookupResponse {
         snapshot_version: snapshot.version().to_owned(),
         snapshot_fetched_at: snapshot.fetched_at(),
@@ -262,26 +288,48 @@ pub async fn fetch_models_dev_batch_preview(
         items: preview
             .items
             .into_iter()
-            .map(|item| ModelsDevBatchPreviewItemInfoResponse {
-                config_id: item.config_id,
-                provider_id: item.provider_id,
-                provider_name: item.provider_name,
-                model_id: item.model_id,
-                profile_id: item.profile_id,
-                profile_name: item.profile_name,
-                profile_model_count: item.profile_model_count,
-                profile_updated_at: item.profile_updated_at,
-                config_updated_at: item.config_updated_at,
-                source_status: item.source_status,
-                match_status: item.match_status,
-                models_dev_provider_id: item.models_dev_provider_id,
-                models_dev_model_id: item.models_dev_model_id,
-                current_pricing: item.current_pricing.into(),
-                proposed_pricing: item.proposed_pricing.map(Into::into),
-                has_diff: item.has_diff,
-                can_apply: item.can_apply,
+            .map(|item| {
+                let current_derived_capabilities = item
+                    .current_derived_capabilities
+                    .as_ref()
+                    .map(ProviderCapabilityOverrides::from_core)
+                    .transpose()?;
+                let proposed_derived_capabilities = item
+                    .proposed_derived_capabilities
+                    .as_ref()
+                    .map(ProviderCapabilityOverrides::from_core)
+                    .transpose()?;
+                Ok::<_, String>(ModelsDevBatchPreviewItemInfoResponse {
+                    config_id: item.config_id,
+                    provider_id: item.provider_id,
+                    provider_name: item.provider_name,
+                    model_id: item.model_id,
+                    profile_id: item.profile_id,
+                    profile_name: item.profile_name,
+                    profile_model_count: item.profile_model_count,
+                    profile_updated_at: item.profile_updated_at,
+                    config_updated_at: item.config_updated_at,
+                    source_status: item.source_status,
+                    capability_source_status: item.capability_source_status,
+                    match_status: item.match_status,
+                    models_dev_provider_id: item.models_dev_provider_id,
+                    models_dev_model_id: item.models_dev_model_id,
+                    current_pricing: item.current_pricing.into(),
+                    proposed_pricing: item.proposed_pricing.map(Into::into),
+                    current_context_window: item.current_context_window,
+                    proposed_context_window: item.proposed_context_window,
+                    current_max_output_tokens: item.current_max_output_tokens,
+                    proposed_max_output_tokens: item.proposed_max_output_tokens,
+                    current_derived_capabilities,
+                    proposed_derived_capabilities,
+                    has_price_diff: item.has_price_diff,
+                    has_limit_diff: item.has_limit_diff,
+                    has_capability_diff: item.has_capability_diff,
+                    has_diff: item.has_diff,
+                    can_apply: item.can_apply,
+                })
             })
-            .collect(),
+            .collect::<Result<Vec<_>, _>>()?,
     })
 }
 
@@ -299,6 +347,9 @@ pub async fn update_models_dev_batch_prices(
             profile_id: item.profile_id,
             expected_profile_updated_at: item.expected_profile_updated_at,
             expected_config_updated_at: item.expected_config_updated_at,
+            apply_prices: item.apply_prices,
+            apply_limits: item.apply_limits,
+            apply_capabilities: item.apply_capabilities,
         })
         .collect();
     let report = models_dev::apply_batch(&services.db, &services.models_dev, &request.snapshot_version, &items).await?;

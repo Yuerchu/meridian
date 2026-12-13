@@ -9,7 +9,9 @@ import { TextField } from '@/components/yuerchu-ui/components/text-field/text-fi
 import { NumberField } from '@/components/yuerchu-ui/components/number-field/number-field'
 import { draftToNumber, numberToDraft } from '@/lib/number-draft'
 import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
+import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
+import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { api } from '@/api'
 import { assistantsWithModelConflicts } from '@/lib/assistant-model-lock'
 import { assertDecimal38_18 } from '@/lib/decimal'
@@ -21,11 +23,14 @@ import { SettingsPage } from '../settings-page'
 import { useSettingsDraft, type SettingsStack } from '../settings-stack'
 import { PriceTierEditor } from './price-tier-editor'
 import { ModelsDevFillDrawer, type ModelsDevFormPatch } from './models-dev-fill-drawer'
-import { parseTokenCount, safeThreshold, triFrom, triTo, type Tri } from './capabilities'
+import { describeDerivedCapabilities, parseTokenCount, safeThreshold, triFrom, triTo, type Tri } from './capabilities'
 import { optionalPrice, tiersFrom, tiersTo, type PriceField, type TierDraft } from './pricing'
 import type {
   CapabilityDomain,
+  CapabilitySource,
   DecimalString,
+  DeferredToolMode,
+  InterleavedReasoningField,
   ModelConfigInfoResponse,
   ModelConfigUpsertRequest,
   ModelProfileInfoResponse,
@@ -37,6 +42,7 @@ import type {
   ReadableMime,
   ServerToolKind,
   ThinkingEffort,
+  ThinkingStyle,
 } from '@/types'
 import { READABLE_MIMES } from '@/types'
 
@@ -46,7 +52,29 @@ const AUTO_PROTOCOL = '__auto__'
 const AUTO_CACHE_TTL = '__auto__'
 const AUTO_DEFAULT_EFFORT = '__auto__'
 const NONE_DEFAULT_EFFORT = '__none__'
+const AUTO_THINKING_STYLE = '__auto__'
+const AUTO_DEFERRED_TOOL_MODE = '__auto__'
+const AUTO_INTERLEAVED = '__auto__'
+const NONE_INTERLEAVED = '__none__'
 type DefaultEffortSelection = typeof AUTO_DEFAULT_EFFORT | typeof NONE_DEFAULT_EFFORT | ThinkingEffort
+type ThinkingStyleSelection = typeof AUTO_THINKING_STYLE | ThinkingStyle
+type DeferredToolModeSelection = typeof AUTO_DEFERRED_TOOL_MODE | DeferredToolMode
+type InterleavedSelection = typeof AUTO_INTERLEAVED | typeof NONE_INTERLEAVED | InterleavedReasoningField
+const THINKING_STYLES: readonly ThinkingStyle[] = [
+  'none',
+  'effort_only',
+  'budget',
+  'adaptive',
+  'always_on',
+  'toggle_off',
+]
+const DEFERRED_TOOL_MODES: readonly DeferredToolMode[] = [
+  'none',
+  'anthropic_deferred',
+  'responses_client_search',
+  'gemini_server_search',
+]
+const CACHE_TTLS: readonly PromptCacheTtl[] = ['5m', '1h', 'in_memory', '24h']
 const EDITABLE_DOMAINS: CapabilityDomain[] = ['chat', 'image_gen', 'video_gen']
 const PROTOCOLS_BY_DOMAIN: Record<string, readonly string[]> = {
   chat: ['openai_chat', 'openai_responses', 'anthropic_messages', 'google_generate_content', 'google_interactions'],
@@ -106,31 +134,28 @@ function ModelFold({
           <ChevronRight size={14} aria-hidden className="m-model-page__fold-indicator" />
         </AriaButton>
       </Heading>
-      <DisclosurePanel className="m-model-page__fold-panel">{children}</DisclosurePanel>
+      <DisclosurePanel className="m-model-page__fold-panel">{expanded ? children : null}</DisclosurePanel>
     </Disclosure>
   )
 }
 
 function CapabilityTriRow({ label, value, onChange }: { label: string; value: Tri; onChange: (next: Tri) => void }) {
   const { t } = useTranslation()
-  const options: Array<{ value: Tri; label: string }> = [
-    { value: 'auto', label: t('settings.model.capAuto') },
-    { value: 'on', label: t('settings.model.capOn') },
-    { value: 'off', label: t('settings.model.capOff') },
-  ]
   return (
     <div data-slot="capability-tri-row" className="m-model-page__tri">
       <p data-slot="capability-tri-label" className="m-model-page__muted">
         {label}
       </p>
-      <SettingsSelect
-        ariaLabel={label}
-        value={value}
-        options={options}
-        onChange={onChange}
-
+      <SegmentedControl
+        aria-label={label}
         size="sm"
-      />
+        selectedKey={value}
+        onSelectionChange={(key) => onChange(key as Tri)}
+      >
+        <Segment id="auto">{t('settings.model.capAuto')}</Segment>
+        <Segment id="on">{t('settings.model.capOn')}</Segment>
+        <Segment id="off">{t('settings.model.capOff')}</Segment>
+      </SegmentedControl>
     </div>
   )
 }
@@ -258,17 +283,35 @@ function ModelConfigEditor({
   const [showOverrideTiers, setShowOverrideTiers] = useState(overrideTiers.length > 0)
 
   const [showCaps, setShowCaps] = useState(false)
+  const [derivedCapabilities, setDerivedCapabilities] = useState<ProviderCapabilityOverrides | null>(
+    profile?.derived_capabilities ?? null,
+  )
+  const [capabilitySource, setCapabilitySource] = useState<CapabilitySource | null>(profile?.capability_source ?? null)
+  const [thinkingStyle, setThinkingStyle] = useState<ThinkingStyleSelection>(AUTO_THINKING_STYLE)
   const [efforts, setEfforts] = useState<ThinkingEffort[]>([])
   // Tracks whether the whitelist was touched. Untouched means the key is left
-  // out of the patch entirely, so the model keeps following catalog updates.
+  // out of the patch entirely, so the model keeps following L2 derived updates.
   // A ref, not state: it is only ever read back when the patch is built on
   // save, so flipping it has nothing to redraw.
   const effortsDirty = useRef(false)
   const [defaultEffort, setDefaultEffort] = useState<DefaultEffortSelection>(AUTO_DEFAULT_EFFORT)
   const [mimes, setMimes] = useState<ReadableMime[]>([])
   const mimesDirty = useRef(false)
+  const [cacheTtls, setCacheTtls] = useState<PromptCacheTtl[]>([])
+  const cacheTtlsDirty = useRef(false)
   const [capThinking, setCapThinking] = useState<Tri>('auto')
+  const [capThinkingOff, setCapThinkingOff] = useState<Tri>('auto')
+  const [capTemperature, setCapTemperature] = useState<Tri>('auto')
+  const [capTopP, setCapTopP] = useState<Tri>('auto')
+  const [capTools, setCapTools] = useState<Tri>('auto')
   const [capFast, setCapFast] = useState<Tri>('auto')
+  const [fastBetaHeader, setFastBetaHeader] = useState('')
+  const fastBetaDirty = useRef(false)
+  const [capVerbosity, setCapVerbosity] = useState<Tri>('auto')
+  const [capRemoteCompaction, setCapRemoteCompaction] = useState<Tri>('auto')
+  const [capResponsesLite, setCapResponsesLite] = useState<Tri>('auto')
+  const [deferredToolMode, setDeferredToolMode] = useState<DeferredToolModeSelection>(AUTO_DEFERRED_TOOL_MODE)
+  const [interleavedField, setInterleavedField] = useState<InterleavedSelection>(AUTO_INTERLEAVED)
   const [dirty, setDirty] = useState(false)
   // Which description this model is pointed at, and what it is called. A null
   // id is a new one; picking an existing one is the whole point of the split,
@@ -357,6 +400,7 @@ function ModelConfigEditor({
   const showCapabilities = useCallback(
     (saved: ProviderCapabilityOverrides | null | undefined) => {
       const patch = saved ?? {}
+      setThinkingStyle(patch.thinking_style ?? AUTO_THINKING_STYLE)
       setEfforts(
         patch.supported_efforts ?? (caps ? EFFORT_LADDER.filter((e) => caps.supported_efforts.includes(e)) : []),
       )
@@ -370,8 +414,31 @@ function ModelConfigEditor({
       )
       setMimes(patch.readable_mime_types ?? [...(caps?.readable_mime_types ?? [])])
       mimesDirty.current = patch.readable_mime_types !== undefined
+      setCacheTtls(patch.supported_cache_ttls ?? [...(caps?.supported_cache_ttls ?? [])])
+      cacheTtlsDirty.current = patch.supported_cache_ttls !== undefined
       setCapThinking(triFrom(patch.supports_thinking))
+      setCapThinkingOff(triFrom(patch.supports_thinking_off))
+      setCapTemperature(triFrom(patch.supports_temperature))
+      setCapTopP(triFrom(patch.supports_top_p))
+      setCapTools(triFrom(patch.supports_tools))
       setCapFast(triFrom(patch.supports_fast))
+      fastBetaDirty.current = patch.fast_mode_headers !== undefined
+      setFastBetaHeader(
+        patch.fast_mode_headers !== undefined
+          ? (patch.fast_mode_headers['anthropic-beta'] ?? '')
+          : (caps?.fast_mode_headers?.['anthropic-beta'] ?? ''),
+      )
+      setCapVerbosity(triFrom(patch.supports_verbosity))
+      setCapRemoteCompaction(triFrom(patch.supports_remote_compaction))
+      setCapResponsesLite(triFrom(patch.responses_lite))
+      setDeferredToolMode(patch.deferred_tool_mode ?? AUTO_DEFERRED_TOOL_MODE)
+      setInterleavedField(
+        patch.interleaved_reasoning_field === undefined
+          ? AUTO_INTERLEAVED
+          : patch.interleaved_reasoning_field === null
+            ? NONE_INTERLEAVED
+            : patch.interleaved_reasoning_field,
+      )
     },
     [caps],
   )
@@ -413,6 +480,8 @@ function ModelConfigEditor({
       setProfileId(null)
       setProfileName(modelId)
       setCapabilityDomain(inferDomainForModel(modelId, apiFormat))
+      setDerivedCapabilities(null)
+      setCapabilitySource(null)
       // A description that does not exist yet carries no patch. Leaving the
       // old one's tri-states in place would pin the new description with
       // overrides nobody chose for it.
@@ -421,6 +490,8 @@ function ModelConfigEditor({
     }
     const chosen = profiles.find((candidate) => candidate.id === next)
     if (!chosen) return
+    setDerivedCapabilities(chosen.derived_capabilities ?? null)
+    setCapabilitySource(chosen.capability_source ?? null)
     showCapabilities(chosen.capability_overrides)
     setProfileId(chosen.id)
     setProfileName(chosen.name)
@@ -441,6 +512,8 @@ function ModelConfigEditor({
   const buildOverrides = (): ProviderCapabilityOverrides | null => {
     const chosen = profileId ? profiles.find((candidate) => candidate.id === profileId) : null
     const next: ProviderCapabilityOverrides = { ...((chosen ?? profile)?.capability_overrides ?? {}) }
+    if (thinkingStyle === AUTO_THINKING_STYLE) delete next.thinking_style
+    else next.thinking_style = thinkingStyle
     if (effortsDirty.current) next.supported_efforts = efforts
     else delete next.supported_efforts
     if (defaultEffort === AUTO_DEFAULT_EFFORT) delete next.default_effort
@@ -448,28 +521,82 @@ function ModelConfigEditor({
     else next.default_effort = defaultEffort
     if (mimesDirty.current) next.readable_mime_types = mimes
     else delete next.readable_mime_types
-    const thinking = triTo(capThinking)
-    if (thinking === undefined) delete next.supports_thinking
-    else next.supports_thinking = thinking
-    const fast = triTo(capFast)
-    if (fast === undefined) delete next.supports_fast
-    else next.supports_fast = fast
+    if (cacheTtlsDirty.current) next.supported_cache_ttls = cacheTtls
+    else delete next.supported_cache_ttls
+    const setTri = (
+      key:
+        | 'supports_thinking'
+        | 'supports_thinking_off'
+        | 'supports_temperature'
+        | 'supports_top_p'
+        | 'supports_tools'
+        | 'supports_fast'
+        | 'supports_verbosity'
+        | 'supports_remote_compaction'
+        | 'responses_lite',
+      tri: Tri,
+    ) => {
+      const value = triTo(tri)
+      if (value === undefined) delete next[key]
+      else next[key] = value
+    }
+    setTri('supports_thinking', capThinking)
+    setTri('supports_thinking_off', capThinkingOff)
+    setTri('supports_temperature', capTemperature)
+    setTri('supports_top_p', capTopP)
+    setTri('supports_tools', capTools)
+    setTri('supports_fast', capFast)
+    setTri('supports_verbosity', capVerbosity)
+    setTri('supports_remote_compaction', capRemoteCompaction)
+    setTri('responses_lite', capResponsesLite)
+    if (fastBetaDirty.current) {
+      const trimmed = fastBetaHeader.trim()
+      next.fast_mode_headers = trimmed ? { 'anthropic-beta': trimmed } : {}
+    } else {
+      delete next.fast_mode_headers
+    }
+    if (deferredToolMode === AUTO_DEFERRED_TOOL_MODE) delete next.deferred_tool_mode
+    else next.deferred_tool_mode = deferredToolMode
+    if (interleavedField === AUTO_INTERLEAVED) delete next.interleaved_reasoning_field
+    else if (interleavedField === NONE_INTERLEAVED) next.interleaved_reasoning_field = null
+    else next.interleaved_reasoning_field = interleavedField
     return Object.keys(next).length > 0 ? next : null
   }
 
   const resetOverrides = () => {
     effortsDirty.current = false
     mimesDirty.current = false
+    cacheTtlsDirty.current = false
+    fastBetaDirty.current = false
+    setThinkingStyle(AUTO_THINKING_STYLE)
     setDefaultEffort(AUTO_DEFAULT_EFFORT)
     setCapThinking('auto')
+    setCapThinkingOff('auto')
+    setCapTemperature('auto')
+    setCapTopP('auto')
+    setCapTools('auto')
     setCapFast('auto')
+    setFastBetaHeader(caps?.fast_mode_headers?.['anthropic-beta'] ?? '')
+    setCapVerbosity('auto')
+    setCapRemoteCompaction('auto')
+    setCapResponsesLite('auto')
+    setDeferredToolMode(AUTO_DEFERRED_TOOL_MODE)
+    setInterleavedField(AUTO_INTERLEAVED)
     if (caps) {
       setEfforts(EFFORT_LADDER.filter((e) => caps.supported_efforts.includes(e)))
       setMimes([...(caps.readable_mime_types ?? [])])
+      setCacheTtls([...(caps.supported_cache_ttls ?? [])])
     } else {
       setEfforts([])
       setMimes([])
+      setCacheTtls([])
     }
+    setDirty(true)
+  }
+
+  const clearDerivedCapabilities = () => {
+    setDerivedCapabilities(null)
+    setCapabilitySource('manual')
     setDirty(true)
   }
 
@@ -484,7 +611,7 @@ function ModelConfigEditor({
       setInvalidLimits(new Set())
       setInvalidPrices(new Set(fields))
       const first = fields.map((field) => priceRefs[field].current).find((el) => el !== null)
-      first?.scrollIntoView({ block: 'center' })
+      first?.scrollIntoView?.({ block: 'center' })
       first?.focus()
     }
     const labels: Record<PriceField, string> = {
@@ -512,7 +639,7 @@ function ModelConfigEditor({
       for (const [field, raw, optional] of [
         ['contextWindow', contextWindow, false],
         ['compactThreshold', compactThreshold, false],
-        ['maxOutput', maxOutput, apiFormat !== 'litert_lm'],
+        ['maxOutput', maxOutput, false],
       ] as const) {
         const blank = raw.trim() === ''
         const value = optional && blank ? null : parseTokenCount(raw)
@@ -524,7 +651,7 @@ function ModelConfigEditor({
           )
           setInvalidPrices(new Set())
           setInvalidLimits(new Set([field]))
-          limitRefs[field].current?.scrollIntoView({ block: 'center' })
+          limitRefs[field].current?.scrollIntoView?.({ block: 'center' })
           limitRefs[field].current?.focus()
           return
         }
@@ -624,7 +751,8 @@ function ModelConfigEditor({
       (!existing ||
         limits.contextWindow !== existing.profile.context_window ||
         (limits.maxOutput ?? null) !== existing.profile.max_output_tokens ||
-        triTo(capThinking) !== existing.profile.capability_overrides?.supports_thinking)
+        triTo(capThinking) !== existing.profile.capability_overrides?.supports_thinking ||
+        derivedCapabilities?.supports_thinking !== existing.profile.derived_capabilities?.supports_thinking)
     if (limitsChanged) {
       let assistants
       try {
@@ -634,7 +762,11 @@ function ModelConfigEditor({
         return
       }
       const savedThinking =
-        capThinking === 'off' ? false : capThinking === 'on' ? true : (caps?.supports_thinking ?? null)
+        capThinking === 'off'
+          ? false
+          : capThinking === 'on'
+            ? true
+            : (derivedCapabilities?.supports_thinking ?? caps?.supports_thinking ?? null)
       const conflicting = assistantsWithModelConflicts(assistants, providerId, modelId, {
         contextWindow: limits.contextWindow!,
         maxOutput: limits.maxOutput ?? null,
@@ -672,7 +804,7 @@ function ModelConfigEditor({
           }),
         )
         setInvalidLimits(new Set(['contextWindow']))
-        limitRefs.contextWindow.current?.scrollIntoView({ block: 'center' })
+        limitRefs.contextWindow.current?.scrollIntoView?.({ block: 'center' })
         limitRefs.contextWindow.current?.focus()
         return
       }
@@ -694,6 +826,8 @@ function ModelConfigEditor({
           max_output_tokens: limits.maxOutput ?? null,
           ...prices,
           capability_overrides: isChatDomain ? buildOverrides() : null,
+          derived_capabilities: isChatDomain ? derivedCapabilities : null,
+          capability_source: isChatDomain ? capabilitySource : null,
         },
         protocol_override: protocolOverride === AUTO_PROTOCOL ? null : protocolOverride,
         overrides_pricing: overridesPricing,
@@ -832,7 +966,7 @@ function ModelConfigEditor({
           </div>
           <NumberField
             isInvalid={invalidLimits.has('maxOutput')}
-            isRequired={apiFormat === 'litert_lm'}
+            isRequired
             label={t('settings.model.maxOutput')}
             description={t('settings.model.maxOutputHint')}
             value={draftToNumber(maxOutput)}
@@ -842,7 +976,6 @@ function ModelConfigEditor({
             }}
             ref={limitRefs.maxOutput}
             name={`modelMaxOutput-${modelId}`}
-            placeholder={t('settings.model.optional')}
             formatOptions={{ maximumFractionDigits: 0 }}
           />
         </>
@@ -1017,6 +1150,76 @@ function ModelConfigEditor({
           label={t('settings.model.capabilities')}
         >
           <div className="m-model-page__overrides">
+            {derivedCapabilities !== null && Object.keys(derivedCapabilities).length > 0 ? (
+              <div data-slot="derived-capabilities-banner" className="m-model-page__derived-banner">
+                <div className="m-model-page__derived-head">
+                  <span className="m-model-page__derived-title">
+                    {t('settings.model.derivedBannerTitle')}
+                    <Badge size="sm" tone="accent">
+                      {capabilitySource === 'models_dev' ? 'models.dev' : 'L2'}
+                    </Badge>
+                  </span>
+                  <Button
+                    data-slot="clear-derived-caps-btn"
+                    variant="ghost"
+                    size="sm"
+                    onPress={clearDerivedCapabilities}
+                  >
+                    {t('settings.model.clearDerivedCaps')}
+                  </Button>
+                </div>
+                <div className="m-model-page__derived-tags">
+                  {describeDerivedCapabilities(derivedCapabilities, t).map((tag) => (
+                    <Badge key={tag} size="sm" tone="neutral">
+                      {tag}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p data-slot="derived-capabilities-empty" className="m-model-page__muted">
+                {t('settings.model.derivedBannerEmpty')}
+              </p>
+            )}
+            <SettingsRow label={t('settings.model.thinkingStyle')}>
+              <SettingsSelect
+                ariaLabel={t('settings.model.thinkingStyle')}
+                value={thinkingStyle}
+                options={[
+                  {
+                    value: AUTO_THINKING_STYLE,
+                    label: caps?.thinking_style
+                      ? `${t('settings.model.thinkingStyle.auto')} (${t(`settings.model.thinkingStyle.${caps.thinking_style}`)})`
+                      : t('settings.model.thinkingStyle.auto'),
+                  },
+                  ...THINKING_STYLES.map((style) => ({
+                    value: style,
+                    label: t(`settings.model.thinkingStyle.${style}`),
+                  })),
+                ]}
+                onChange={(next) => {
+                  setThinkingStyle(next as ThinkingStyleSelection)
+                  setDirty(true)
+                }}
+                size="sm"
+              />
+            </SettingsRow>
+            <CapabilityTriRow
+              label={t('settings.model.capThinking')}
+              value={capThinking}
+              onChange={(value) => {
+                setCapThinking(value)
+                setDirty(true)
+              }}
+            />
+            <CapabilityTriRow
+              label={t('settings.model.capThinkingOff')}
+              value={capThinkingOff}
+              onChange={(value) => {
+                setCapThinkingOff(value)
+                setDirty(true)
+              }}
+            />
             <CheckboxGroup
               data-slot="effort-whitelist"
               label={t('settings.model.supportedEfforts')}
@@ -1076,6 +1279,147 @@ function ModelConfigEditor({
                 })}
               </Alert>
             )}
+            <CapabilityTriRow
+              label={t('settings.model.capTemperature')}
+              value={capTemperature}
+              onChange={(value) => {
+                setCapTemperature(value)
+                setDirty(true)
+              }}
+            />
+            <CapabilityTriRow
+              label={t('settings.model.capTopP')}
+              value={capTopP}
+              onChange={(value) => {
+                setCapTopP(value)
+                setDirty(true)
+              }}
+            />
+            <CapabilityTriRow
+              label={t('settings.model.capTools')}
+              value={capTools}
+              onChange={(value) => {
+                setCapTools(value)
+                setDirty(true)
+              }}
+            />
+            <SettingsRow label={t('settings.model.deferredToolMode')}>
+              <SettingsSelect
+                ariaLabel={t('settings.model.deferredToolMode')}
+                value={deferredToolMode}
+                options={[
+                  {
+                    value: AUTO_DEFERRED_TOOL_MODE,
+                    label: caps?.deferred_tool_mode
+                      ? `${t('settings.model.deferredToolMode.auto')} (${t(`settings.model.deferredToolMode.${caps.deferred_tool_mode}`)})`
+                      : t('settings.model.deferredToolMode.auto'),
+                  },
+                  ...DEFERRED_TOOL_MODES.map((mode) => ({
+                    value: mode,
+                    label: t(`settings.model.deferredToolMode.${mode}`),
+                  })),
+                ]}
+                onChange={(next) => {
+                  setDeferredToolMode(next as DeferredToolModeSelection)
+                  setDirty(true)
+                }}
+                size="sm"
+              />
+            </SettingsRow>
+            <CapabilityTriRow
+              label={t('settings.model.capFast')}
+              value={capFast}
+              onChange={(value) => {
+                setCapFast(value)
+                setDirty(true)
+              }}
+            />
+            {capFast !== 'off' && (
+              <TextField
+                label={t('settings.model.fastModeBetaHeader')}
+                description={t('settings.model.fastModeBetaHeaderHint')}
+                name={`modelFastBetaHeader-${modelId}`}
+                value={fastBetaHeader}
+                placeholder="fast-mode-2026-02-01"
+                onChange={(next) => {
+                  setFastBetaHeader(next)
+                  fastBetaDirty.current = true
+                  setDirty(true)
+                }}
+              />
+            )}
+            <CapabilityTriRow
+              label={t('settings.model.capVerbosity')}
+              value={capVerbosity}
+              onChange={(value) => {
+                setCapVerbosity(value)
+                setDirty(true)
+              }}
+            />
+            <CapabilityTriRow
+              label={t('settings.model.capRemoteCompaction')}
+              value={capRemoteCompaction}
+              onChange={(value) => {
+                setCapRemoteCompaction(value)
+                setDirty(true)
+              }}
+            />
+            <CapabilityTriRow
+              label={t('settings.model.capResponsesLite')}
+              value={capResponsesLite}
+              onChange={(value) => {
+                setCapResponsesLite(value)
+                setDirty(true)
+              }}
+            />
+            <SettingsRow label={t('settings.model.interleavedReasoning')}>
+              <SettingsSelect
+                ariaLabel={t('settings.model.interleavedReasoning')}
+                value={interleavedField}
+                options={[
+                  {
+                    value: AUTO_INTERLEAVED,
+                    label: caps?.interleaved_reasoning_field
+                      ? `${t('settings.model.interleavedReasoning.auto')} (${caps.interleaved_reasoning_field})`
+                      : t('settings.model.interleavedReasoning.auto'),
+                  },
+                  {
+                    value: NONE_INTERLEAVED,
+                    label: t('settings.model.interleavedReasoning.none'),
+                  },
+                  {
+                    value: 'reasoning_content',
+                    label: t('settings.model.interleavedReasoning.reasoning_content'),
+                  },
+                  {
+                    value: 'reasoning_details',
+                    label: t('settings.model.interleavedReasoning.reasoning_details'),
+                  },
+                ]}
+                onChange={(next) => {
+                  setInterleavedField(next as InterleavedSelection)
+                  setDirty(true)
+                }}
+                size="sm"
+              />
+            </SettingsRow>
+            <CheckboxGroup
+              data-slot="supported-cache-ttls"
+              label={t('settings.model.supportedCacheTtls')}
+              orientation="horizontal"
+              value={cacheTtls}
+              onChange={(next) => {
+                setCacheTtls(CACHE_TTLS.filter((ttl) => next.includes(ttl)))
+                cacheTtlsDirty.current = true
+                setDirty(true)
+              }}
+            >
+              {CACHE_TTLS.map((ttl) => (
+                <Checkbox key={ttl} value={ttl}>
+                  {t(`settings.cacheTtl.${ttl}`)}
+                </Checkbox>
+              ))}
+            </CheckboxGroup>
             <CheckboxGroup
               data-slot="readable-mimes"
               label={t('settings.model.readableMimes')}
@@ -1093,22 +1437,6 @@ function ModelConfigEditor({
                 </Checkbox>
               ))}
             </CheckboxGroup>
-            <CapabilityTriRow
-              label={t('settings.model.capThinking')}
-              value={capThinking}
-              onChange={(value) => {
-                setCapThinking(value)
-                setDirty(true)
-              }}
-            />
-            <CapabilityTriRow
-              label={t('settings.model.capFast')}
-              value={capFast}
-              onChange={(value) => {
-                setCapFast(value)
-                setDirty(true)
-              }}
-            />
             <p data-slot="capabilities-hint" className="m-model-page__muted">
               {t('settings.model.capabilitiesHint')}
             </p>
@@ -1230,6 +1558,10 @@ function ModelConfigEditor({
     if (patch.contextWindow !== undefined) setContextWindow(patch.contextWindow)
     if (patch.compactThreshold !== undefined) setCompactThreshold(patch.compactThreshold)
     if (patch.maxOutput !== undefined) setMaxOutput(patch.maxOutput)
+    if (patch.derivedCapabilities !== undefined) {
+      setDerivedCapabilities(patch.derivedCapabilities)
+      setCapabilitySource(patch.capabilitySource ?? 'models_dev')
+    }
     if (patch.prices) {
       const nextInput = patch.prices.input_price ?? ''
       const nextOutput = patch.prices.output_price ?? ''
@@ -1335,29 +1667,32 @@ function ModelConfigEditor({
       </SettingsGroup>
       {form}
       {providerSection}
-      <ModelsDevFillDrawer
-        isOpen={modelsDevOpen}
-        onOpenChange={setModelsDevOpen}
-        providerId={providerId}
-        modelId={modelId}
-        current={{
-          contextWindow,
-          compactThreshold,
-          maxOutput,
-          inputDraft: inputPrice,
-          outputDraft: outputPrice,
-          cacheReadDraft: cachePrice,
-          cacheWriteDraft: cacheWritePrice,
-          pricingTiersCount: tiers.length,
-          overridesPricing,
-          overrideInputDraft: overrideInput,
-          overrideOutputDraft: overrideOutput,
-          overrideCacheReadDraft: overrideCache,
-          overrideCacheWriteDraft: overrideCacheWrite,
-          overrideTiersCount: overrideTiers.length,
-        }}
-        onApply={handleApplyModelsDevPatch}
-      />
+      {modelsDevOpen && (
+        <ModelsDevFillDrawer
+          isOpen={modelsDevOpen}
+          onOpenChange={setModelsDevOpen}
+          providerId={providerId}
+          modelId={modelId}
+          current={{
+            contextWindow,
+            compactThreshold,
+            maxOutput,
+            inputDraft: inputPrice,
+            outputDraft: outputPrice,
+            cacheReadDraft: cachePrice,
+            cacheWriteDraft: cacheWritePrice,
+            pricingTiersCount: tiers.length,
+            overridesPricing,
+            overrideInputDraft: overrideInput,
+            overrideOutputDraft: overrideOutput,
+            overrideCacheReadDraft: overrideCache,
+            overrideCacheWriteDraft: overrideCacheWrite,
+            overrideTiersCount: overrideTiers.length,
+            currentCaps: caps,
+          }}
+          onApply={handleApplyModelsDevPatch}
+        />
+      )}
     </SettingsPage>
   )
 }

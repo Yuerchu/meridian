@@ -14,12 +14,15 @@ import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/se
 import { Spinner } from '@/components/yuerchu-ui/components/spinner/spinner'
 import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
 import { formatDecimalAmount } from '@/lib/cost-format'
-import { parseTokenCount, safeThreshold } from './capabilities'
+import { buildCapabilityDiffRows, parseTokenCount, safeThreshold } from './capabilities'
 import type {
+  CapabilitySource,
   DecimalString,
   ModelsDevModelCandidateInfoResponse,
   ModelsDevModelLookupResponse,
   PriceTier,
+  ProviderCapabilitiesInfoResponse,
+  ProviderCapabilityOverrides,
 } from '@/types'
 
 export interface ModelFormCurrentValues {
@@ -37,6 +40,7 @@ export interface ModelFormCurrentValues {
   overrideCacheReadDraft: string
   overrideCacheWriteDraft: string
   overrideTiersCount: number
+  currentCaps: ProviderCapabilitiesInfoResponse | null
 }
 
 export interface ModelsDevFormPatch {
@@ -51,6 +55,8 @@ export interface ModelsDevFormPatch {
     cache_write_price: DecimalString | null
   }
   pricingTiers?: PriceTier[]
+  derivedCapabilities?: ProviderCapabilityOverrides | null
+  capabilitySource?: CapabilitySource | null
 }
 
 function candidateKey(c: ModelsDevModelCandidateInfoResponse): string {
@@ -97,6 +103,7 @@ export function ModelsDevFillDrawer({
   const [error, setError] = useState<string | null>(null)
 
   const [applyLimits, setApplyLimits] = useState(true)
+  const [applyCapabilities, setApplyCapabilities] = useState(true)
   const [applyPrices, setApplyPrices] = useState(true)
   const [applyTiers, setApplyTiers] = useState(true)
   const [priceTarget, setPriceTarget] = useState<'profile' | 'override'>(
@@ -139,6 +146,12 @@ export function ModelsDevFillDrawer({
   )
 
   const hasLimits = selected !== null && (selected.context_window !== null || selected.max_output_tokens !== null)
+  const noValue = t('settings.modelsDev.noValue')
+  const capabilityDiffRows = useMemo(
+    () => buildCapabilityDiffRows(current.currentCaps, selected?.derived_capabilities ?? null, t, noValue),
+    [current.currentCaps, selected, t, noValue],
+  )
+  const hasCapabilities = capabilityDiffRows.length > 0
   const hasPrices =
     selected !== null &&
     (selected.input_price !== null ||
@@ -149,9 +162,10 @@ export function ModelsDevFillDrawer({
 
   useEffect(() => {
     setApplyLimits(hasLimits)
+    setApplyCapabilities(hasCapabilities)
     setApplyPrices(hasPrices)
     setApplyTiers(hasTiers)
-  }, [selectedKey, hasLimits, hasPrices, hasTiers])
+  }, [selectedKey, hasLimits, hasCapabilities, hasPrices, hasTiers])
 
   const derivedThreshold = useMemo(() => {
     if (!selected?.context_window) return null
@@ -161,7 +175,11 @@ export function ModelsDevFillDrawer({
   }, [selected, current.maxOutput])
 
   const canSubmit =
-    selected !== null && ((applyLimits && hasLimits) || (applyPrices && hasPrices) || (applyTiers && hasTiers))
+    selected !== null &&
+    ((applyLimits && hasLimits) ||
+      (applyCapabilities && hasCapabilities) ||
+      (applyPrices && hasPrices) ||
+      (applyTiers && hasTiers))
 
   const handleConfirm = () => {
     if (!selected || !canSubmit) return
@@ -176,6 +194,10 @@ export function ModelsDevFillDrawer({
       if (selected.max_output_tokens !== null) {
         patch.maxOutput = String(selected.max_output_tokens)
       }
+    }
+    if (applyCapabilities && hasCapabilities && selected.derived_capabilities !== null) {
+      patch.derivedCapabilities = selected.derived_capabilities
+      patch.capabilitySource = 'models_dev'
     }
     if (applyPrices && hasPrices) {
       patch.prices = {
@@ -192,7 +214,6 @@ export function ModelsDevFillDrawer({
     onOpenChange(false)
   }
 
-  const noValue = t('settings.modelsDev.noValue')
   const curIn = priceTarget === 'override' ? current.overrideInputDraft : current.inputDraft
   const curOut = priceTarget === 'override' ? current.overrideOutputDraft : current.outputDraft
   const curCacheRead = priceTarget === 'override' ? current.overrideCacheReadDraft : current.cacheReadDraft
@@ -374,6 +395,34 @@ export function ModelsDevFillDrawer({
                           </td>
                         </tr>
                       )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {hasCapabilities && (
+                <div data-slot="models-dev-fill-capabilities" className="m-models-dev-fill__group">
+                  <Checkbox isSelected={applyCapabilities} onChange={setApplyCapabilities}>
+                    {t('settings.modelsDev.fillGroupCapabilities')}
+                  </Checkbox>
+                  <table className="m-models-dev-fill__table">
+                    <thead>
+                      <tr>
+                        <th>{t('settings.modelsDev.colField')}</th>
+                        <th>{t('settings.modelsDev.colCurrent')}</th>
+                        <th>{t('settings.modelsDev.colProposed')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {capabilityDiffRows.map((row) => (
+                        <tr key={row.key}>
+                          <td>{row.label}</td>
+                          <td>{row.current}</td>
+                          <td className="m-models-dev-fill__proposed" data-changed={row.changed ? '' : undefined}>
+                            {row.proposed}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>

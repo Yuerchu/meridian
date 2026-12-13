@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/yuerchu-ui/components/empty-state/empty
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { Spinner } from '@/components/yuerchu-ui/components/spinner/spinner'
 import { formatDecimalAmount } from '@/lib/cost-format'
+import { describeDerivedCapabilities } from '../provider/capabilities'
 import type {
   DecimalString,
   ModelsDevBatchApplyResponse,
@@ -44,6 +45,11 @@ function formatPrice(value: DecimalString | null, locale: string, noValue: strin
   return formatDecimalAmount(value, locale, 2, 4)
 }
 
+function formatTokenCount(value: number | null, locale: string, noValue: string): string {
+  if (value === null) return noValue
+  return new Intl.NumberFormat(locale).format(value)
+}
+
 function pricingSignature(pricing: ModelsDevPricingValuesInfoResponse | null): string {
   if (!pricing) return ''
   return JSON.stringify([
@@ -53,6 +59,30 @@ function pricingSignature(pricing: ModelsDevPricingValuesInfoResponse | null): s
     pricing.cache_write_price,
     pricing.pricing_tiers,
   ])
+}
+
+interface BatchApplyScopes {
+  prices: boolean
+  limits: boolean
+  capabilities: boolean
+}
+
+function itemScopeFlags(item: ModelsDevBatchPreviewItemInfoResponse, scopes: BatchApplyScopes) {
+  const applyPrices = scopes.prices && item.has_price_diff && item.source_status !== 'relay_override'
+  const applyLimits = scopes.limits && item.has_limit_diff
+  const applyCapabilities = scopes.capabilities && item.has_capability_diff
+  const canApply = item.match_status === 'matched' && (applyPrices || applyLimits || applyCapabilities)
+  return { applyPrices, applyLimits, applyCapabilities, canApply }
+}
+
+function proposalSignature(item: ModelsDevBatchPreviewItemInfoResponse, scopes: BatchApplyScopes): string {
+  const flags = itemScopeFlags(item, scopes)
+  return JSON.stringify({
+    pricing: flags.applyPrices ? pricingSignature(item.proposed_pricing) : null,
+    context: flags.applyLimits ? item.proposed_context_window : null,
+    output: flags.applyLimits ? item.proposed_max_output_tokens : null,
+    caps: flags.applyCapabilities ? item.proposed_derived_capabilities : null,
+  })
 }
 
 export function ModelsDevBatchDrawer({
@@ -74,10 +104,18 @@ export function ModelsDevBatchDrawer({
   const [loading, setLoading] = useState(false)
   const [applying, setApplying] = useState(false)
   const [filter, setFilter] = useState<BatchFilter>('all')
+  const [applyPrices, setApplyPrices] = useState(true)
+  const [applyLimits, setApplyLimits] = useState(true)
+  const [applyCapabilities, setApplyCapabilities] = useState(true)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
   const [staleError, setStaleError] = useState(false)
   const [appliedReport, setAppliedReport] = useState<ModelsDevBatchApplyResponse | null>(null)
+
+  const scopes = useMemo<BatchApplyScopes>(
+    () => ({ prices: applyPrices, limits: applyLimits, capabilities: applyCapabilities }),
+    [applyPrices, applyLimits, applyCapabilities],
+  )
 
   const loadPreview = useCallback(
     async (forceRefresh: boolean) => {
@@ -126,15 +164,15 @@ export function ModelsDevBatchDrawer({
   }, [items, filter])
 
   const selectedItems = useMemo(
-    () => items.filter((item) => selectedIds.has(item.config_id) && item.can_apply),
-    [items, selectedIds],
+    () => items.filter((item) => selectedIds.has(item.config_id) && itemScopeFlags(item, scopes).canApply),
+    [items, selectedIds, scopes],
   )
 
   const conflictingProfileNames = useMemo(() => {
     const byProfile = new Map<string, { name: string; sig: string }>()
     const conflicts = new Set<string>()
     for (const item of selectedItems) {
-      const sig = pricingSignature(item.proposed_pricing)
+      const sig = proposalSignature(item, scopes)
       const prev = byProfile.get(item.profile_id)
       if (prev && prev.sig !== sig) {
         conflicts.add(item.profile_name)
@@ -143,7 +181,7 @@ export function ModelsDevBatchDrawer({
       }
     }
     return Array.from(conflicts)
-  }, [selectedItems])
+  }, [selectedItems, scopes])
 
   const toggleItem = (configId: string, checked: boolean) => {
     setSelectedIds((prev) => {
@@ -157,7 +195,9 @@ export function ModelsDevBatchDrawer({
   const selectUnpriced = () => {
     setSelectedIds(
       new Set(
-        items.filter((item) => item.can_apply && item.source_status === 'unpriced').map((item) => item.config_id),
+        items
+          .filter((item) => itemScopeFlags(item, scopes).canApply && item.source_status === 'unpriced')
+          .map((item) => item.config_id),
       ),
     )
   }
@@ -165,7 +205,19 @@ export function ModelsDevBatchDrawer({
   const selectModelsDevUpdates = () => {
     setSelectedIds(
       new Set(
-        items.filter((item) => item.can_apply && item.source_status === 'models_dev').map((item) => item.config_id),
+        items
+          .filter((item) => itemScopeFlags(item, scopes).canApply && item.source_status === 'models_dev')
+          .map((item) => item.config_id),
+      ),
+    )
+  }
+
+  const selectCapabilityUpdates = () => {
+    setSelectedIds(
+      new Set(
+        items
+          .filter((item) => itemScopeFlags(item, scopes).canApply && item.has_capability_diff)
+          .map((item) => item.config_id),
       ),
     )
   }
@@ -178,12 +230,18 @@ export function ModelsDevBatchDrawer({
     try {
       const report = await api.modelsDev.applyBatchPrices({
         snapshot_version: preview.snapshot_version,
-        items: selectedItems.map((item) => ({
-          config_id: item.config_id,
-          profile_id: item.profile_id,
-          expected_profile_updated_at: item.profile_updated_at,
-          expected_config_updated_at: item.config_updated_at,
-        })),
+        items: selectedItems.map((item) => {
+          const flags = itemScopeFlags(item, scopes)
+          return {
+            config_id: item.config_id,
+            profile_id: item.profile_id,
+            expected_profile_updated_at: item.profile_updated_at,
+            expected_config_updated_at: item.config_updated_at,
+            apply_prices: flags.applyPrices,
+            apply_limits: flags.applyLimits,
+            apply_capabilities: flags.applyCapabilities,
+          }
+        }),
       })
       setAppliedReport(report)
       await onApplied()
@@ -296,6 +354,19 @@ export function ModelsDevBatchDrawer({
           </div>
         ) : (
           <>
+            <div data-slot="models-dev-batch-scopes" className="m-models-dev-batch__scopes">
+              <span className="m-models-dev-batch__scope-label">{t('settings.modelsDev.scopeLabel')}</span>
+              <Checkbox isSelected={applyPrices} onChange={setApplyPrices}>
+                {t('settings.modelsDev.scopePrices')}
+              </Checkbox>
+              <Checkbox isSelected={applyLimits} onChange={setApplyLimits}>
+                {t('settings.modelsDev.scopeLimits')}
+              </Checkbox>
+              <Checkbox isSelected={applyCapabilities} onChange={setApplyCapabilities}>
+                {t('settings.modelsDev.scopeCapabilities')}
+              </Checkbox>
+            </div>
+
             <div className="m-models-dev-batch__toolbar">
               <SegmentedControl
                 aria-label={heading}
@@ -314,6 +385,9 @@ export function ModelsDevBatchDrawer({
                 </Button>
                 <Button size="sm" variant="ghost" onPress={selectModelsDevUpdates}>
                   {t('settings.modelsDev.selectModelsDev')}
+                </Button>
+                <Button size="sm" variant="ghost" onPress={selectCapabilityUpdates}>
+                  {t('settings.modelsDev.selectCapabilities')}
                 </Button>
                 <Button
                   size="sm"
@@ -334,6 +408,7 @@ export function ModelsDevBatchDrawer({
                   <BatchPreviewRow
                     key={item.config_id}
                     item={item}
+                    scopes={scopes}
                     checked={selectedIds.has(item.config_id)}
                     onToggle={(next) => toggleItem(item.config_id, next)}
                     locale={locale}
@@ -351,12 +426,14 @@ export function ModelsDevBatchDrawer({
 
 function BatchPreviewRow({
   item,
+  scopes,
   checked,
   onToggle,
   locale,
   noValue,
 }: {
   item: ModelsDevBatchPreviewItemInfoResponse
+  scopes: BatchApplyScopes
   checked: boolean
   onToggle: (checked: boolean) => void
   locale: string
@@ -364,16 +441,19 @@ function BatchPreviewRow({
 }) {
   const { t } = useTranslation()
   const badge = sourceBadgeMeta(item.source_status, t)
+  const flags = itemScopeFlags(item, scopes)
 
   const disabledReason =
-    item.source_status === 'relay_override'
-      ? t('settings.modelsDev.relayDisabledHint')
-      : item.match_status === 'unmatched_provider'
-        ? t('settings.modelsDev.unmatchedProvider')
-        : item.match_status === 'unmatched_model'
-          ? t('settings.modelsDev.unmatchedModel')
-          : !item.has_diff
-            ? t('settings.modelsDev.noDiff')
+    item.match_status === 'unmatched_provider'
+      ? t('settings.modelsDev.unmatchedProvider')
+      : item.match_status === 'unmatched_model'
+        ? t('settings.modelsDev.unmatchedModel')
+        : !item.has_diff
+          ? t('settings.modelsDev.noDiff')
+          : !flags.canApply
+            ? item.source_status === 'relay_override' && !item.has_limit_diff && !item.has_capability_diff
+              ? t('settings.modelsDev.relayDisabledHint')
+              : t('settings.modelsDev.noScopeDiff')
             : null
 
   const fields: Array<{
@@ -410,18 +490,20 @@ function BatchPreviewRow({
 
   const curTiers = item.current_pricing.pricing_tiers.length
   const propTiers = item.proposed_pricing?.pricing_tiers.length ?? 0
+  const curCapTags = describeDerivedCapabilities(item.current_derived_capabilities, t)
+  const propCapTags = describeDerivedCapabilities(item.proposed_derived_capabilities, t)
 
   return (
     <div
       data-slot="models-dev-batch-row"
       data-source={item.source_status}
-      data-disabled={!item.can_apply ? '' : undefined}
+      data-disabled={!flags.canApply ? '' : undefined}
       className="m-models-dev-batch__row"
     >
       <Checkbox
         aria-label={`${item.provider_name} / ${item.model_id}`}
-        isSelected={checked}
-        isDisabled={!item.can_apply}
+        isSelected={checked && flags.canApply}
+        isDisabled={!flags.canApply}
         onChange={onToggle}
       />
       <div className="m-models-dev-batch__row-body">
@@ -433,6 +515,11 @@ function BatchPreviewRow({
           <Badge size="sm" tone={badge.tone}>
             {badge.label}
           </Badge>
+          {item.capability_source_status === 'manual' && (
+            <Badge size="sm" tone="neutral">
+              {t('settings.modelsDev.capSourceManual')}
+            </Badge>
+          )}
         </div>
 
         {item.profile_model_count > 1 && (
@@ -441,9 +528,13 @@ function BatchPreviewRow({
           </p>
         )}
 
+        {item.source_status === 'relay_override' && flags.canApply && (
+          <p className="m-models-dev-batch__muted">{t('settings.modelsDev.relayLimitsCapsHint')}</p>
+        )}
+
         {disabledReason !== null && <p className="m-models-dev-batch__muted">{disabledReason}</p>}
 
-        {item.proposed_pricing !== null && (
+        {item.proposed_pricing !== null && item.source_status !== 'relay_override' && (
           <div className="m-models-dev-batch__diff-grid">
             {fields.map(({ key, label, cur, prop }) => {
               const changed = cur !== prop
@@ -474,6 +565,46 @@ function BatchPreviewRow({
                 </span>
               </div>
             )}
+          </div>
+        )}
+
+        {(item.proposed_context_window !== null || item.proposed_max_output_tokens !== null) && (
+          <div className="m-models-dev-batch__diff-grid">
+            {item.proposed_context_window !== null && (
+              <div className="m-models-dev-batch__diff-cell">
+                <span className="m-models-dev-batch__diff-label">{t('settings.model.contextWindow')}</span>
+                <span
+                  className="m-models-dev-batch__diff-value"
+                  data-changed={item.current_context_window !== item.proposed_context_window ? '' : undefined}
+                >
+                  {formatTokenCount(item.current_context_window, locale, noValue)} <ArrowRight size={12} aria-hidden />{' '}
+                  {formatTokenCount(item.proposed_context_window, locale, noValue)}
+                </span>
+              </div>
+            )}
+            {item.proposed_max_output_tokens !== null && (
+              <div className="m-models-dev-batch__diff-cell">
+                <span className="m-models-dev-batch__diff-label">{t('settings.model.maxOutput')}</span>
+                <span
+                  className="m-models-dev-batch__diff-value"
+                  data-changed={item.current_max_output_tokens !== item.proposed_max_output_tokens ? '' : undefined}
+                >
+                  {formatTokenCount(item.current_max_output_tokens, locale, noValue)}{' '}
+                  <ArrowRight size={12} aria-hidden />{' '}
+                  {formatTokenCount(item.proposed_max_output_tokens, locale, noValue)}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {propCapTags.length > 0 && (
+          <div className="m-models-dev-batch__caps">
+            <span className="m-models-dev-batch__diff-label">{t('settings.modelsDev.capSummaryLabel')}</span>
+            <span className="m-models-dev-batch__diff-value" data-changed={item.has_capability_diff ? '' : undefined}>
+              {curCapTags.length > 0 ? curCapTags.join(' · ') : t('settings.modelsDev.capUnset')}{' '}
+              <ArrowRight size={12} aria-hidden /> {propCapTags.join(' · ')}
+            </span>
           </div>
         )}
       </div>

@@ -2854,11 +2854,17 @@ export interface SkillInfoResponse {
 /** Binding scope for a skill. Only `global` accepts a null anchor id. */
 export type SkillLayer = 'global' | 'project' | 'assistant'
 
+export type DeferredToolMode = 'none' | 'anthropic_deferred' | 'responses_client_search' | 'gemini_server_search'
+
+export type InterleavedReasoningField = 'reasoning_content' | 'reasoning_details'
+
+export type CapabilitySource = 'manual' | 'models_dev'
+
 export interface ProviderCapabilitiesInfoResponse {
   supports_tools: boolean
   supports_streaming_tools: boolean
   supports_thinking: boolean
-  /** False for always-thinking models such as Gemini 3.x. */
+  /** False for always-thinking models such as Claude Opus 5.5 or Gemini 3.x. */
   supports_thinking_off: boolean
   /** Canonical IANA types this model can consume as native input. Empty means text only. */
   readable_mime_types: ReadableMime[]
@@ -2872,6 +2878,10 @@ export interface ProviderCapabilitiesInfoResponse {
   supported_efforts: ThinkingEffort[]
   default_effort: ThinkingEffort | null
   supports_fast: boolean
+  /** Optional wire headers required when fast mode is enabled (e.g. `anthropic-beta`). */
+  fast_mode_headers: Record<string, string>
+  /** Optional interleaved reasoning replay field on assistant tool-call turns. */
+  interleaved_reasoning_field: InterleavedReasoningField | null
   supports_verbosity: boolean
   default_verbosity: CapabilityVerbosity | null
   /**
@@ -2880,12 +2890,15 @@ export interface ProviderCapabilitiesInfoResponse {
    * Empty on chat-completions, where no such thing exists.
    */
   server_tools: ServerToolKind[]
+  supports_remote_compaction: boolean
+  responses_lite: boolean
   /** Prompt-cache TTL/retention values this model accepts on the wire. Empty when not configurable. */
   supported_cache_ttls: PromptCacheTtl[]
   /** Default configurable cache TTL for this model, if any. */
   default_cache_ttl: PromptCacheTtl | null
   /** Implicit server-side cache TTL in seconds when the upstream does not accept an explicit TTL parameter. */
   default_cache_ttl_secs: number | null
+  deferred_tool_mode: DeferredToolMode
 }
 
 export type CapabilityVerbosity = 'low' | 'medium' | 'high'
@@ -2929,10 +2942,14 @@ export interface ProviderCapabilityOverrides {
   supports_temperature?: boolean
   supports_top_p?: boolean
   supports_fast?: boolean
+  fast_mode_headers?: Record<string, string>
+  interleaved_reasoning_field?: InterleavedReasoningField | null
   supports_verbosity?: boolean
   thinking_style?: ThinkingStyle
   supported_efforts?: ThinkingEffort[]
   server_tools?: ServerToolKind[]
+  supports_remote_compaction?: boolean
+  responses_lite?: boolean
   default_effort?: ThinkingEffort | null
   default_verbosity?: CapabilityVerbosity | null
   max_context_tokens?: number | null
@@ -2941,6 +2958,7 @@ export interface ProviderCapabilityOverrides {
   supported_cache_ttls?: PromptCacheTtl[]
   default_cache_ttl?: PromptCacheTtl | null
   default_cache_ttl_secs?: number | null
+  deferred_tool_mode?: DeferredToolMode
 }
 
 /**
@@ -2990,7 +3008,11 @@ export interface ModelProfileInfoResponse {
    * excess.
    */
   pricing_tiers: PriceTier[]
-  /** Strict patch over the built-in catalog; malformed or unknown persisted fields fail the read. */
+  /** L2 capability patch derived from models.dev (refreshable without touching user overrides). */
+  derived_capabilities: ProviderCapabilityOverrides | null
+  /** Who manages L2 derived capabilities (`models_dev` vs `manual`). */
+  capability_source: CapabilitySource | null
+  /** L3 user-authored capability overrides; highest priority and never overwritten by sync. */
   capability_overrides: ProviderCapabilityOverrides | null
   /** How many provider deployments reach this model (0 is valid for standalone models). */
   model_count: number
@@ -3161,6 +3183,8 @@ export interface ModelProfileUpsertRequest {
   cache_write_1h_price: DecimalString | null
   cache_ttl: PromptCacheTtl | null
   pricing_tiers: PriceTier[]
+  derived_capabilities: ProviderCapabilityOverrides | null
+  capability_source: CapabilitySource | null
   capability_overrides: ProviderCapabilityOverrides | null
 }
 
@@ -3203,6 +3227,8 @@ export interface LogicalModelCreateRequest {
   cache_write_1h_price: DecimalString | null
   cache_ttl: PromptCacheTtl | null
   pricing_tiers: PriceTier[]
+  derived_capabilities: ProviderCapabilityOverrides | null
+  capability_source: CapabilitySource | null
   capability_overrides: ProviderCapabilityOverrides | null
 }
 
@@ -3936,6 +3962,7 @@ export interface ModelsDevModelFetchRequest {
 export interface ModelsDevModelCandidateInfoResponse {
   models_dev_provider_id: string
   models_dev_model_id: string
+  canonical_model_id: string | null
   display_name: string | null
   match_kind: ModelsDevMatchKind
   context_window: number | null
@@ -3945,6 +3972,7 @@ export interface ModelsDevModelCandidateInfoResponse {
   cache_read_price: DecimalString | null
   cache_write_price: DecimalString | null
   pricing_tiers: PriceTier[]
+  derived_capabilities: ProviderCapabilityOverrides | null
 }
 
 export interface ModelsDevModelLookupResponse {
@@ -3955,6 +3983,8 @@ export interface ModelsDevModelLookupResponse {
 }
 
 export type ModelsDevPricingSourceStatus = 'unpriced' | 'manual' | 'models_dev' | 'relay_override'
+
+export type ModelsDevCapabilitySourceStatus = 'unset' | 'models_dev' | 'manual'
 
 export type ModelsDevBatchMatchStatus = 'matched' | 'unmatched_provider' | 'unmatched_model'
 
@@ -3982,11 +4012,21 @@ export interface ModelsDevBatchPreviewItemInfoResponse {
   profile_updated_at: number
   config_updated_at: number
   source_status: ModelsDevPricingSourceStatus
+  capability_source_status: ModelsDevCapabilitySourceStatus
   match_status: ModelsDevBatchMatchStatus
   models_dev_provider_id: string | null
   models_dev_model_id: string | null
   current_pricing: ModelsDevPricingValuesInfoResponse
   proposed_pricing: ModelsDevPricingValuesInfoResponse | null
+  current_context_window: number
+  proposed_context_window: number | null
+  current_max_output_tokens: number | null
+  proposed_max_output_tokens: number | null
+  current_derived_capabilities: ProviderCapabilityOverrides | null
+  proposed_derived_capabilities: ProviderCapabilityOverrides | null
+  has_price_diff: boolean
+  has_limit_diff: boolean
+  has_capability_diff: boolean
   has_diff: boolean
   can_apply: boolean
 }
@@ -4002,6 +4042,9 @@ export interface ModelsDevBatchApplyItemRequest {
   profile_id: string
   expected_profile_updated_at: number
   expected_config_updated_at: number
+  apply_prices: boolean
+  apply_limits: boolean
+  apply_capabilities: boolean
 }
 
 export interface ModelsDevBatchApplyRequest {

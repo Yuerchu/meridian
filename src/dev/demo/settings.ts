@@ -175,6 +175,8 @@ function profile(
     cache_ttl: null,
     pricing_tiers: [],
     capability_overrides: null,
+    derived_capabilities: null,
+    capability_source: null,
     model_count: 1,
     created_at: ago(60 * 24 * 30, now),
     updated_at: ago(60 * 24 * 3, now),
@@ -247,12 +249,17 @@ export const CAPABILITIES: ProviderCapabilitiesInfoResponse = {
   supported_efforts: ['low', 'medium', 'high', 'max'],
   default_effort: 'medium',
   supports_fast: false,
+  fast_mode_headers: {},
   supports_verbosity: false,
   default_verbosity: null,
   server_tools: ['web_search'],
   supported_cache_ttls: ['5m', '1h'],
   default_cache_ttl: '5m',
   default_cache_ttl_secs: null,
+  supports_remote_compaction: false,
+  responses_lite: false,
+  deferred_tool_mode: 'none',
+  interleaved_reasoning_field: null,
 }
 
 export function buildAssistants(now: number): AssistantInfoResponse[] {

@@ -131,6 +131,8 @@ describe('invoke response schema', () => {
       cache_ttl: null,
       pricing_tiers: [],
       capability_overrides: { supports_tools: true },
+      derived_capabilities: null,
+      capability_source: null,
       model_count: 1,
       created_at: 1,
       updated_at: 1,

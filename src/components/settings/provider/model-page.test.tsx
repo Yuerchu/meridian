@@ -46,7 +46,7 @@ const EXISTING = {
     capability_domain: 'chat',
     context_window: 200000,
     compact_threshold: 150000,
-    max_output_tokens: null,
+    max_output_tokens: 16000,
     input_price: null,
     output_price: null,
     cache_read_price: null,
@@ -55,6 +55,8 @@ const EXISTING = {
     cache_ttl: null,
     pricing_tiers: [],
     capability_overrides: null,
+    derived_capabilities: null,
+    capability_source: null,
     model_count: 1,
     created_at: 0,
     updated_at: 0,
@@ -121,12 +123,17 @@ describe('ModelPage', () => {
       supported_efforts: ['low', 'high', 'max'],
       default_effort: 'high',
       supports_fast: false,
+      fast_mode_headers: {},
       supports_verbosity: false,
       default_verbosity: null,
       server_tools: [],
       supported_cache_ttls: [],
       default_cache_ttl: null,
       default_cache_ttl_secs: null,
+      supports_remote_compaction: false,
+      responses_lite: false,
+      deferred_tool_mode: 'none',
+      interleaved_reasoning_field: null,
     })
     mockApi.modelConfigs.set.mockResolvedValue(EXISTING)
     mockApi.modelConfigs.delete.mockResolvedValue(undefined)
@@ -286,6 +293,7 @@ describe('ModelPage', () => {
     })
     renderPage(vi.fn().mockResolvedValue(true), vi.fn(), 'litert_lm')
     const output = await screen.findByRole('textbox', { name: new RegExp(i18n.t('settings.model.maxOutput')) })
+    await user.clear(output)
     await user.type(output, '32')
     await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
     expect(await screen.findByRole('alert')).toHaveTextContent(i18n.t('settings.localModel.capabilitiesError'))
@@ -442,8 +450,15 @@ describe('ModelPage', () => {
     )
   })
 
-  it('prefills limits, prices, and tiers from models.dev into the draft without saving immediately', async () => {
+  it('prefills limits, derived capabilities, prices, and tiers from models.dev while preserving L3 overrides', async () => {
     const user = userEvent.setup()
+    mockApi.modelConfigs.get.mockResolvedValue({
+      ...EXISTING,
+      profile: {
+        ...EXISTING.profile,
+        capability_overrides: { supports_fast: true },
+      },
+    })
     mockApi.modelsDev.fetchModel.mockResolvedValue({
       snapshot_version: 'snap-1',
       snapshot_fetched_at: 1_700_000_000_000,
@@ -452,10 +467,17 @@ describe('ModelPage', () => {
         {
           models_dev_provider_id: 'deepseek',
           models_dev_model_id: 'm1',
+          canonical_model_id: 'deepseek/m1',
           display_name: 'DeepSeek Flash',
           match_kind: 'provider_exact',
           context_window: 1_048_576,
           max_output_tokens: 393_216,
+          derived_capabilities: {
+            supports_tools: true,
+            supports_thinking: true,
+            thinking_style: 'toggle_off',
+            supports_temperature: true,
+          },
           input_price: '0.15' as never,
           output_price: '0.6' as never,
           cache_read_price: '0.003' as never,
@@ -496,6 +518,45 @@ describe('ModelPage', () => {
             output_price: '0.6',
             cache_read_price: '0.003',
             cache_write_price: null,
+            capability_overrides: { supports_fast: true },
+            derived_capabilities: {
+              supports_tools: true,
+              supports_thinking: true,
+              thinking_style: 'toggle_off',
+              supports_temperature: true,
+            },
+            capability_source: 'models_dev',
+          }),
+        }),
+      ),
+    )
+  })
+
+  it('clears L2 derived capabilities and marks capability_source as manual', async () => {
+    const user = userEvent.setup()
+    mockApi.modelConfigs.get.mockResolvedValue({
+      ...EXISTING,
+      profile: {
+        ...EXISTING.profile,
+        derived_capabilities: { supports_thinking: true, thinking_style: 'adaptive' },
+        capability_source: 'models_dev',
+      },
+    })
+
+    renderPage()
+    await screen.findByRole('button', { name: i18n.t('common.save') })
+    await user.click(screen.getByRole('button', { name: i18n.t('settings.model.capabilities') }))
+
+    const clearBtn = await screen.findByRole('button', { name: i18n.t('settings.model.clearDerivedCaps') })
+    await user.click(clearBtn)
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+    await waitFor(() =>
+      expect(mockApi.modelConfigs.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            derived_capabilities: null,
+            capability_source: 'manual',
           }),
         }),
       ),
