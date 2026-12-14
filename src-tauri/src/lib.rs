@@ -8,6 +8,7 @@ mod commands;
 /// Installed font families for the settings picker. DirectWrite on Windows,
 /// a directory walk everywhere else.
 mod fonts;
+mod live_updates;
 mod platform;
 /// Serving another device. Desktop only: Android is the client here, never the
 /// host.
@@ -107,7 +108,22 @@ struct WindowSink(tauri::AppHandle);
 
 impl events::EventSink for WindowSink {
     fn emit(&self, channel: &str, payload: &serde_json::Value) -> Result<(), String> {
-        self.0.emit(channel, payload).map_err(|e| e.to_string())
+        #[cfg(target_os = "android")]
+        {
+            if let Err(err) = self.0.emit(channel, payload) {
+                if crate::live_updates::is_foreground_service_active() {
+                    crate::live_updates::mark_window_resync_needed();
+                    tracing::debug!(channel, error = %err, "Android background emit deferred until resume");
+                    return Ok(());
+                }
+                return Err(err.to_string());
+            }
+            Ok(())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            self.0.emit(channel, payload).map_err(|e| e.to_string())
+        }
     }
 }
 
@@ -159,6 +175,8 @@ pub fn run() {
             // window fails rather than carrying on talking to nobody.
             let events = events::EventBus::new();
             events.register(Arc::new(WindowSink(app.handle().clone())), true);
+            #[cfg(target_os = "android")]
+            events.register(Arc::new(live_updates::AndroidLiveUpdateSink::new()), false);
 
             // The shell's one crossing from sync to async at startup. `setup`
             // runs on the main thread, not on a runtime worker, which is what
@@ -189,6 +207,7 @@ pub fn run() {
                 .map_err(|error| std::io::Error::other(format!("invalid stored remote config: {error}")))?;
             let notify_config = tauri::async_runtime::block_on(meridian_core::notify::load_config(&services.db))
                 .map_err(|error| std::io::Error::other(format!("invalid stored notification config: {error}")))?;
+            tauri::async_runtime::block_on(commands::preference::refresh_auto_review_ready_flag(&services.db));
             // The one thing core needs from up here: how to run a turn. The
             // prompt queue lives below the line and has to be able to start
             // one, and `commands::chat` is a Tauri command. Set before anything

@@ -54,6 +54,7 @@ class MainActivity : TauriActivity() {
   external fun nativeOnGalleryResult(reqId: Int, uri: String?)
   private external fun nativeOnInsetsChanged(
     top: Float, right: Float, bottom: Float, left: Float, imeBottom: Float)
+  private external fun nativeOnActivityResumed()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -137,6 +138,7 @@ class MainActivity : TauriActivity() {
     }
 
     setupInsetsListener()
+    cn.yuxiaoqiu.meridian.live.LiveUpdateManager.ensureChannels(applicationContext)
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -146,6 +148,11 @@ class MainActivity : TauriActivity() {
     outState.putString("pendingCameraUri", pendingCameraUri?.toString())
     outState.putInt("pendingGalleryReq", pendingGalleryReq)
     outState.putInt("pendingCameraPermReq", pendingCameraPermReq)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    nativeOnActivityResumed()
   }
 
   override fun onDestroy() {

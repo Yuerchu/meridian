@@ -126,3 +126,63 @@ pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_nativeOnSafResult
         let _ = tx.send(result);
     }
 }
+
+// ---- Activity lifecycle ----
+
+/// Called from `MainActivity.onResume` so the WebView can resync transcript
+/// state if any events were deferred while the activity was backgrounded under
+/// `AgentForegroundService`.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_nativeOnActivityResumed(_env: JNIEnv, _this: JObject) {
+    if crate::live_updates::take_window_resync_needed()
+        && let Some(app) = crate::APP_HANDLE.get()
+    {
+        use tauri::Emitter;
+        let _ = app.emit("remote-resync", serde_json::json!({}));
+    }
+}
+
+// ---- Live Updates notification action callbacks ----
+
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_LiveUpdateBridge_nativeResolveApproval(
+    mut env: JNIEnv,
+    _class: JObject,
+    approval_id: JString,
+    action: JString,
+) {
+    let Ok(approval_id): Result<String, _> = env.get_string(&approval_id).map(Into::into) else {
+        return;
+    };
+    let Ok(action_raw): Result<String, _> = env.get_string(&action).map(Into::into) else {
+        return;
+    };
+    let Ok(parsed) = crate::live_updates::LiveApprovalAction::parse(&action_raw) else {
+        tracing::warn!(action = %action_raw, "ignored unknown live approval action from Android");
+        return;
+    };
+    if let Some(app) = crate::APP_HANDLE.get() {
+        if let Err(err) = crate::commands::approval::resolve_live_approval(app, &approval_id, parsed) {
+            tracing::debug!(approval_id = %approval_id, error = %err, "live approval action did not settle a waiter");
+        }
+    }
+}
+
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_LiveUpdateBridge_nativeStopConversation(
+    mut env: JNIEnv,
+    _class: JObject,
+    conversation_id: JString,
+) {
+    let Ok(conversation_id): Result<String, _> = env.get_string(&conversation_id).map(Into::into) else {
+        return;
+    };
+    if let Some(app) = crate::APP_HANDLE.get() {
+        use crate::ServicesExt;
+        let services = app.services();
+        let _ = services.turns.cancel(&conversation_id, None);
+    }
+}
