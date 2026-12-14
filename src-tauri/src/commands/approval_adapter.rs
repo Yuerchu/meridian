@@ -7,15 +7,53 @@
 //! codebase has, and the half that drifted here would decide whether a command
 //! runs.
 
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
+
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use meridian_core::agent::engine::{self, ApprovalDecision};
+use meridian_core::agent::modes::{ENTER_PLAN_TOOL, EXIT_PLAN_TOOL};
 use meridian_core::db::models::turn::TurnPhase;
 use meridian_core::events::{ApprovalDelegation, ApprovalRetry, ChatStreamEvent};
 use meridian_core::provider;
 use meridian_core::services::Services;
 use meridian_core::state::Bubble;
+
+/// Turn-scoped YOLO grants triggered explicitly from an approval action (never
+/// persisted across turns). Cleared automatically when the turn stops.
+static TURN_YOLO_IDS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+
+fn turn_yolo_set() -> &'static Mutex<HashSet<String>> {
+    TURN_YOLO_IDS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn enable_turn_yolo(turn_id: &str) {
+    if let Ok(mut guard) = turn_yolo_set().lock() {
+        guard.insert(turn_id.to_string());
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn clear_turn_yolo(turn_id: &str) {
+    if let Ok(mut guard) = turn_yolo_set().lock() {
+        guard.remove(turn_id);
+    }
+}
+
+/// Questions and mode switches (`ask_user`, `enter_plan`, `exit_plan`) are
+/// never auto-approved by turn-scoped YOLO.
+pub(crate) fn is_turn_yolo_allowed(turn_id: &str, tool_name: &str) -> bool {
+    if matches!(tool_name, "ask_user" | ENTER_PLAN_TOOL | EXIT_PLAN_TOOL) {
+        return false;
+    }
+    turn_yolo_set()
+        .lock()
+        .map(|guard| guard.contains(turn_id))
+        .unwrap_or(false)
+}
 
 /// The desktop's way of asking: a card in the window, and a wait that ends when
 /// the user answers or the turn is cancelled.
@@ -44,6 +82,9 @@ impl engine::Approvals for DesktopApprovals {
         call: &provider::ToolCall,
         retry: Option<engine::Escalation<'_>>,
     ) -> Result<Option<ApprovalDecision>, String> {
+        if retry.is_none() && is_turn_yolo_allowed(&self.turn_id, &call.name) {
+            return Ok(Some(ApprovalDecision::Approved));
+        }
         self.wait_for_approval(call, assistant_message_id, retry).await
     }
 }
@@ -163,5 +204,24 @@ impl DesktopApprovals {
         )
         .await;
         Ok(decision)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_yolo_skips_questions_and_mode_switches_and_clears_on_stop() {
+        let tid = "turn-yolo-test-1";
+        assert!(!is_turn_yolo_allowed(tid, "run_command"));
+        enable_turn_yolo(tid);
+        assert!(is_turn_yolo_allowed(tid, "run_command"));
+        assert!(is_turn_yolo_allowed(tid, "phone_tap"));
+        assert!(!is_turn_yolo_allowed(tid, "ask_user"));
+        assert!(!is_turn_yolo_allowed(tid, ENTER_PLAN_TOOL));
+        assert!(!is_turn_yolo_allowed(tid, EXIT_PLAN_TOOL));
+        clear_turn_yolo(tid);
+        assert!(!is_turn_yolo_allowed(tid, "run_command"));
     }
 }

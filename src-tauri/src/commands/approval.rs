@@ -16,6 +16,8 @@ fn decide(app: &tauri::AppHandle, approval_id: &str, decision: ApprovalDecision)
     let services = app.services();
     let waiters = &services.approvals;
     let entry = waiters.lock().remove(approval_id);
+    #[cfg(target_os = "android")]
+    crate::live_updates::notify_approval_resolved(approval_id);
     match entry {
         Some(pending) => {
             // The receiver is gone when the turn stopped waiting between our
@@ -34,6 +36,68 @@ fn decide(app: &tauri::AppHandle, approval_id: &str, decision: ApprovalDecision)
             Err("that request is no longer waiting for an answer".to_string())
         }
     }
+}
+
+/// Resolve an approval from a non-WebView surface (e.g. Android Live Update
+/// notification BroadcastReceiver) using the same atomic `ApprovalWaiters`
+/// ownership rule as `submit_approval_decision`.
+#[cfg(target_os = "android")]
+pub(crate) fn resolve_live_approval(
+    app: &tauri::AppHandle,
+    approval_id: &str,
+    action: crate::live_updates::LiveApprovalAction,
+) -> Result<(), String> {
+    use crate::live_updates::LiveApprovalAction;
+
+    let services = app.services();
+    let entry = services.approvals.claim(approval_id);
+    crate::live_updates::notify_approval_resolved(approval_id);
+    let Some(pending) = entry else {
+        tracing::warn!(approval_id, "live approval action targeted an already-settled request");
+        return Err("that request is no longer waiting for an answer".to_string());
+    };
+
+    let decision = match action {
+        LiveApprovalAction::Approve => ApprovalDecision::Approved,
+        LiveApprovalAction::Deny => ApprovalDecision::Denied(Some("用户在通知栏拒绝了该操作".into())),
+        LiveApprovalAction::Yolo => {
+            crate::commands::approval_adapter::enable_turn_yolo(&pending.turn_id);
+            ApprovalDecision::Approved
+        }
+        LiveApprovalAction::EnableAutoReview => {
+            let services_clone = services.clone();
+            tauri::async_runtime::spawn(async move {
+                let can_enable = services_clone
+                    .db
+                    .read(async |tx| meridian_core::db::sea::ops::preference::get(tx, "autoreview.model").await)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|m| !m.trim().is_empty());
+                if can_enable {
+                    let _ = services_clone
+                        .db
+                        .write(async |tx| {
+                            meridian_core::db::sea::ops::preference::set(
+                                tx,
+                                "autoreview.enabled",
+                                "true",
+                                meridian_core::util::now_ms(),
+                            )
+                            .await
+                        })
+                        .await;
+                    crate::live_updates::set_auto_review_ready_but_off(false);
+                }
+            });
+            ApprovalDecision::Approved
+        }
+    };
+
+    pending
+        .sender
+        .send(decision)
+        .map_err(|_| "that turn is no longer waiting for an answer".to_string())
 }
 
 #[derive(Debug, serde::Deserialize)]

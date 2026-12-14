@@ -649,7 +649,25 @@ pub async fn set_preference(app: tauri::AppHandle, request: PreferenceUpdateRequ
         })
         .await
         .map_err(|e| e.to_string())?;
+    if matches!(key, PreferenceKey::AutoReviewEnabled | PreferenceKey::AutoReviewModel) {
+        refresh_auto_review_ready_flag(&services.db).await;
+    }
     Ok(())
+}
+
+pub(crate) async fn refresh_auto_review_ready_flag(db: &db::sea::cap::Db) {
+    let state = db
+        .read(async |tx| {
+            let enabled = db::sea::ops::preference::get(tx, "autoreview.enabled").await?;
+            let model = db::sea::ops::preference::get(tx, "autoreview.model").await?;
+            Ok::<_, meridian_core::db::sea::DbErr>((enabled, model))
+        })
+        .await;
+    if let Ok((enabled, model)) = state {
+        let ready_but_off =
+            enabled.as_deref() != Some("true") && model.as_deref().is_some_and(|m| !m.trim().is_empty());
+        crate::live_updates::set_auto_review_ready_but_off(ready_but_off);
+    }
 }
 
 #[cfg(test)]

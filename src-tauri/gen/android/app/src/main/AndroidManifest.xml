@@ -24,6 +24,16 @@
          fails silently without this. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Android 13+ notifications and Android 16 Live Updates (Promoted Ongoing
+         Notifications -> HyperOS Super Island / ColorOS Live Alerts / OriginOS / Now Bar). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+
+    <!-- Keep background agent turns alive while the user switches apps. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <!-- Not required: declaring a microphone as mandatory would drop the app
@@ -62,5 +72,19 @@
             android:name="android.support.FILE_PROVIDER_PATHS"
             android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Required for foregroundServiceType="specialUse" on Android 14+ (API 34). -->
+        <property
+          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="AI assistant Live Update status and tool approval actions while running in background" />
+
+        <service
+          android:name=".live.AgentForegroundService"
+          android:exported="false"
+          android:foregroundServiceType="specialUse" />
+
+        <receiver
+          android:name=".live.ApprovalActionReceiver"
+          android:exported="false" />
     </application>
 </manifest>

@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：281
+- 事务根（非测试）：284
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -187,6 +187,8 @@
 | `src-tauri/src/commands/acp.rs` › `create_acp_agent` | sea-write | acp_agent |
 | `src-tauri/src/commands/acp.rs` › `delete_acp_agent` | sea-write | acp_agent |
 | `src-tauri/src/commands/acp.rs` › `update_acp_agent` | sea-write | acp_agent |
+| `src-tauri/src/commands/approval.rs` › `resolve_live_approval` | sea-read | preference |
+| `src-tauri/src/commands/approval.rs` › `resolve_live_approval` | sea-write | preference |
 | `src-tauri/src/commands/assistant.rs` › `create_assistant` | sea-write | assistant |
 | `src-tauri/src/commands/assistant.rs` › `delete_assistant` | sea-write | assistant, conversation |
 | `src-tauri/src/commands/assistant.rs` › `update_assistant` | sea-write | assistant, conversation, model_config, model_profile |
@@ -276,6 +278,7 @@
 | `src-tauri/src/commands/plan_review.rs` › `submit_plan_review_decision_inner` | sea-read | plan_review |
 | `src-tauri/src/commands/plan_review.rs` › `submit_plan_review_decision_inner` | sea-write | conversation, plan_review |
 | `src-tauri/src/commands/plan_review.rs` › `submit_plan_review_decision_inner` | sea-write | plan_review |
+| `src-tauri/src/commands/preference.rs` › `refresh_auto_review_ready_flag` | sea-read | preference |
 | `src-tauri/src/commands/preference.rs` › `set_preference` | sea-write | preference |
 | `src-tauri/src/commands/project.rs` › `create_project` | sea-write | project |
 | `src-tauri/src/commands/project.rs` › `delete_project` | sea-write | board_task, conversation, memory, project |
