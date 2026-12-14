@@ -805,6 +805,8 @@ export function buildPreferences(): { [K in keyof PreferenceInfoValueByKey]: Pre
     'autoreview.enabled': true,
     'autoreview.model': { provider_id: PROVIDER.anthropic, model_id: 'claude-haiku-5' },
     'autoreview.escalate': true,
+    'autoreview.ask_user_on_deny': false,
+    'autoreview.ask_user_on_deny_scopes': ['chat', 'computer_use', 'phone_use'],
     'autoreview.allow_rules': '只读命令可以放行。',
     'autoreview.deny_rules': '禁止删除项目外的文件。',
     'autoreview.environment': null,

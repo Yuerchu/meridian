@@ -332,6 +332,8 @@ mod tests {
             "autoreview.model",
             "autoreview.allow_rules",
             "autoreview.enabled",
+            "autoreview.ask_user_on_deny",
+            "autoreview.ask_user_on_deny_scopes",
             // Where every later summary, and so the whole transcript, is sent.
             "auxiliary.model",
             "sandbox.enabled",
