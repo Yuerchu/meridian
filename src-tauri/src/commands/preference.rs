@@ -7,6 +7,7 @@
 
 use crate::ServicesExt;
 use crate::commands::model_config::RequiredNullable;
+use meridian_core::agent::auto_review::{DenyAskScope, encode_deny_ask_scopes, parse_deny_ask_scopes};
 use meridian_core::db;
 use meridian_core::provider::AnthropicToolSearchStrategy;
 #[cfg(not(target_os = "android"))]
@@ -57,6 +58,10 @@ pub enum PreferenceKey {
     AutoReviewModel,
     #[serde(rename = "autoreview.escalate")]
     AutoReviewEscalate,
+    #[serde(rename = "autoreview.ask_user_on_deny")]
+    AutoReviewAskUserOnDeny,
+    #[serde(rename = "autoreview.ask_user_on_deny_scopes")]
+    AutoReviewAskUserOnDenyScopes,
     #[serde(rename = "autoreview.allow_rules")]
     AutoReviewAllowRules,
     #[serde(rename = "autoreview.deny_rules")]
@@ -108,6 +113,8 @@ impl PreferenceKey {
             Self::AutoReviewEnabled => "autoreview.enabled",
             Self::AutoReviewModel => "autoreview.model",
             Self::AutoReviewEscalate => "autoreview.escalate",
+            Self::AutoReviewAskUserOnDeny => "autoreview.ask_user_on_deny",
+            Self::AutoReviewAskUserOnDenyScopes => "autoreview.ask_user_on_deny_scopes",
             Self::AutoReviewAllowRules => "autoreview.allow_rules",
             Self::AutoReviewDenyRules => "autoreview.deny_rules",
             Self::AutoReviewEnvironment => "autoreview.environment",
@@ -134,6 +141,8 @@ impl PreferenceKey {
                 | Self::AutoReviewEnabled
                 | Self::AutoReviewModel
                 | Self::AutoReviewEscalate
+                | Self::AutoReviewAskUserOnDeny
+                | Self::AutoReviewAskUserOnDenyScopes
                 | Self::AutoReviewAllowRules
                 | Self::AutoReviewDenyRules
                 | Self::AutoReviewEnvironment
@@ -268,6 +277,10 @@ pub enum PreferenceUpdateRequest {
     },
     #[serde(rename = "autoreview.escalate")]
     AutoReviewEscalate { value: bool },
+    #[serde(rename = "autoreview.ask_user_on_deny")]
+    AutoReviewAskUserOnDeny { value: bool },
+    #[serde(rename = "autoreview.ask_user_on_deny_scopes")]
+    AutoReviewAskUserOnDenyScopes { value: Vec<DenyAskScope> },
     #[serde(rename = "autoreview.allow_rules")]
     AutoReviewAllowRules { value: String },
     #[serde(rename = "autoreview.deny_rules")]
@@ -328,6 +341,10 @@ pub enum PreferenceInfoResponse {
     AutoReviewModel(Option<PreferenceModelSelectionInfoResponse>),
     #[serde(rename = "autoreview.escalate")]
     AutoReviewEscalate(Option<bool>),
+    #[serde(rename = "autoreview.ask_user_on_deny")]
+    AutoReviewAskUserOnDeny(Option<bool>),
+    #[serde(rename = "autoreview.ask_user_on_deny_scopes")]
+    AutoReviewAskUserOnDenyScopes(Option<Vec<DenyAskScope>>),
     #[serde(rename = "autoreview.allow_rules")]
     AutoReviewAllowRules(Option<String>),
     #[serde(rename = "autoreview.deny_rules")]
@@ -485,6 +502,12 @@ fn decode_preference(key: PreferenceKey, raw: Option<String>) -> Result<Preferen
         PreferenceKey::AutoReviewEnabled => PreferenceInfoResponse::AutoReviewEnabled(optional_bool(key, raw)?),
         PreferenceKey::AutoReviewModel => PreferenceInfoResponse::AutoReviewModel(parse_model_selection(key, raw)?),
         PreferenceKey::AutoReviewEscalate => PreferenceInfoResponse::AutoReviewEscalate(optional_bool(key, raw)?),
+        PreferenceKey::AutoReviewAskUserOnDeny => {
+            PreferenceInfoResponse::AutoReviewAskUserOnDeny(optional_bool(key, raw)?)
+        }
+        PreferenceKey::AutoReviewAskUserOnDenyScopes => PreferenceInfoResponse::AutoReviewAskUserOnDenyScopes(
+            raw.map(|value| parse_deny_ask_scopes(&value)).transpose()?,
+        ),
         PreferenceKey::AutoReviewAllowRules => PreferenceInfoResponse::AutoReviewAllowRules(raw),
         PreferenceKey::AutoReviewDenyRules => PreferenceInfoResponse::AutoReviewDenyRules(raw),
         PreferenceKey::AutoReviewEnvironment => PreferenceInfoResponse::AutoReviewEnvironment(raw),
@@ -547,6 +570,13 @@ impl PreferenceUpdateRequest {
                 encode_model_selection(PreferenceKey::AutoReviewModel, value.0)?,
             ),
             Self::AutoReviewEscalate { value } => (PreferenceKey::AutoReviewEscalate, Some(value.to_string())),
+            Self::AutoReviewAskUserOnDeny { value } => {
+                (PreferenceKey::AutoReviewAskUserOnDeny, Some(value.to_string()))
+            }
+            Self::AutoReviewAskUserOnDenyScopes { value } => (
+                PreferenceKey::AutoReviewAskUserOnDenyScopes,
+                Some(encode_deny_ask_scopes(&value)?),
+            ),
             Self::AutoReviewAllowRules { value } => (PreferenceKey::AutoReviewAllowRules, Some(value)),
             Self::AutoReviewDenyRules { value } => (PreferenceKey::AutoReviewDenyRules, Some(value)),
             Self::AutoReviewEnvironment { value } => (PreferenceKey::AutoReviewEnvironment, Some(value)),
@@ -822,5 +852,51 @@ mod tests {
             serde_json::json!({ "key": "tools.anthropic_search_strategy", "value": "server_regex" })
         );
         assert!(decode_preference(PreferenceKey::ToolsAnthropicSearchStrategy, Some("bad".into())).is_err());
+
+        let ask_on_deny = serde_json::from_value::<PreferenceUpdateRequest>(serde_json::json!({
+            "key": "autoreview.ask_user_on_deny",
+            "value": true
+        }))
+        .unwrap();
+        assert_eq!(
+            ask_on_deny.into_storage().unwrap(),
+            (PreferenceKey::AutoReviewAskUserOnDeny, Some("true".into()))
+        );
+        assert!(decode_preference(PreferenceKey::AutoReviewAskUserOnDeny, Some("yes".into())).is_err());
+
+        let scopes = serde_json::from_value::<PreferenceUpdateRequest>(serde_json::json!({
+            "key": "autoreview.ask_user_on_deny_scopes",
+            "value": ["computer_use", "phone_use", "computer_use"]
+        }))
+        .unwrap();
+        assert_eq!(
+            scopes.into_storage().unwrap(),
+            (
+                PreferenceKey::AutoReviewAskUserOnDenyScopes,
+                Some(r#"["computer_use","phone_use"]"#.into())
+            )
+        );
+        assert!(
+            serde_json::from_value::<PreferenceUpdateRequest>(serde_json::json!({
+                "key": "autoreview.ask_user_on_deny_scopes",
+                "value": ["bogus"]
+            }))
+            .is_err()
+        );
+        assert_eq!(
+            serde_json::to_value(
+                decode_preference(
+                    PreferenceKey::AutoReviewAskUserOnDenyScopes,
+                    Some(r#"["chat","phone_use"]"#.into())
+                )
+                .unwrap()
+            )
+            .unwrap(),
+            serde_json::json!({
+                "key": "autoreview.ask_user_on_deny_scopes",
+                "value": ["chat", "phone_use"]
+            })
+        );
+        assert!(decode_preference(PreferenceKey::AutoReviewAskUserOnDenyScopes, Some("bad".into())).is_err());
     }
 }

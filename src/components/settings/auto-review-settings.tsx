@@ -1,6 +1,7 @@
 import './auto-review-settings.css'
 import { Select } from '@/components/yuerchu-ui/components/select/select'
 import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
+import { Checkbox, CheckboxGroup } from '@/components/yuerchu-ui/components/checkbox/checkbox'
 import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +14,12 @@ import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/settings-list/settings-list'
 
 import { api } from '@/api'
-import type { PreferenceModelSelectionRequest, ProviderInfoResponse, ProviderModelInfoResponse } from '@/types'
+import type {
+  AutoReviewDenyAskScope,
+  PreferenceModelSelectionRequest,
+  ProviderInfoResponse,
+  ProviderModelInfoResponse,
+} from '@/types'
 import { SettingsHeader, SettingsPane, SettingsSkeleton } from './primitives'
 
 /**
@@ -30,6 +36,8 @@ const KEYS = {
   enabled: 'autoreview.enabled',
   model: 'autoreview.model',
   escalate: 'autoreview.escalate',
+  askUserOnDeny: 'autoreview.ask_user_on_deny',
+  askUserOnDenyScopes: 'autoreview.ask_user_on_deny_scopes',
   allow: 'autoreview.allow_rules',
   deny: 'autoreview.deny_rules',
   environment: 'autoreview.environment',
@@ -40,10 +48,14 @@ const KEYS = {
   ttl: 'approvals.ttl_minutes',
 } as const
 
+const ALL_DENY_ASK_SCOPES: AutoReviewDenyAskScope[] = ['chat', 'computer_use', 'phone_use']
+
 interface Settings {
   enabled: boolean
   model: string | null
   escalate: boolean
+  askUserOnDeny: boolean
+  askUserOnDenyScopes: AutoReviewDenyAskScope[]
   allow: string
   deny: string
   environment: string
@@ -57,6 +69,8 @@ const DEFAULTS: Settings = {
   // from making the whole mode unusable, and it only runs when the cheap one
   // was not sure.
   escalate: true,
+  askUserOnDeny: false,
+  askUserOnDenyScopes: [...ALL_DENY_ASK_SCOPES],
   allow: '',
   deny: '',
   environment: '',
@@ -239,20 +253,25 @@ export function AutoReviewSettings() {
   const load = useCallback(async () => {
     setLoadError(null)
     try {
-      const [enabled, model, escalate, allow, deny, environment, ttl, provs] = await Promise.all([
-        api.preferences.get({ key: KEYS.enabled }),
-        api.preferences.get({ key: KEYS.model }),
-        api.preferences.get({ key: KEYS.escalate }),
-        api.preferences.get({ key: KEYS.allow }),
-        api.preferences.get({ key: KEYS.deny }),
-        api.preferences.get({ key: KEYS.environment }),
-        api.preferences.get({ key: KEYS.ttl }),
-        api.providers.list(),
-      ])
+      const [enabled, model, escalate, askUserOnDeny, askUserOnDenyScopes, allow, deny, environment, ttl, provs] =
+        await Promise.all([
+          api.preferences.get({ key: KEYS.enabled }),
+          api.preferences.get({ key: KEYS.model }),
+          api.preferences.get({ key: KEYS.escalate }),
+          api.preferences.get({ key: KEYS.askUserOnDeny }),
+          api.preferences.get({ key: KEYS.askUserOnDenyScopes }),
+          api.preferences.get({ key: KEYS.allow }),
+          api.preferences.get({ key: KEYS.deny }),
+          api.preferences.get({ key: KEYS.environment }),
+          api.preferences.get({ key: KEYS.ttl }),
+          api.providers.list(),
+        ])
       setSettings({
         enabled: enabled.value ?? false,
         model: model.value ? `${model.value.provider_id}:${model.value.model_id}` : null,
         escalate: escalate.value ?? true,
+        askUserOnDeny: askUserOnDeny.value ?? false,
+        askUserOnDenyScopes: askUserOnDenyScopes.value ?? [...ALL_DENY_ASK_SCOPES],
         allow: allow.value ?? '',
         deny: deny.value ?? '',
         environment: environment.value ?? '',
@@ -283,6 +302,8 @@ export function AutoReviewSettings() {
         api.preferences.set({ key: KEYS.enabled, value: settings.enabled }),
         api.preferences.set({ key: KEYS.model, value: modelSelection(settings.model) }),
         api.preferences.set({ key: KEYS.escalate, value: settings.escalate }),
+        api.preferences.set({ key: KEYS.askUserOnDeny, value: settings.askUserOnDeny }),
+        api.preferences.set({ key: KEYS.askUserOnDenyScopes, value: settings.askUserOnDenyScopes }),
         api.preferences.set({ key: KEYS.allow, value: settings.allow }),
         api.preferences.set({ key: KEYS.deny, value: settings.deny }),
         api.preferences.set({ key: KEYS.environment, value: settings.environment }),
@@ -399,6 +420,46 @@ export function AutoReviewSettings() {
                 isSelected={settings.escalate}
                 onChange={(selected) => setSettings({ ...settings, escalate: selected })}
               />
+            </SettingsRow>
+          </div>
+
+          <div data-slot="autoreview-ask-user-on-deny" className="m-autoreview__slot">
+            <SettingsRow
+              label={t('settings.autoReview.askUserOnDeny')}
+              description={
+                <span data-slot="autoreview-ask-user-on-deny-hint">{t('settings.autoReview.askUserOnDenyHint')}</span>
+              }
+            >
+              <Switch
+                aria-label={t('settings.autoReview.askUserOnDeny')}
+                isSelected={settings.askUserOnDeny}
+                onChange={(selected) => setSettings({ ...settings, askUserOnDeny: selected })}
+              />
+            </SettingsRow>
+          </div>
+
+          <div data-slot="autoreview-ask-user-on-deny-scopes" className="m-autoreview__slot">
+            <SettingsRow
+              layout="stacked"
+              label={t('settings.autoReview.askUserOnDenyScopes')}
+              description={t('settings.autoReview.askUserOnDenyScopesHint')}
+            >
+              <CheckboxGroup
+                aria-label={t('settings.autoReview.askUserOnDenyScopes')}
+                orientation="horizontal"
+                isDisabled={!settings.askUserOnDeny}
+                value={settings.askUserOnDenyScopes}
+                onChange={(values) =>
+                  setSettings({
+                    ...settings,
+                    askUserOnDenyScopes: values as AutoReviewDenyAskScope[],
+                  })
+                }
+              >
+                <Checkbox value="chat">{t('settings.autoReview.scopeChat')}</Checkbox>
+                <Checkbox value="computer_use">{t('settings.autoReview.scopeComputerUse')}</Checkbox>
+                <Checkbox value="phone_use">{t('settings.autoReview.scopePhoneUse')}</Checkbox>
+              </CheckboxGroup>
             </SettingsRow>
           </div>
         </SettingsGroup>

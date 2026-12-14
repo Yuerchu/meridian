@@ -737,6 +737,8 @@ export type PreferenceKey =
   | 'autoreview.enabled'
   | 'autoreview.model'
   | 'autoreview.escalate'
+  | 'autoreview.ask_user_on_deny'
+  | 'autoreview.ask_user_on_deny_scopes'
   | 'autoreview.allow_rules'
   | 'autoreview.deny_rules'
   | 'autoreview.environment'
@@ -754,6 +756,7 @@ export type SandboxMode = 'auto' | 'container' | 'off'
 export type SearchProvider = 'tavily' | 'zhipu'
 export type VoiceFilterLevel = 'off' | 'standard' | 'aggressive'
 export type AnthropicToolSearchStrategy = 'server_bm25' | 'server_regex' | 'client_tool_reference'
+export type AutoReviewDenyAskScope = 'chat' | 'computer_use' | 'phone_use'
 
 export interface PreferenceModelSelectionRequest {
   provider_id: string
@@ -779,6 +782,8 @@ export interface PreferenceInfoValueByKey {
   'autoreview.enabled': boolean | null
   'autoreview.model': PreferenceModelSelectionInfoResponse | null
   'autoreview.escalate': boolean | null
+  'autoreview.ask_user_on_deny': boolean | null
+  'autoreview.ask_user_on_deny_scopes': AutoReviewDenyAskScope[] | null
   'autoreview.allow_rules': string | null
   'autoreview.deny_rules': string | null
   'autoreview.environment': string | null
@@ -815,6 +820,8 @@ export interface PreferenceUpdateValueByKey {
   'autoreview.enabled': boolean
   'autoreview.model': PreferenceModelSelectionRequest | null
   'autoreview.escalate': boolean
+  'autoreview.ask_user_on_deny': boolean
+  'autoreview.ask_user_on_deny_scopes': AutoReviewDenyAskScope[]
   'autoreview.allow_rules': string
   'autoreview.deny_rules': string
   'autoreview.environment': string

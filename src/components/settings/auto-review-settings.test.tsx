@@ -44,4 +44,30 @@ describe('AutoReviewSettings', () => {
     expect(await screen.findByRole('button', { name: i18n.t('common.save') })).toBeInTheDocument()
     expect(mockApi.preferences.set).not.toHaveBeenCalled()
   })
+
+  it('persists ask-user-on-deny toggle and selected scopes on save', async () => {
+    mockApi.preferences.get.mockResolvedValue({ key: 'x', value: null } as never)
+    const user = userEvent.setup()
+    render(<AutoReviewSettings />)
+
+    const toggle = await screen.findByRole('switch', { name: i18n.t('settings.autoReview.askUserOnDeny') })
+    const chatScope = screen.getByRole('checkbox', { name: i18n.t('settings.autoReview.scopeChat') })
+    expect(chatScope).toBeDisabled()
+
+    await user.click(toggle)
+    expect(chatScope).toBeEnabled()
+    await user.click(chatScope)
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+    await waitFor(() => {
+      expect(mockApi.preferences.set).toHaveBeenCalledWith({
+        key: 'autoreview.ask_user_on_deny',
+        value: true,
+      })
+      expect(mockApi.preferences.set).toHaveBeenCalledWith({
+        key: 'autoreview.ask_user_on_deny_scopes',
+        value: ['computer_use', 'phone_use'],
+      })
+    })
+  })
 })
