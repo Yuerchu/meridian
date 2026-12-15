@@ -20,8 +20,19 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# FileBridge is only called via JNI (ClassLoader.loadClass + CallStaticXxxMethod),
-# R8 sees no Java-side references and will strip/obfuscate the entire class.
+# JNI bridges are only called via ClassLoader.loadClass + CallStaticXxxMethod;
+# R8 sees no Java-side references and would strip/obfuscate them.
 -keep class cn.yuxiaoqiu.meridian.FileBridge {
   public static <methods>;
 }
+-keep class cn.yuxiaoqiu.meridian.LiveUpdateBridge {
+  public static <methods>;
+}
+-keep class cn.yuxiaoqiu.meridian.PhoneUseBridge {
+  public static <methods>;
+}
+
+# Shizuku UserService reflection entry point and Binder stubs under R8.
+-keep class cn.yuxiaoqiu.meridian.phone.ShizukuShellService { *; }
+-keep interface cn.yuxiaoqiu.meridian.phone.IPhoneShellService { *; }
+-keep class cn.yuxiaoqiu.meridian.phone.IPhoneShellService$* { *; }

@@ -4,26 +4,33 @@ import { useTranslation } from 'react-i18next'
 import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
 import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
+import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/settings-list/settings-list'
+import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
 import { api } from '@/api'
-import type { AndroidPermissionsInfoResponse, AndroidPermissionTarget } from '@/types'
+import { useConfirm } from '@/hooks/use-confirm'
+import type { AndroidPermissionsInfoResponse, AndroidPermissionTarget, PhoneUseBackend } from '@/types'
 import { AndroidFileAccess } from './android-file-access'
 import { SettingsHeader, SettingsPane, SettingsSkeleton } from './primitives'
 
 /**
  * Unified Android permissions & consent disclosure panel.
  *
- * Single source of truth: every OS-managed permission links directly to the
- * corresponding Android system page so the user grants or revokes it at the OS
- * boundary. Returning to Meridian re-queries live OS status and enables or
- * disables dependent controls accordingly.
+ * Single source of truth: every OS-managed or manager-owned permission links
+ * directly to Android Settings / Shizuku / Root manager so the user grants or
+ * revokes it at the authoritative boundary. Returning to Meridian re-queries
+ * live status and enables or greys out dependent controls accordingly.
  */
 export function PermissionsSettings() {
   const { t } = useTranslation()
+  const { confirm, confirmDialog } = useConfirm()
   const [status, setStatus] = useState<AndroidPermissionsInfoResponse | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [projectionBusy, setProjectionBusy] = useState(false)
+  const [shizukuBusy, setShizukuBusy] = useState(false)
+  const [rootBusy, setRootBusy] = useState(false)
+  const [configBusy, setConfigBusy] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
@@ -86,7 +93,99 @@ export function PermissionsSettings() {
     }
   }
 
+  const handleRequestShizuku = async () => {
+    setActionError(null)
+    setShizukuBusy(true)
+    try {
+      await api.platform.startShizukuAuthorization()
+      await refresh()
+    } catch (e) {
+      setActionError(String(e))
+    } finally {
+      setShizukuBusy(false)
+    }
+  }
+
+  const handleProbeRoot = async () => {
+    const ok = await confirm({
+      heading: t('settings.permissions.root.confirmTitle'),
+      description: t('settings.permissions.root.confirmMessage'),
+      confirmLabel: t('settings.permissions.root.confirmAction'),
+      tone: 'danger',
+    })
+    if (!ok) return
+    setActionError(null)
+    setRootBusy(true)
+    try {
+      await api.platform.testRootAccess()
+      await refresh()
+    } catch (e) {
+      setActionError(String(e))
+    } finally {
+      setRootBusy(false)
+    }
+  }
+
+  const handleBackendChange = async (nextBackend: PhoneUseBackend) => {
+    if (!status) return
+    setActionError(null)
+    setConfigBusy(true)
+    try {
+      const updated = await api.platform.setPhoneUseConfig({
+        backend: nextBackend,
+        virtual_display_enabled: nextBackend === 'shizuku' ? status.virtual_display_enabled : false,
+      })
+      setStatus(updated)
+    } catch (e) {
+      setActionError(String(e))
+    } finally {
+      setConfigBusy(false)
+    }
+  }
+
+  const handleVirtualDisplayToggle = async (enabled: boolean) => {
+    if (!status) return
+    setActionError(null)
+    setConfigBusy(true)
+    try {
+      const updated = await api.platform.setPhoneUseConfig({
+        backend: status.phone_use_backend,
+        virtual_display_enabled: enabled,
+      })
+      setStatus(updated)
+    } catch (e) {
+      setActionError(String(e))
+    } finally {
+      setConfigBusy(false)
+    }
+  }
+
   const supportsPromoted = (status?.api_level ?? 0) >= 36
+
+  const shizukuBadge = status
+    ? status.shizuku_granted
+      ? {
+          tone: 'success' as const,
+          hasDot: true,
+          label:
+            status.shizuku_uid === 0
+              ? t('settings.permissions.shizuku.grantedRoot')
+              : t('settings.permissions.shizuku.grantedAdb'),
+        }
+      : status.shizuku_running
+        ? { tone: 'warning' as const, hasDot: false, label: t('settings.permissions.status.notGranted') }
+        : status.shizuku_installed
+          ? { tone: 'neutral' as const, hasDot: false, label: t('settings.permissions.shizuku.notRunning') }
+          : { tone: 'neutral' as const, hasDot: false, label: t('settings.permissions.shizuku.notInstalled') }
+    : null
+
+  const rootBadge = status
+    ? status.root_granted === true
+      ? { tone: 'success' as const, hasDot: true, label: t('settings.permissions.root.granted') }
+      : status.root_granted === false
+        ? { tone: 'neutral' as const, hasDot: false, label: t('settings.permissions.status.notGranted') }
+        : { tone: 'neutral' as const, hasDot: false, label: t('settings.permissions.root.unprobed') }
+    : null
 
   return (
     <SettingsPane>
@@ -182,6 +281,105 @@ export function PermissionsSettings() {
                     {t('settings.permissions.mediaProjection.start')}
                   </Button>
                 )}
+              </div>
+            </SettingsRow>
+
+            <SettingsRow
+              layout="stacked"
+              label={t('settings.permissions.backend.label')}
+              description={t('settings.permissions.backend.description')}
+            >
+              <SegmentedControl
+                aria-label={t('settings.permissions.backend.label')}
+                size="sm"
+                isDisabled={configBusy}
+                selectedKey={status.phone_use_backend}
+                onSelectionChange={(next) => {
+                  if (next === 'accessibility' || next === 'shizuku' || next === 'root') {
+                    void handleBackendChange(next)
+                  }
+                }}
+              >
+                <Segment id="accessibility">{t('settings.permissions.backend.accessibility')}</Segment>
+                <Segment id="shizuku" isDisabled={!status.shizuku_granted}>
+                  {t('settings.permissions.backend.shizuku')}
+                </Segment>
+                <Segment id="root" isDisabled={status.root_granted !== true}>
+                  {t('settings.permissions.backend.root')}
+                </Segment>
+              </SegmentedControl>
+            </SettingsRow>
+
+            <SettingsRow
+              label={t('settings.permissions.virtualDisplay.label')}
+              description={
+                status.phone_use_backend === 'shizuku' && status.shizuku_granted
+                  ? t('settings.permissions.virtualDisplay.description')
+                  : t('settings.permissions.virtualDisplay.requiresShizuku')
+              }
+            >
+              <Switch
+                aria-label={t('settings.permissions.virtualDisplay.label')}
+                isDisabled={configBusy || status.phone_use_backend !== 'shizuku' || !status.shizuku_granted}
+                isSelected={status.virtual_display_enabled}
+                onChange={(checked) => void handleVirtualDisplayToggle(checked)}
+              />
+            </SettingsRow>
+          </SettingsGroup>
+
+          <SettingsGroup
+            heading={t('settings.permissions.privilegedGroup')}
+            description={t('settings.permissions.privilegedGroupHint')}
+            headingLevel={3}
+          >
+            <SettingsRow
+              label={t('settings.permissions.shizuku.label')}
+              description={t('settings.permissions.shizuku.description')}
+            >
+              <div className="m-permissions__control">
+                {shizukuBadge && (
+                  <Badge size="sm" tone={shizukuBadge.tone} hasDot={shizukuBadge.hasDot}>
+                    {shizukuBadge.label}
+                  </Badge>
+                )}
+                {status.shizuku_running && !status.shizuku_granted ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={shizukuBusy}
+                    onPress={() => void handleRequestShizuku()}
+                  >
+                    {t('settings.permissions.shizuku.request')}
+                  </Button>
+                ) : status.shizuku_installed ? (
+                  <Button size="sm" variant="secondary" onPress={() => void openSystemSettings('shizuku_app')}>
+                    {status.shizuku_granted
+                      ? t('settings.permissions.shizuku.manage')
+                      : t('settings.permissions.shizuku.openApp')}
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="secondary" isDisabled>
+                    {t('settings.permissions.shizuku.notInstalled')}
+                  </Button>
+                )}
+              </div>
+            </SettingsRow>
+
+            <SettingsRow
+              label={t('settings.permissions.root.label')}
+              description={t('settings.permissions.root.description')}
+            >
+              <div className="m-permissions__control">
+                {rootBadge && (
+                  <Badge size="sm" tone={rootBadge.tone} hasDot={rootBadge.hasDot}>
+                    {rootBadge.label}
+                  </Badge>
+                )}
+                <Button size="sm" variant="secondary" isDisabled={rootBusy} onPress={() => void handleProbeRoot()}>
+                  {status.root_granted === true
+                    ? t('settings.permissions.root.recheck')
+                    : t('settings.permissions.root.request')}
+                </Button>
               </div>
             </SettingsRow>
           </SettingsGroup>
@@ -297,6 +495,7 @@ export function PermissionsSettings() {
           </p>
         </>
       )}
+      {confirmDialog}
     </SettingsPane>
   )
 }

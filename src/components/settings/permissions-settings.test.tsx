@@ -14,6 +14,9 @@ vi.mock('@/api', () => ({
       openAndroidPermissionSettings: vi.fn(),
       startMediaProjection: vi.fn(),
       stopMediaProjection: vi.fn(),
+      startShizukuAuthorization: vi.fn(),
+      testRootAccess: vi.fn(),
+      setPhoneUseConfig: vi.fn(),
     },
   },
 }))
@@ -30,6 +33,13 @@ function makeStatus(overrides: Partial<AndroidPermissionsInfoResponse> = {}): An
     microphone_granted: false,
     camera_granted: false,
     api_level: 36,
+    shizuku_installed: false,
+    shizuku_running: false,
+    shizuku_granted: false,
+    shizuku_uid: null,
+    root_granted: null,
+    phone_use_backend: 'accessibility',
+    virtual_display_enabled: false,
     ...overrides,
   }
 }
@@ -44,6 +54,9 @@ describe('PermissionsSettings', () => {
     mockApi.platform.openAndroidPermissionSettings.mockResolvedValue(undefined)
     mockApi.platform.startMediaProjection.mockResolvedValue(true)
     mockApi.platform.stopMediaProjection.mockResolvedValue(undefined)
+    mockApi.platform.startShizukuAuthorization.mockResolvedValue(true)
+    mockApi.platform.testRootAccess.mockResolvedValue(true)
+    mockApi.platform.setPhoneUseConfig.mockResolvedValue(makeStatus())
   })
 
   it('greys out dependent controls until prerequisite OS permissions are granted, and refreshes on resume', async () => {
@@ -57,6 +70,9 @@ describe('PermissionsSettings', () => {
       name: i18n.t('settings.permissions.mediaProjection.start'),
     })
     expect(startProjectionBtn).toBeDisabled()
+    expect(screen.getByRole('radio', { name: i18n.t('settings.permissions.backend.shizuku') })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: i18n.t('settings.permissions.backend.root') })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: i18n.t('settings.permissions.virtualDisplay.label') })).toBeDisabled()
 
     // Clicking accessibility opens the exact OS accessibility settings page.
     const openButtons = screen.getAllByRole('button', { name: i18n.t('settings.permissions.action.openSettings') })
@@ -111,5 +127,62 @@ describe('PermissionsSettings', () => {
       name: i18n.t('settings.permissions.mediaProjection.stop'),
     })
     expect(stopBtn).not.toBeDisabled()
+  })
+
+  it('requests Shizuku authorization and enables VirtualDisplay once Shizuku backend is selected', async () => {
+    const user = userEvent.setup()
+    mockApi.platform.getAndroidPermissions
+      .mockResolvedValueOnce(makeStatus({ shizuku_installed: true, shizuku_running: true, shizuku_granted: false }))
+      .mockResolvedValueOnce(
+        makeStatus({ shizuku_installed: true, shizuku_running: true, shizuku_granted: true, shizuku_uid: 2000 }),
+      )
+    mockApi.platform.setPhoneUseConfig.mockResolvedValueOnce(
+      makeStatus({
+        shizuku_installed: true,
+        shizuku_running: true,
+        shizuku_granted: true,
+        shizuku_uid: 2000,
+        phone_use_backend: 'shizuku',
+        virtual_display_enabled: false,
+      }),
+    )
+
+    render(<PermissionsSettings />)
+
+    const requestShizuku = await screen.findByRole('button', { name: i18n.t('settings.permissions.shizuku.request') })
+    await user.click(requestShizuku)
+    expect(mockApi.platform.startShizukuAuthorization).toHaveBeenCalledTimes(1)
+
+    const shizukuSegment = await screen.findByRole('radio', { name: i18n.t('settings.permissions.backend.shizuku') })
+    await waitFor(() => expect(shizukuSegment).not.toBeDisabled())
+    await user.click(shizukuSegment)
+    expect(mockApi.platform.setPhoneUseConfig).toHaveBeenCalledWith({
+      backend: 'shizuku',
+      virtual_display_enabled: false,
+    })
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('switch', { name: i18n.t('settings.permissions.virtualDisplay.label') }),
+      ).not.toBeDisabled()
+    })
+  })
+
+  it('requires explicit risk confirmation before probing Root su', async () => {
+    const user = userEvent.setup()
+    mockApi.platform.getAndroidPermissions
+      .mockResolvedValueOnce(makeStatus())
+      .mockResolvedValueOnce(makeStatus({ root_granted: true }))
+
+    render(<PermissionsSettings />)
+
+    const probeBtn = await screen.findByRole('button', { name: i18n.t('settings.permissions.root.request') })
+    await user.click(probeBtn)
+    // Must not call testRootAccess before the user confirms the dialog.
+    expect(mockApi.platform.testRootAccess).not.toHaveBeenCalled()
+
+    const confirmBtn = await screen.findByRole('button', { name: i18n.t('settings.permissions.root.confirmAction') })
+    await user.click(confirmBtn)
+    await waitFor(() => expect(mockApi.platform.testRootAccess).toHaveBeenCalledTimes(1))
   })
 })

@@ -452,6 +452,11 @@ macro_rules! with_all_commands {
             ),
             local platform => start_media_projection(),
             local platform => stop_media_projection(),
+            local platform => start_shizuku_authorization(),
+            local platform => test_root_access(),
+            local platform => set_phone_use_config(
+                request: $crate::platform::PhoneUseConfigUpdateRequest,
+            ),
             local platform => select_saf_directory(),
             local platform => list_saf_roots(),
             local platform => delete_saf_root(

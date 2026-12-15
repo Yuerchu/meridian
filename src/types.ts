@@ -494,11 +494,18 @@ export interface QueuedPromptReleaseRequest {
   conversation_id: string
 }
 
+export type PhoneUseBackend = 'accessibility' | 'shizuku' | 'root'
+
 export type AndroidPermissionTarget =
-  'accessibility' | 'notifications' | 'promoted_notifications' | 'manage_storage' | 'app_details'
+  'accessibility' | 'notifications' | 'promoted_notifications' | 'manage_storage' | 'app_details' | 'shizuku_app'
 
 export interface AndroidPermissionSettingsOpenRequest {
   target: AndroidPermissionTarget
+}
+
+export interface PhoneUseConfigUpdateRequest {
+  backend: PhoneUseBackend
+  virtual_display_enabled: boolean
 }
 
 export interface SafRootDeleteRequest {
@@ -2766,6 +2773,13 @@ export interface AndroidPermissionsInfoResponse {
   microphone_granted: boolean
   camera_granted: boolean
   api_level: number
+  shizuku_installed: boolean
+  shizuku_running: boolean
+  shizuku_granted: boolean
+  shizuku_uid: number | null
+  root_granted: boolean | null
+  phone_use_backend: PhoneUseBackend
+  virtual_display_enabled: boolean
 }
 
 export interface SafRootInfoResponse {
