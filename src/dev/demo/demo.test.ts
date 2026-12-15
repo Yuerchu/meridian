@@ -457,6 +457,7 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
     args: { request: { subject_scope_id: 'qq:10002', is_pinned: true, opted_out: null } },
   },
   get_platform: {},
+  get_android_permissions: {},
   list_system_fonts: {},
   get_window_insets: {},
   get_app_info: {},

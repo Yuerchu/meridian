@@ -1674,6 +1674,16 @@ const memories: Record<string, DemoHandler> = {
 
 const system: Record<string, DemoHandler> = {
   get_platform: () => 'windows',
+  get_android_permissions: () => ({
+    accessibility_enabled: false,
+    media_projection_active: false,
+    notifications_granted: false,
+    promoted_notifications_granted: false,
+    manage_storage_granted: false,
+    microphone_granted: false,
+    camera_granted: false,
+    api_level: 0,
+  }),
   list_system_fonts: () => [
     'Cascadia Code',
     'Consolas',

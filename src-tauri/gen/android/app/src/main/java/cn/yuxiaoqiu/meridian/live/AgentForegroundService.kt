@@ -10,11 +10,15 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Special-use foreground service that keeps the Rust tokio runtime alive while
- * the user switches away from Meridian, and anchors the Android 16 Live Update
- * notification ([LiveUpdateManager.ID_AGENT_LIVE]).
+ * Foreground service that:
+ * 1. Keeps the Rust tokio runtime alive while the user switches away from
+ *    Meridian and anchors the Android 16 Live Update notification
+ *    ([LiveUpdateManager.ID_AGENT_LIVE]).
+ * 2. Holds `FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION` (API 34+) while the user
+ *    has granted optional screen-projection fallback for Phone Use.
  */
 class AgentForegroundService : Service() {
   private var wakeLock: PowerManager.WakeLock? = null
@@ -28,30 +32,64 @@ class AgentForegroundService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    when (intent?.action) {
+      ACTION_ENABLE_MEDIA_PROJECTION -> mediaProjectionHeld = true
+      ACTION_DISABLE_MEDIA_PROJECTION -> {
+        mediaProjectionHeld = false
+        if (!turnActive) {
+          stopSelf()
+          return START_NOT_STICKY
+        }
+      }
+    }
+
     val notification = latestNotification ?: LiveUpdateManager.buildLiveNotification(
       context = this,
       conversationId = "",
-      phase = "starting",
-      shortText = "运行中",
+      phase = if (mediaProjectionHeld && !turnActive) "running_tool" else "starting",
+      shortText = if (mediaProjectionHeld && !turnActive) "截屏兜底" else "运行中",
       title = "Meridian",
-      detail = "正在后台运行…",
+      detail = if (mediaProjectionHeld && !turnActive) {
+        "屏幕投影截屏兜底已就绪（可在权限管理中随时停止）"
+      } else {
+        "正在后台运行…"
+      },
       stepIndex = 1,
     )
-    if (Build.VERSION.SDK_INT >= 34) {
-      startForeground(
-        LiveUpdateManager.ID_AGENT_LIVE,
-        notification,
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-      )
-    } else {
-      startForeground(LiveUpdateManager.ID_AGENT_LIVE, notification)
+
+    val startedOk = try {
+      if (Build.VERSION.SDK_INT >= 34) {
+        val types = if (mediaProjectionHeld) {
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        } else {
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        }
+        startForeground(LiveUpdateManager.ID_AGENT_LIVE, notification, types)
+      } else {
+        startForeground(LiveUpdateManager.ID_AGENT_LIVE, notification)
+      }
+      true
+    } catch (_: Throwable) {
+      false
     }
+
+    if (intent?.action == ACTION_ENABLE_MEDIA_PROJECTION) {
+      if (!startedOk) {
+        mediaProjectionHeld = false
+      }
+      drainProjectionReadyCallbacks(startedOk)
+    }
+
     return START_NOT_STICKY
   }
 
   override fun onDestroy() {
     isRunning = false
+    turnActive = false
+    mediaProjectionHeld = false
     latestNotification = null
+    drainProjectionReadyCallbacks(false)
     releaseWakeLock()
     super.onDestroy()
   }
@@ -81,13 +119,36 @@ class AgentForegroundService : Service() {
   }
 
   companion object {
+    private const val ACTION_ENABLE_MEDIA_PROJECTION = "cn.yuxiaoqiu.meridian.action.ENABLE_MEDIA_PROJECTION"
+    private const val ACTION_DISABLE_MEDIA_PROJECTION = "cn.yuxiaoqiu.meridian.action.DISABLE_MEDIA_PROJECTION"
+
     @Volatile
     private var isRunning: Boolean = false
 
     @Volatile
+    private var turnActive: Boolean = false
+
+    @Volatile
+    private var mediaProjectionHeld: Boolean = false
+
+    @Volatile
     private var latestNotification: Notification? = null
 
+    private val projectionReadyCallbacks = CopyOnWriteArrayList<(Boolean) -> Unit>()
+
+    private fun drainProjectionReadyCallbacks(ok: Boolean) {
+      val snapshot = projectionReadyCallbacks.toList()
+      projectionReadyCallbacks.clear()
+      for (cb in snapshot) {
+        try {
+          cb(ok)
+        } catch (_: Throwable) {
+        }
+      }
+    }
+
     fun startOrUpdate(context: Context, notification: Notification) {
+      turnActive = true
       latestNotification = notification
       if (isRunning) {
         if (LiveUpdateManager.canPostNotifications(context)) {
@@ -108,9 +169,56 @@ class AgentForegroundService : Service() {
       }
     }
 
+    /**
+     * Promote this foreground service to include `FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION`
+     * before calling `MediaProjectionManager.getMediaProjection(...)` (Android 14+ requirement).
+     */
+    fun ensureMediaProjectionForeground(context: Context, onReady: (Boolean) -> Unit) {
+      projectionReadyCallbacks.add(onReady)
+      val intent = Intent(context, AgentForegroundService::class.java).apply {
+        action = ACTION_ENABLE_MEDIA_PROJECTION
+      }
+      try {
+        ContextCompat.startForegroundService(context, intent)
+      } catch (_: Throwable) {
+        drainProjectionReadyCallbacks(false)
+      }
+    }
+
+    fun onMediaProjectionStopped(context: Context) {
+      mediaProjectionHeld = false
+      if (!isRunning) return
+      if (!turnActive) {
+        latestNotification = null
+        context.stopService(Intent(context, AgentForegroundService::class.java))
+        return
+      }
+      // Agent turn is still active: downgrade FGS type back to SPECIAL_USE alone.
+      val intent = Intent(context, AgentForegroundService::class.java).apply {
+        action = ACTION_DISABLE_MEDIA_PROJECTION
+      }
+      try {
+        context.startService(intent)
+      } catch (_: Throwable) {
+      }
+    }
+
     fun stop(context: Context) {
+      turnActive = false
       latestNotification = null
       if (!isRunning) return
+      if (mediaProjectionHeld) {
+        // Keep the foreground service alive for the user's active MediaProjection
+        // grant, updating the notification to reflect projection-only standby.
+        val intent = Intent(context, AgentForegroundService::class.java).apply {
+          action = ACTION_ENABLE_MEDIA_PROJECTION
+        }
+        try {
+          context.startService(intent)
+        } catch (_: Throwable) {
+        }
+        return
+      }
       context.stopService(Intent(context, AgentForegroundService::class.java))
     }
   }

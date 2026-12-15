@@ -155,6 +155,66 @@ mod saf_root_response_tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn android_permission_target_and_response_enforce_strict_wire_contract() {
+        use super::{AndroidPermissionSettingsOpenRequest, AndroidPermissionTarget, AndroidPermissionsInfoResponse};
+
+        for (target, expected) in [
+            (AndroidPermissionTarget::Accessibility, "accessibility"),
+            (AndroidPermissionTarget::Notifications, "notifications"),
+            (AndroidPermissionTarget::PromotedNotifications, "promoted_notifications"),
+            (AndroidPermissionTarget::ManageStorage, "manage_storage"),
+            (AndroidPermissionTarget::AppDetails, "app_details"),
+        ] {
+            assert_eq!(target.as_str(), expected);
+            assert_eq!(serde_json::to_value(target).unwrap(), expected);
+        }
+
+        // Unknown target or extra request field must fail closed.
+        assert!(
+            serde_json::from_value::<AndroidPermissionSettingsOpenRequest>(serde_json::json!({
+                "target": "shizuku_legacy"
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<AndroidPermissionSettingsOpenRequest>(serde_json::json!({
+                "target": "accessibility",
+                "extra": true
+            }))
+            .is_err()
+        );
+
+        let parsed: AndroidPermissionsInfoResponse = serde_json::from_value(serde_json::json!({
+            "accessibility_enabled": true,
+            "media_projection_active": false,
+            "notifications_granted": true,
+            "promoted_notifications_granted": true,
+            "manage_storage_granted": false,
+            "microphone_granted": true,
+            "camera_granted": false,
+            "api_level": 36
+        }))
+        .unwrap();
+        assert!(parsed.accessibility_enabled);
+        assert_eq!(parsed.api_level, 36);
+
+        assert!(
+            serde_json::from_value::<AndroidPermissionsInfoResponse>(serde_json::json!({
+                "accessibility_enabled": true,
+                "media_projection_active": false,
+                "notifications_granted": true,
+                "promoted_notifications_granted": true,
+                "manage_storage_granted": false,
+                "microphone_granted": true,
+                "camera_granted": false,
+                "api_level": 36,
+                "unexpected": 1
+            }))
+            .is_err()
+        );
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -177,6 +237,48 @@ async fn save_saf_roots(db: &meridian_core::db::sea::cap::Db, roots: &[SafRootEn
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AndroidPermissionsInfoResponse {
+    pub accessibility_enabled: bool,
+    pub media_projection_active: bool,
+    pub notifications_granted: bool,
+    pub promoted_notifications_granted: bool,
+    pub manage_storage_granted: bool,
+    pub microphone_granted: bool,
+    pub camera_granted: bool,
+    pub api_level: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AndroidPermissionTarget {
+    Accessibility,
+    Notifications,
+    PromotedNotifications,
+    ManageStorage,
+    AppDetails,
+}
+
+impl AndroidPermissionTarget {
+    #[cfg(any(target_os = "android", test))]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Accessibility => "accessibility",
+            Self::Notifications => "notifications",
+            Self::PromotedNotifications => "promoted_notifications",
+            Self::ManageStorage => "manage_storage",
+            Self::AppDetails => "app_details",
+        }
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AndroidPermissionSettingsOpenRequest {
+    pub target: AndroidPermissionTarget,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -205,6 +307,62 @@ pub fn get_window_insets() -> Result<WindowInsetsInfoResponse, String> {
     #[cfg(not(target_os = "android"))]
     {
         Ok(WindowInsetsInfoResponse::default())
+    }
+}
+
+/// Live single-source-of-truth snapshot of OS/session permissions on Android.
+#[tauri::command]
+pub fn get_android_permissions() -> Result<AndroidPermissionsInfoResponse, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::phone_bridge::get_permissions()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(AndroidPermissionsInfoResponse::default())
+    }
+}
+
+/// Open the exact Android system settings page for a permission so the user
+/// can grant or revoke it directly at the OS single source of truth.
+#[tauri::command]
+pub fn open_android_permission_settings(request: AndroidPermissionSettingsOpenRequest) -> Result<(), String> {
+    let AndroidPermissionSettingsOpenRequest { target } = request;
+    #[cfg(target_os = "android")]
+    {
+        crate::phone_bridge::open_permission_settings(target)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = target;
+        Err("only available on Android".to_string())
+    }
+}
+
+/// Request an Android MediaProjection session for fallback screenshots (e.g.
+/// apps that blank AccessibilityService screenshots). Returns true if granted.
+#[tauri::command]
+pub async fn start_media_projection() -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::phone_bridge::request_media_projection().await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("only available on Android".to_string())
+    }
+}
+
+/// Immediately stop and revoke the active Android MediaProjection session.
+#[tauri::command]
+pub fn stop_media_projection() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::phone_bridge::stop_media_projection()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("only available on Android".to_string())
     }
 }
 

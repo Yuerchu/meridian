@@ -8,8 +8,8 @@ function validate(command: string, value: unknown, args?: Record<string, unknown
 
 describe('invoke response schema', () => {
   it('covers every invoke declared by api.ts', () => {
-    expect(INVOKE_RESPONSE_SCHEMA_COMMAND_COUNT).toBe(248)
-    expect(Object.keys(invokeResponseSchemaDocument.commands)).toHaveLength(248)
+    expect(INVOKE_RESPONSE_SCHEMA_COMMAND_COUNT).toBe(252)
+    expect(Object.keys(invokeResponseSchemaDocument.commands)).toHaveLength(252)
     expect(() => validate('toString', 'prototype value')).toThrow('No response schema is registered')
   })
 

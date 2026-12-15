@@ -20,7 +20,7 @@ describe('settings tab groups', () => {
   })
 
   it('derives the flat order from the groups', () => {
-    const grouped = settingsTabGroups.flatMap((group) => group.tabs)
+    const grouped = settingsTabGroups.flatMap((group) => group.tabs).filter((id) => id !== 'permissions')
     expect(visibleSettingsTabs(null).map((tab) => tab.id)).toEqual(grouped)
   })
 
@@ -37,11 +37,14 @@ describe('settings tab groups', () => {
     // Voice survives: recording happens in the WebView, and the model has to be
     // downloaded from that panel before anything can be transcribed.
     expect(ids).toContain('voice')
+    expect(ids).toContain('permissions')
     expect(groups.every(({ tabs }) => tabs.length > 0)).toBe(true)
   })
 
-  it('shows every group on a desktop', () => {
+  it('shows every group on a desktop and hides Android-only tabs', () => {
     const groups = visibleSettingsTabGroups('windows')
+    const ids = groups.flatMap(({ tabs }) => tabs.map((tab) => tab.id))
     expect(groups.map(({ group }) => group.id)).toEqual(['models', 'agent', 'integrations', 'app'])
+    expect(ids).not.toContain('permissions')
   })
 })

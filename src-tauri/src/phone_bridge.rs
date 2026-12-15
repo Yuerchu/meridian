@@ -2,16 +2,97 @@
 //! and `MeridianA11yService.kt` over JNI.
 #![cfg(target_os = "android")]
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use async_trait::async_trait;
 use base64::Engine;
 use jni::JNIEnv;
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use meridian_core::phone_use::{PhoneAppInfo, PhoneCapture, PhoneDriver, PhoneKey, PhoneStatus, PhoneUiNode};
+use tokio::sync::oneshot;
 
 const BRIDGE_CLASS: &str = "cn.yuxiaoqiu.meridian.PhoneUseBridge";
 static BRIDGE_REF: OnceLock<GlobalRef> = OnceLock::new();
+static PROJECTION_REQ_ID: AtomicI32 = AtomicI32::new(1);
+static PROJECTION_WAITERS: OnceLock<Mutex<HashMap<i32, oneshot::Sender<bool>>>> = OnceLock::new();
+
+fn projection_waiters() -> &'static Mutex<HashMap<i32, oneshot::Sender<bool>>> {
+    PROJECTION_WAITERS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn complete_media_projection(req_id: i32, granted: bool) {
+    if let Some(tx) = projection_waiters().lock().unwrap().remove(&req_id) {
+        let _ = tx.send(granted);
+    }
+}
+
+pub(crate) fn get_permissions() -> Result<crate::platform::AndroidPermissionsInfoResponse, String> {
+    let raw = with_env(|env, context| {
+        let cls = bridge_class(env, context)?;
+        let res = env.call_static_method(
+            &cls,
+            "getPermissionsJson",
+            "(Landroid/content/Context;)Ljava/lang/String;",
+            &[JValue::Object(context)],
+        )?;
+        call_string_result(env, res)
+    })?;
+    serde_json::from_str(&raw).map_err(|e| format!("invalid AndroidPermissionsInfoResponse JSON: {e}"))
+}
+
+pub(crate) fn open_permission_settings(target: crate::platform::AndroidPermissionTarget) -> Result<(), String> {
+    let target_str = target.as_str();
+    with_env(|env, context| {
+        let cls = bridge_class(env, context)?;
+        let jtarget = env.new_string(target_str)?;
+        env.call_static_method(
+            &cls,
+            "openPermissionSettings",
+            "(Landroid/content/Context;Ljava/lang/String;)V",
+            &[JValue::Object(context), JValue::Object(&jtarget)],
+        )?;
+        Ok(())
+    })
+}
+
+pub(crate) async fn request_media_projection() -> Result<bool, String> {
+    let req_id = PROJECTION_REQ_ID.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = oneshot::channel();
+    projection_waiters().lock().unwrap().insert(req_id, tx);
+
+    let launch_res = tokio::task::spawn_blocking(move || {
+        with_env(|env, context| {
+            let cls = bridge_class(env, context)?;
+            env.call_static_method(&cls, "requestMediaProjection", "(I)V", &[JValue::Int(req_id)])?;
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|e| format!("media projection launcher worker failed: {e}"))?;
+
+    if let Err(err) = launch_res {
+        projection_waiters().lock().unwrap().remove(&req_id);
+        return Err(err);
+    }
+
+    rx.await
+        .map_err(|_| "media projection authorization was cancelled before completing".to_string())
+}
+
+pub(crate) fn stop_media_projection() -> Result<(), String> {
+    with_env(|env, context| {
+        let cls = bridge_class(env, context)?;
+        env.call_static_method(
+            &cls,
+            "stopMediaProjection",
+            "(Landroid/content/Context;)V",
+            &[JValue::Object(context)],
+        )?;
+        Ok(())
+    })
+}
 
 pub(crate) struct AndroidPhoneDriver;
 

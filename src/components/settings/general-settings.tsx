@@ -17,7 +17,6 @@ import { useAppTheme, type ThemePreference } from '@/lib/theme'
 import { api } from '@/api'
 import { FontPicker } from './font-picker'
 import { usePlatform } from '@/hooks/use-platform'
-import { AndroidFileAccess } from './android-file-access'
 import { RemoteClientSettings } from './remote-client-settings'
 import { SettingsHeader, SettingsPane } from './primitives'
 import { useSettingsDirtyRegistration } from './dirty-guard'
@@ -384,7 +383,6 @@ export function GeneralSettings() {
         </Alert>
       )}
 
-      {platform === 'android' && <AndroidFileAccess />}
       {confirmDialog}
     </SettingsPane>
   )

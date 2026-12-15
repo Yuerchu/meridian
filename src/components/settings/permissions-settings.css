@@ -1,0 +1,19 @@
+@layer components {
+  .m-permissions__control {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  .m-permissions__disclosure {
+    margin: 0;
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-permissions__files {
+    padding: var(--space-4);
+  }
+}

@@ -14,14 +14,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.util.Base64
 import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -148,12 +146,23 @@ class MeridianA11yService : AccessibilityService() {
   }
 
   fun captureScreenBlocking(maxWidth: Int): JSONObject {
+    val fgPkg = currentForegroundPackage()
+
+    // Direct bypass: apps known to blank AccessibilityService.takeScreenshot
+    // (e.g. WeChat v8.0.52+) go straight through MediaProjection when granted.
+    if (ScreenCaptureManager.isActive() &&
+        ScreenCaptureManager.KNOWN_A11Y_CAPTURE_BLOCKED_PACKAGES.contains(fgPkg)) {
+      return ScreenCaptureManager.captureLatestJson(maxWidth, fgPkg)
+    }
+
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      if (ScreenCaptureManager.isActive()) {
+        return ScreenCaptureManager.captureLatestJson(maxWidth, fgPkg)
+      }
       throw IllegalStateException("Accessibility screenshot requires Android 11 (API 30) or higher.")
     }
     val latch = CountDownLatch(1)
-    val resultRef = AtomicReference<Result<JSONObject>>()
-    val fgPkg = currentForegroundPackage()
+    val resultRef = AtomicReference<Result<Bitmap>>()
 
     takeScreenshot(
       Display.DEFAULT_DISPLAY,
@@ -166,34 +175,7 @@ class MeridianA11yService : AccessibilityService() {
               ?: throw IllegalStateException("Failed to wrap screenshot HardwareBuffer.")
             val soft = wrapped.copy(Bitmap.Config.ARGB_8888, false)
             wrapped.recycle()
-
-            val origW = soft.width
-            val origH = soft.height
-            val clampedMax = maxWidth.coerceIn(320, 1440)
-            val finalBmp = if (origW > clampedMax) {
-              val targetH = ((origH.toLong() * clampedMax.toLong()) / origW.toLong()).toInt().coerceAtLeast(1)
-              val scaled = Bitmap.createScaledBitmap(soft, clampedMax, targetH, true)
-              soft.recycle()
-              scaled
-            } else {
-              soft
-            }
-
-            val imgW = finalBmp.width
-            val imgH = finalBmp.height
-            val baos = ByteArrayOutputStream()
-            finalBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
-            finalBmp.recycle()
-
-            val json = JSONObject().apply {
-              put("orig_width", origW)
-              put("orig_height", origH)
-              put("image_width", imgW)
-              put("image_height", imgH)
-              put("foreground_package", fgPkg)
-              put("png_base64", Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))
-            }
-            resultRef.set(Result.success(json))
+            resultRef.set(Result.success(soft))
           } catch (t: Throwable) {
             resultRef.set(Result.failure(t))
           } finally {
@@ -214,9 +196,36 @@ class MeridianA11yService : AccessibilityService() {
     )
 
     if (!latch.await(6, TimeUnit.SECONDS)) {
+      if (ScreenCaptureManager.isActive()) {
+        return ScreenCaptureManager.captureLatestJson(maxWidth, fgPkg)
+      }
       throw IllegalStateException("Timed out waiting for Android screenshot.")
     }
-    return resultRef.get().getOrThrow()
+
+    val softResult = resultRef.get()
+    if (softResult.isFailure) {
+      if (ScreenCaptureManager.isActive()) {
+        return ScreenCaptureManager.captureLatestJson(maxWidth, fgPkg)
+      }
+      throw softResult.exceptionOrNull()!!
+    }
+
+    val soft = softResult.getOrThrow()
+    if (ScreenCaptureManager.isLikelyBlankBitmap(soft)) {
+      if (ScreenCaptureManager.isActive()) {
+        soft.recycle()
+        return ScreenCaptureManager.captureLatestJson(maxWidth, fgPkg)
+      }
+      if (ScreenCaptureManager.KNOWN_A11Y_CAPTURE_BLOCKED_PACKAGES.contains(fgPkg)) {
+        soft.recycle()
+        throw IllegalStateException(
+          "Accessibility screenshot for `$fgPkg` returned a blank screen (this app blocks accessibility capture). " +
+            "Ask the user to enable Screen Projection fallback in Meridian Settings -> Permissions."
+        )
+      }
+    }
+
+    return ScreenCaptureManager.encodeBitmapToJson(soft, maxWidth, fgPkg)
   }
 
   fun dispatchTapBlocking(x: Int, y: Int, longPressMs: Long) {
