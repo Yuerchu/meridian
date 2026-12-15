@@ -9,6 +9,8 @@ mod commands;
 /// a directory walk everywhere else.
 mod fonts;
 mod live_updates;
+#[cfg(target_os = "android")]
+mod phone_bridge;
 mod platform;
 /// Serving another device. Desktop only: Android is the client here, never the
 /// host.
@@ -176,7 +178,10 @@ pub fn run() {
             let events = events::EventBus::new();
             events.register(Arc::new(WindowSink(app.handle().clone())), true);
             #[cfg(target_os = "android")]
-            events.register(Arc::new(live_updates::AndroidLiveUpdateSink::new()), false);
+            {
+                events.register(Arc::new(live_updates::AndroidLiveUpdateSink::new()), false);
+                meridian_core::phone_use::register_driver(Arc::new(phone_bridge::AndroidPhoneDriver));
+            }
 
             // The shell's one crossing from sync to async at startup. `setup`
             // runs on the main thread, not on a runtime worker, which is what

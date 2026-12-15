@@ -34,6 +34,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Android 11+ package visibility for phone_list_apps / phone_launch_app. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <!-- Not required: declaring a microphone as mandatory would drop the app
@@ -86,5 +94,21 @@
         <receiver
           android:name=".live.ApprovalActionReceiver"
           android:exported="false" />
+
+        <!-- Phone Use Accessibility Service (opt-in via Android Settings).
+             Must be exported="true" so system_server can bind it; guarded by
+             BIND_ACCESSIBILITY_SERVICE so third-party apps cannot bind it. -->
+        <service
+          android:name=".phone.MeridianA11yService"
+          android:label="@string/accessibility_service_label"
+          android:exported="true"
+          android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+          <intent-filter>
+            <action android:name="android.accessibilityservice.AccessibilityService" />
+          </intent-filter>
+          <meta-data
+            android:name="android.accessibilityservice"
+            android:resource="@xml/accessibility_service_config" />
+        </service>
     </application>
 </manifest>
