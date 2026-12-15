@@ -210,6 +210,7 @@ pub fn run() {
             #[cfg(not(target_os = "android"))]
             let remote_config = tauri::async_runtime::block_on(remote::load_config(&services.db))
                 .map_err(|error| std::io::Error::other(format!("invalid stored remote config: {error}")))?;
+            #[cfg(not(target_os = "android"))]
             let notify_config = tauri::async_runtime::block_on(meridian_core::notify::load_config(&services.db))
                 .map_err(|error| std::io::Error::other(format!("invalid stored notification config: {error}")))?;
             tauri::async_runtime::block_on(commands::preference::refresh_auto_review_ready_flag(&services.db));
@@ -247,6 +248,7 @@ pub fn run() {
             // Registered even when the watcher is switched off, so the IPC
             // commands always have something to talk to — the same arrangement
             // the three listeners above use.
+            #[cfg(not(target_os = "android"))]
             {
                 let services = services.clone();
                 let handle = app.handle().clone();

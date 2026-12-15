@@ -3,6 +3,8 @@
 //! the phone is asking about the host's attribution record, same as the
 //! workspace commands beside these.
 
+#![cfg(not(target_os = "android"))]
+
 use std::io::Read;
 use std::path::PathBuf;
 

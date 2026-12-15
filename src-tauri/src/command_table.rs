@@ -282,12 +282,15 @@ macro_rules! with_all_commands {
             // The file panel. Read-only and deliberately not `local`: in remote
             // mode the phone is asking about the *host's* project files, which
             // is the whole point of looking at them from a phone.
+            #[cfg(not(target_os = "android"))]
             async commands::workspace => get_workspace_root(
                 request: $crate::commands::workspace::WorkspaceRootRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             async commands::workspace => list_workspace_entries(
                 request: $crate::commands::workspace::WorkspaceTreeRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             async commands::workspace => read_workspace_file(
                 request: $crate::commands::workspace::WorkspaceFileReadRequest,
             ),
@@ -303,6 +306,7 @@ macro_rules! with_all_commands {
             async commands::workspace => get_workspace_git_status(
                 request: $crate::commands::workspace::WorkspaceGitStatusRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             async commands::workspace => get_workspace_git_diff(
                 request: $crate::commands::workspace::WorkspaceGitDiffRequest,
             ),
@@ -313,14 +317,16 @@ macro_rules! with_all_commands {
             ),
 
             // The journal's read side: per-line attribution and file history.
-            // Read-only, and not `local` for the workspace commands' reason —
-            // remote mode asks about the host's record.
+            // Desktop-only locally; remote Android clients still ask the host.
+            #[cfg(not(target_os = "android"))]
             async commands::journal => get_journal_blame(
                 request: $crate::commands::journal::JournalBlameRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             async commands::journal => list_journal_versions(
                 request: $crate::commands::journal::JournalFileHistoryRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             async commands::journal => read_journal_version(
                 request: $crate::commands::journal::JournalVersionContentRequest,
             ),
@@ -474,20 +480,27 @@ macro_rules! with_all_commands {
             // redirects the alerts somewhere of their choosing. The signing
             // secret is a credential on top of that. This is the `acp.command`
             // class of setting: it configures the machine running Meridian.
+            #[cfg(not(target_os = "android"))]
             local commands::notify => get_notify_config(),
+            #[cfg(not(target_os = "android"))]
             local commands::notify => set_notify_config(
                 request: $crate::commands::notify::NotifyConfigUpdateRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             local commands::notify => list_notification_webhooks(),
+            #[cfg(not(target_os = "android"))]
             local commands::notify => create_notification_webhook(
                 request: $crate::commands::notify::NotificationWebhookCreateRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             local commands::notify => update_notification_webhook(
                 request: $crate::commands::notify::NotificationWebhookUpdateRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             local commands::notify => delete_notification_webhook(
                 request: $crate::commands::notify::NotificationWebhookDeleteRequest,
             ),
+            #[cfg(not(target_os = "android"))]
             local commands::notify => test_notification_webhook(
                 request: $crate::commands::notify::NotificationWebhookTestRequest,
             ),
@@ -729,18 +742,16 @@ macro_rules! with_all_commands {
 
             // Not `local`, for the queue's reason: a conversation's own
             // background commands, which the caller can already read and
-            // drive. Stopping one from a phone is the point.
-            #[cfg(not(target_os = "android"))]
+            // drive. Stopping one from a phone is the point. Standalone
+            // Android registers an explicit stub (`background_android.rs`)
+            // so chat mounts never fail with an unknown-command error.
             async commands::background => list_background_tasks(
                 request: $crate::commands::background::BackgroundTaskListRequest,
             ),
-            #[cfg(not(target_os = "android"))]
             async commands::background => list_background_task_counts(),
-            #[cfg(not(target_os = "android"))]
             async commands::background => stop_background_task(
                 request: $crate::commands::background::BackgroundTaskStopRequest,
             ),
-            #[cfg(not(target_os = "android"))]
             async commands::background => read_background_task_output(
                 request: $crate::commands::background::BackgroundTaskOutputReadRequest,
             ),

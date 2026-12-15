@@ -10,6 +10,8 @@
 //! `has_secret`, because a settings page needs to know whether one is set and
 //! nothing needs to know what it is.
 
+#![cfg(not(target_os = "android"))]
+
 use tauri::Manager;
 
 use crate::ServicesExt;

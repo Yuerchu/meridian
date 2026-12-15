@@ -310,6 +310,7 @@ fn reference_context(
 /// The database half runs under `spawn_blocking` (pooled connection), the git
 /// half stays async (subprocess) — which is why `resolve_workspace_root` hands
 /// back `git_available: false` for the command layer to fill in.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn get_workspace_root(
     app: tauri::AppHandle,
@@ -333,6 +334,7 @@ pub async fn get_workspace_root(
     .await
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn list_workspace_entries(
     app: tauri::AppHandle,
@@ -346,6 +348,7 @@ pub async fn list_workspace_entries(
     Ok(entries.into_iter().map(Into::into).collect())
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn read_workspace_file(
     app: tauri::AppHandle,
@@ -436,6 +439,7 @@ pub async fn get_workspace_git_status(
     .await
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn get_workspace_git_diff(
     app: tauri::AppHandle,
