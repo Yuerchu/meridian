@@ -158,7 +158,10 @@ mod saf_root_response_tests {
 
     #[test]
     fn android_permission_target_and_response_enforce_strict_wire_contract() {
-        use super::{AndroidPermissionSettingsOpenRequest, AndroidPermissionTarget, AndroidPermissionsInfoResponse};
+        use super::{
+            AndroidPermissionSettingsOpenRequest, AndroidPermissionTarget, AndroidPermissionsInfoResponse,
+            PhoneUseBackend, PhoneUseConfigUpdateRequest,
+        };
 
         for (target, expected) in [
             (AndroidPermissionTarget::Accessibility, "accessibility"),
@@ -166,12 +169,21 @@ mod saf_root_response_tests {
             (AndroidPermissionTarget::PromotedNotifications, "promoted_notifications"),
             (AndroidPermissionTarget::ManageStorage, "manage_storage"),
             (AndroidPermissionTarget::AppDetails, "app_details"),
+            (AndroidPermissionTarget::ShizukuApp, "shizuku_app"),
         ] {
             assert_eq!(target.as_str(), expected);
             assert_eq!(serde_json::to_value(target).unwrap(), expected);
         }
 
-        // Unknown target or extra request field must fail closed.
+        for (backend, expected) in [
+            (PhoneUseBackend::Accessibility, "accessibility"),
+            (PhoneUseBackend::Shizuku, "shizuku"),
+            (PhoneUseBackend::Root, "root"),
+        ] {
+            assert_eq!(backend.as_str(), expected);
+            assert_eq!(serde_json::to_value(backend).unwrap(), expected);
+        }
+
         assert!(
             serde_json::from_value::<AndroidPermissionSettingsOpenRequest>(serde_json::json!({
                 "target": "shizuku_legacy"
@@ -185,6 +197,13 @@ mod saf_root_response_tests {
             }))
             .is_err()
         );
+        assert!(
+            serde_json::from_value::<PhoneUseConfigUpdateRequest>(serde_json::json!({
+                "backend": "adb_magic",
+                "virtual_display_enabled": false
+            }))
+            .is_err()
+        );
 
         let parsed: AndroidPermissionsInfoResponse = serde_json::from_value(serde_json::json!({
             "accessibility_enabled": true,
@@ -194,11 +213,21 @@ mod saf_root_response_tests {
             "manage_storage_granted": false,
             "microphone_granted": true,
             "camera_granted": false,
-            "api_level": 36
+            "api_level": 36,
+            "shizuku_installed": true,
+            "shizuku_running": true,
+            "shizuku_granted": true,
+            "shizuku_uid": 2000,
+            "root_granted": null,
+            "phone_use_backend": "shizuku",
+            "virtual_display_enabled": true
         }))
         .unwrap();
         assert!(parsed.accessibility_enabled);
         assert_eq!(parsed.api_level, 36);
+        assert_eq!(parsed.shizuku_uid, Some(2000));
+        assert_eq!(parsed.phone_use_backend, PhoneUseBackend::Shizuku);
+        assert!(parsed.virtual_display_enabled);
 
         assert!(
             serde_json::from_value::<AndroidPermissionsInfoResponse>(serde_json::json!({
@@ -210,6 +239,13 @@ mod saf_root_response_tests {
                 "microphone_granted": true,
                 "camera_granted": false,
                 "api_level": 36,
+                "shizuku_installed": false,
+                "shizuku_running": false,
+                "shizuku_granted": false,
+                "shizuku_uid": null,
+                "root_granted": null,
+                "phone_use_backend": "accessibility",
+                "virtual_display_enabled": false,
                 "unexpected": 1
             }))
             .is_err()
@@ -239,6 +275,26 @@ async fn save_saf_roots(db: &meridian_core::db::sea::cap::Db, roots: &[SafRootEn
     .map_err(|e| e.to_string())
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneUseBackend {
+    #[default]
+    Accessibility,
+    Shizuku,
+    Root,
+}
+
+impl PhoneUseBackend {
+    #[cfg(any(target_os = "android", test))]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Accessibility => "accessibility",
+            Self::Shizuku => "shizuku",
+            Self::Root => "root",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AndroidPermissionsInfoResponse {
@@ -250,6 +306,13 @@ pub struct AndroidPermissionsInfoResponse {
     pub microphone_granted: bool,
     pub camera_granted: bool,
     pub api_level: u32,
+    pub shizuku_installed: bool,
+    pub shizuku_running: bool,
+    pub shizuku_granted: bool,
+    pub shizuku_uid: Option<i32>,
+    pub root_granted: Option<bool>,
+    pub phone_use_backend: PhoneUseBackend,
+    pub virtual_display_enabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -260,6 +323,7 @@ pub enum AndroidPermissionTarget {
     PromotedNotifications,
     ManageStorage,
     AppDetails,
+    ShizukuApp,
 }
 
 impl AndroidPermissionTarget {
@@ -271,6 +335,7 @@ impl AndroidPermissionTarget {
             Self::PromotedNotifications => "promoted_notifications",
             Self::ManageStorage => "manage_storage",
             Self::AppDetails => "app_details",
+            Self::ShizukuApp => "shizuku_app",
         }
     }
 }
@@ -279,6 +344,13 @@ impl AndroidPermissionTarget {
 #[serde(deny_unknown_fields)]
 pub struct AndroidPermissionSettingsOpenRequest {
     pub target: AndroidPermissionTarget,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneUseConfigUpdateRequest {
+    pub backend: PhoneUseBackend,
+    pub virtual_display_enabled: bool,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -362,6 +434,52 @@ pub fn stop_media_projection() -> Result<(), String> {
     }
     #[cfg(not(target_os = "android"))]
     {
+        Err("only available on Android".to_string())
+    }
+}
+
+/// Request Shizuku permission via Shizuku's system-style authorization dialog.
+#[tauri::command]
+pub async fn start_shizuku_authorization() -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::phone_bridge::request_shizuku_authorization().await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("only available on Android".to_string())
+    }
+}
+
+/// Explicitly probe Root (`su -c id`) after user confirmation. Never invoked
+/// silently on startup.
+#[tauri::command]
+pub async fn test_root_access() -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::phone_bridge::test_root_access().await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("only available on Android".to_string())
+    }
+}
+
+/// Persist the active Phone Use driver backend and hidden VirtualDisplay mode
+/// after verifying prerequisite grants.
+#[tauri::command]
+pub fn set_phone_use_config(request: PhoneUseConfigUpdateRequest) -> Result<AndroidPermissionsInfoResponse, String> {
+    let PhoneUseConfigUpdateRequest {
+        backend,
+        virtual_display_enabled,
+    } = request;
+    #[cfg(target_os = "android")]
+    {
+        crate::phone_bridge::set_phone_use_config(backend, virtual_display_enabled)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let (_, _) = (backend, virtual_display_enabled);
         Err("only available on Android".to_string())
     }
 }

@@ -94,6 +94,53 @@ pub(crate) fn stop_media_projection() -> Result<(), String> {
     })
 }
 
+pub(crate) async fn request_shizuku_authorization() -> Result<bool, String> {
+    tokio::task::spawn_blocking(|| {
+        with_env(|env, context| {
+            let cls = bridge_class(env, context)?;
+            let res = env.call_static_method(&cls, "requestShizukuAuthorization", "()Z", &[])?;
+            res.z()
+        })
+    })
+    .await
+    .map_err(|e| format!("shizuku auth worker failed: {e}"))?
+}
+
+pub(crate) async fn test_root_access() -> Result<bool, String> {
+    tokio::task::spawn_blocking(|| {
+        with_env(|env, context| {
+            let cls = bridge_class(env, context)?;
+            let res = env.call_static_method(&cls, "testRootAccess", "()Z", &[])?;
+            res.z()
+        })
+    })
+    .await
+    .map_err(|e| format!("root probe worker failed: {e}"))?
+}
+
+pub(crate) fn set_phone_use_config(
+    backend: crate::platform::PhoneUseBackend,
+    virtual_display_enabled: bool,
+) -> Result<crate::platform::AndroidPermissionsInfoResponse, String> {
+    let backend_str = backend.as_str();
+    let raw = with_env(|env, context| {
+        let cls = bridge_class(env, context)?;
+        let jbackend = env.new_string(backend_str)?;
+        let res = env.call_static_method(
+            &cls,
+            "setPhoneUseConfigJson",
+            "(Landroid/content/Context;Ljava/lang/String;Z)Ljava/lang/String;",
+            &[
+                JValue::Object(context),
+                JValue::Object(&jbackend),
+                JValue::Bool(u8::from(virtual_display_enabled)),
+            ],
+        )?;
+        call_string_result(env, res)
+    })?;
+    serde_json::from_str(&raw).map_err(|e| format!("invalid AndroidPermissionsInfoResponse JSON: {e}"))
+}
+
 pub(crate) struct AndroidPhoneDriver;
 
 fn with_env<T>(f: impl FnOnce(&mut JNIEnv, &JObject) -> Result<T, jni::errors::Error>) -> Result<T, String> {

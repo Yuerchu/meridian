@@ -1683,6 +1683,13 @@ const system: Record<string, DemoHandler> = {
     microphone_granted: false,
     camera_granted: false,
     api_level: 0,
+    shizuku_installed: false,
+    shizuku_running: false,
+    shizuku_granted: false,
+    shizuku_uid: null,
+    root_granted: null,
+    phone_use_backend: 'accessibility',
+    virtual_display_enabled: false,
   }),
   list_system_fonts: () => [
     'Cascadia Code',

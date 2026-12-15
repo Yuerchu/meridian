@@ -11,18 +11,26 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import cn.yuxiaoqiu.meridian.live.LiveUpdateManager
 import cn.yuxiaoqiu.meridian.phone.MeridianA11yService
+import cn.yuxiaoqiu.meridian.phone.PrivilegedPhoneDriver
+import cn.yuxiaoqiu.meridian.phone.RootShellChannel
 import cn.yuxiaoqiu.meridian.phone.ScreenCaptureManager
+import cn.yuxiaoqiu.meridian.phone.ShizukuManager
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Static JNI bridge called from `src-tauri/src/phone_bridge.rs`.
- * Errors are surfaced to Rust by throwing Java exceptions (converted into
- * `Result::Err` by the JNI wrapper).
+ * Routes Phone Use operations to the user-selected backend (`accessibility`,
+ * `shizuku`, or `root`) without silent fallback, and reports live OS / manager
+ * permission states as a single source of truth.
  */
 object PhoneUseBridge {
   @JvmStatic
   fun getStatusJson(context: Context): String {
+    val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
+      return PrivilegedPhoneDriver.getStatusJson(context, backend)
+    }
     val svc = MeridianA11yService.instance
     val (w, h) = MeridianA11yService.screenSize(context)
     return JSONObject().apply {
@@ -37,8 +45,8 @@ object PhoneUseBridge {
   }
 
   /**
-   * Single-source-of-truth snapshot of live OS/session permission grants
-   * consumed by Settings -> Permissions.
+   * Single-source-of-truth snapshot of live OS / Shizuku / Root permission
+   * grants consumed by Settings -> Permissions.
    */
   @JvmStatic
   fun getPermissionsJson(context: Context): String {
@@ -53,6 +61,12 @@ object PhoneUseBridge {
     val cameraGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
       PackageManager.PERMISSION_GRANTED
 
+    val shizukuInstalled = ShizukuManager.isInstalled(context)
+    val shizukuRunning = ShizukuManager.isRunning()
+    val shizukuGranted = ShizukuManager.isGranted()
+    val shizukuUid = ShizukuManager.getUid()
+    val rootGranted = RootShellChannel.lastKnownGrant()
+
     return JSONObject().apply {
       put("accessibility_enabled", MeridianA11yService.instance != null)
       put("media_projection_active", ScreenCaptureManager.isActive())
@@ -62,11 +76,25 @@ object PhoneUseBridge {
       put("microphone_granted", micGranted)
       put("camera_granted", cameraGranted)
       put("api_level", Build.VERSION.SDK_INT)
+      put("shizuku_installed", shizukuInstalled)
+      put("shizuku_running", shizukuRunning)
+      put("shizuku_granted", shizukuGranted)
+      put("shizuku_uid", shizukuUid ?: JSONObject.NULL)
+      put("root_granted", rootGranted ?: JSONObject.NULL)
+      put("phone_use_backend", PrivilegedPhoneDriver.getSelectedBackend(context))
+      put("virtual_display_enabled", PrivilegedPhoneDriver.isVirtualDisplayEnabled(context))
     }.toString()
   }
 
   @JvmStatic
   fun openPermissionSettings(context: Context, target: String) {
+    if (target == "shizuku_app") {
+      val launch = context.packageManager.getLaunchIntentForPackage(ShizukuManager.SHIZUKU_PACKAGE)
+        ?: throw IllegalStateException("Shizuku app is not installed on this device.")
+      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(launch)
+      return
+    }
     val intent = when (target) {
       "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
       "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -104,8 +132,6 @@ object PhoneUseBridge {
     try {
       context.startActivity(intent)
     } catch (_: Throwable) {
-      // OEM ROMs occasionally lack a dedicated promoted-notifications or
-      // per-app storage activity; fall back to app details rather than crashing.
       val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
         data = Uri.parse("package:${context.packageName}")
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -124,6 +150,22 @@ object PhoneUseBridge {
   @JvmStatic
   fun stopMediaProjection(context: Context) {
     ScreenCaptureManager.stop(context)
+  }
+
+  @JvmStatic
+  fun requestShizukuAuthorization(): Boolean {
+    return ShizukuManager.requestPermissionBlocking()
+  }
+
+  @JvmStatic
+  fun testRootAccess(): Boolean {
+    return RootShellChannel.probeAndRequestRoot()
+  }
+
+  @JvmStatic
+  fun setPhoneUseConfigJson(context: Context, backend: String, virtualDisplayEnabled: Boolean): String {
+    PrivilegedPhoneDriver.setConfig(context, backend, virtualDisplayEnabled)
+    return getPermissionsJson(context)
   }
 
   @JvmStatic
@@ -158,43 +200,72 @@ object PhoneUseBridge {
 
   @JvmStatic
   fun captureScreenJson(context: Context, maxWidth: Int): String {
-    val svc = requireService()
-    return svc.captureScreenBlocking(maxWidth).toString()
+    val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
+      return PrivilegedPhoneDriver.captureScreenJson(context, backend, maxWidth)
+    }
+    return requireService().captureScreenBlocking(maxWidth).toString()
   }
 
   @JvmStatic
   fun inspectUiTreeJson(context: Context, maxNodes: Int, clickableOnly: Boolean): String {
-    val svc = requireService()
-    return svc.dumpUiTree(maxNodes, clickableOnly).toString()
+    val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
+      return PrivilegedPhoneDriver.inspectUiTreeJson(context, backend, maxNodes, clickableOnly)
+    }
+    return requireService().dumpUiTree(maxNodes, clickableOnly).toString()
   }
 
   @JvmStatic
   fun launchApp(context: Context, packageName: String) {
+    val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
+      PrivilegedPhoneDriver.launchApp(context, backend, packageName)
+      return
+    }
     val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
       ?: throw IllegalArgumentException("No launchable activity found for package `$packageName`.")
     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-    // Prefer the active AccessibilityService context so Android 14+ BAL exemptions apply
-    // when Meridian is in the background.
     (MeridianA11yService.instance ?: context).startActivity(launchIntent)
   }
 
   @JvmStatic
   fun tap(context: Context, x: Int, y: Int, longPressMs: Long) {
+    val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
+      PrivilegedPhoneDriver.tap(context, backend, x, y, longPressMs)
+      return
+    }
     requireService().dispatchTapBlocking(x, y, longPressMs)
   }
 
   @JvmStatic
   fun swipe(context: Context, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) {
+    val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
+      PrivilegedPhoneDriver.swipe(context, backend, x1, y1, x2, y2, durationMs)
+      return
+    }
     requireService().dispatchSwipeBlocking(x1, y1, x2, y2, durationMs)
   }
 
   @JvmStatic
   fun typeText(context: Context, text: String, submit: Boolean) {
+    val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
+      PrivilegedPhoneDriver.typeText(context, backend, text, submit)
+      return
+    }
     requireService().typeTextIntoFocused(text, submit)
   }
 
   @JvmStatic
   fun pressKey(context: Context, key: String) {
+    val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
+      PrivilegedPhoneDriver.pressKey(context, backend, key)
+      return
+    }
     requireService().pressGlobalKey(key)
   }
 

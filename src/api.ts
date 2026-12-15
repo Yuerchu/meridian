@@ -268,6 +268,7 @@ import type {
   RemoteStatusResponse,
   AndroidPermissionSettingsOpenRequest,
   AndroidPermissionsInfoResponse,
+  PhoneUseConfigUpdateRequest,
   SafRootDeleteRequest,
   SafRootListResponse,
   SecretDeleteRequest,
@@ -580,6 +581,10 @@ export const api = {
       invoke<void>('open_android_permission_settings', { request }),
     startMediaProjection: () => invoke<boolean>('start_media_projection'),
     stopMediaProjection: () => invoke<void>('stop_media_projection'),
+    startShizukuAuthorization: () => invoke<boolean>('start_shizuku_authorization'),
+    testRootAccess: () => invoke<boolean>('test_root_access'),
+    setPhoneUseConfig: (request: PhoneUseConfigUpdateRequest) =>
+      invoke<AndroidPermissionsInfoResponse>('set_phone_use_config', { request }),
     selectSafDirectory: () => invoke<SafRootListResponse>('select_saf_directory'),
     listSafRoots: () => invoke<SafRootListResponse>('list_saf_roots'),
     deleteSafRoot: (request: SafRootDeleteRequest) => invoke<SafRootListResponse>('delete_saf_root', { request }),
