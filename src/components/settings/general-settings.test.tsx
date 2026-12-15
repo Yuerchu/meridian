@@ -9,7 +9,6 @@ import { GeneralSettings } from './general-settings'
 vi.mock('@/hooks/use-platform', () => ({ usePlatform: () => 'windows' }))
 vi.mock('@/lib/theme', () => ({ useAppTheme: () => ({ theme: 'system', setTheme: () => {} }) }))
 vi.mock('./remote-client-settings', () => ({ RemoteClientSettings: () => null }))
-vi.mock('./android-file-access', () => ({ AndroidFileAccess: () => null }))
 vi.mock('@/api', () => ({
   api: {
     preferences: {

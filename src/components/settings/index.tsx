@@ -14,6 +14,7 @@ import { AutoReviewSettings } from './auto-review-settings'
 import { SkillSettings } from './skill-settings'
 import { MemorySettings } from './memory-settings'
 import { VoiceSettings } from './voice-settings'
+import { PermissionsSettings } from './permissions-settings'
 import { DeveloperSettings } from './developer-settings'
 import { About } from './about'
 
@@ -75,6 +76,9 @@ export default function SettingsPage({
       break
     case 'general':
       panel = <GeneralSettings />
+      break
+    case 'permissions':
+      panel = <PermissionsSettings />
       break
     case 'developer':
       panel = <DeveloperSettings />

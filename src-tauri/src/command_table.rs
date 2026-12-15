@@ -446,6 +446,12 @@ macro_rules! with_all_commands {
             local fonts => list_system_fonts(),
             local platform => get_manage_storage_status(),
             local platform => open_manage_storage_settings(),
+            local platform => get_android_permissions(),
+            local platform => open_android_permission_settings(
+                request: $crate::platform::AndroidPermissionSettingsOpenRequest,
+            ),
+            local platform => start_media_projection(),
+            local platform => stop_media_projection(),
             local platform => select_saf_directory(),
             local platform => list_saf_roots(),
             local platform => delete_saf_root(

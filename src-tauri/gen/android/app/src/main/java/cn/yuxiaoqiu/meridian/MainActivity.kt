@@ -48,10 +48,14 @@ class MainActivity : TauriActivity() {
   private lateinit var cameraPermLauncher: ActivityResultLauncher<String>
   private var pendingCameraPermReq: Int = -1
 
+  private lateinit var mediaProjectionLauncher: ActivityResultLauncher<Intent>
+  private var pendingMediaProjectionReq: Int = -1
+
   private external fun initNdkContext(context: android.content.Context)
   external fun nativeOnSafResult(reqId: Int, uri: String?, name: String?)
   external fun nativeOnCameraResult(reqId: Int, uri: String?)
   external fun nativeOnGalleryResult(reqId: Int, uri: String?)
+  external fun nativeOnMediaProjectionResult(reqId: Int, granted: Boolean)
   private external fun nativeOnInsetsChanged(
     top: Float, right: Float, bottom: Float, left: Float, imeBottom: Float)
   private external fun nativeOnActivityResumed()
@@ -69,6 +73,7 @@ class MainActivity : TauriActivity() {
     pendingCameraUri = savedInstanceState?.getString("pendingCameraUri")?.let { Uri.parse(it) }
     pendingGalleryReq = savedInstanceState?.getInt("pendingGalleryReq", -1) ?: -1
     pendingCameraPermReq = savedInstanceState?.getInt("pendingCameraPermReq", -1) ?: -1
+    pendingMediaProjectionReq = savedInstanceState?.getInt("pendingMediaProjectionReq", -1) ?: -1
 
     safLauncher = registerForActivityResult(
       ActivityResultContracts.StartActivityForResult()
@@ -137,6 +142,37 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    mediaProjectionLauncher = registerForActivityResult(
+      ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+      val reqId = pendingMediaProjectionReq
+      pendingMediaProjectionReq = -1
+      if (reqId < 0) return@registerForActivityResult
+      val data = result.data
+      if (result.resultCode == RESULT_OK && data != null) {
+        val resultCode = result.resultCode
+        cn.yuxiaoqiu.meridian.live.AgentForegroundService.ensureMediaProjectionForeground(
+          applicationContext
+        ) { fgsReady ->
+          if (!fgsReady) {
+            nativeOnMediaProjectionResult(reqId, false)
+            return@ensureMediaProjectionForeground
+          }
+          val started = cn.yuxiaoqiu.meridian.phone.ScreenCaptureManager.start(
+            applicationContext,
+            resultCode,
+            data,
+          )
+          if (!started) {
+            cn.yuxiaoqiu.meridian.live.AgentForegroundService.onMediaProjectionStopped(applicationContext)
+          }
+          nativeOnMediaProjectionResult(reqId, started)
+        }
+      } else {
+        nativeOnMediaProjectionResult(reqId, false)
+      }
+    }
+
     setupInsetsListener()
     cn.yuxiaoqiu.meridian.live.LiveUpdateManager.ensureChannels(applicationContext)
   }
@@ -148,6 +184,7 @@ class MainActivity : TauriActivity() {
     outState.putString("pendingCameraUri", pendingCameraUri?.toString())
     outState.putInt("pendingGalleryReq", pendingGalleryReq)
     outState.putInt("pendingCameraPermReq", pendingCameraPermReq)
+    outState.putInt("pendingMediaProjectionReq", pendingMediaProjectionReq)
   }
 
   override fun onResume() {
@@ -199,6 +236,18 @@ class MainActivity : TauriActivity() {
       galleryLauncher.launch(PickVisualMediaRequest(
         ActivityResultContracts.PickVisualMedia.ImageOnly
       ))
+    }
+  }
+
+  fun launchMediaProjection(reqId: Int) {
+    runOnUiThread {
+      val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+      if (mpm == null) {
+        nativeOnMediaProjectionResult(reqId, false)
+        return@runOnUiThread
+      }
+      pendingMediaProjectionReq = reqId
+      mediaProjectionLauncher.launch(mpm.createScreenCaptureIntent())
     }
   }
 

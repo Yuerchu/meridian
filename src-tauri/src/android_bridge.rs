@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use jni::JNIEnv;
 use jni::objects::{JObject, JString};
-use jni::sys::{jfloat, jint};
+use jni::sys::{jboolean, jfloat, jint};
 use meridian_core::android_bridge::{MediaPickResult, SafPickResult, media_waiters, saf_waiters};
 
 // ---- Window insets ----
@@ -128,6 +128,18 @@ pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_nativeOnSafResult
 }
 
 // ---- Activity lifecycle ----
+
+/// Called from MainActivity's MediaProjection ActivityResult callback.
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_nativeOnMediaProjectionResult(
+    _env: JNIEnv,
+    _this: JObject,
+    req_id: jint,
+    granted: jboolean,
+) {
+    crate::phone_bridge::complete_media_projection(req_id, granted != 0);
+}
 
 /// Called from `MainActivity.onResume` so the WebView can resync transcript
 /// state if any events were deferred while the activity was backgrounded under

@@ -29,9 +29,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
-    <!-- Keep background agent turns alive while the user switches apps. -->
+    <!-- Keep background agent turns alive while the user switches apps, and
+         support optional MediaProjection screenshot fallback (API 34+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Android 11+ package visibility for phone_list_apps / phone_launch_app. -->
@@ -89,7 +91,7 @@
         <service
           android:name=".live.AgentForegroundService"
           android:exported="false"
-          android:foregroundServiceType="specialUse" />
+          android:foregroundServiceType="specialUse|mediaProjection" />
 
         <receiver
           android:name=".live.ApprovalActionReceiver"

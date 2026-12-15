@@ -494,6 +494,13 @@ export interface QueuedPromptReleaseRequest {
   conversation_id: string
 }
 
+export type AndroidPermissionTarget =
+  'accessibility' | 'notifications' | 'promoted_notifications' | 'manage_storage' | 'app_details'
+
+export interface AndroidPermissionSettingsOpenRequest {
+  target: AndroidPermissionTarget
+}
+
 export interface SafRootDeleteRequest {
   uri: string
 }
@@ -2749,6 +2756,17 @@ export interface McpToolInfoResponse {
 }
 
 export type McpToolListResponse = McpToolInfoResponse[]
+
+export interface AndroidPermissionsInfoResponse {
+  accessibility_enabled: boolean
+  media_projection_active: boolean
+  notifications_granted: boolean
+  promoted_notifications_granted: boolean
+  manage_storage_granted: boolean
+  microphone_granted: boolean
+  camera_granted: boolean
+  api_level: number
+}
 
 export interface SafRootInfoResponse {
   uri: string
