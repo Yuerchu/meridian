@@ -76,6 +76,7 @@ function add(file, message) {
 // 按目录枚举的文件（commands/、remote/、hooks/、src/）不在这里，少一个目录是另一种事故。
 const REQUIRED_FILES = [
   'scripts/generate-invoke-response-schema.mjs',
+  'scripts/check-ipc-surface.mjs',
   'src-tauri/Cargo.toml',
   'src-tauri/crates/core/Cargo.toml',
   'src-tauri/crates/provider-sdk/Cargo.toml',
@@ -138,6 +139,7 @@ const REQUIRED_FILES = [
   'src/lib/chat-stream-event.ts',
   'src/lib/composer-intent.ts',
   'src/lib/invoke-response-schema.generated.ts',
+  'src/lib/ipc-surface.generated.ts',
   'src/lib/transport.ts',
   'src/types.ts',
 ]
@@ -160,6 +162,19 @@ try {
   generator.runInvokeResponseSchemaGenerator({ root: ROOT, check: true, staged: STAGED })
 } catch (error) {
   add('src/lib/invoke-response-schema.generated.ts', String(error).trim())
+}
+
+try {
+  const ipcGateFile = 'scripts/check-ipc-surface.mjs'
+  const ipcGateSource = STAGED ? readAt(ipcGateFile) : null
+  if (STAGED && ipcGateSource == null) throw new Error(`${ipcGateFile} is missing from the staged snapshot`)
+  const ipcGate = await import(new URL('./check-ipc-surface.mjs', import.meta.url).href)
+  if (typeof ipcGate.runIpcSurfaceCheck !== 'function') {
+    throw new Error(`${ipcGateFile} must export runIpcSurfaceCheck`)
+  }
+  ipcGate.runIpcSurfaceCheck({ root: ROOT, check: true, staged: STAGED })
+} catch (error) {
+  add('src/lib/ipc-surface.generated.ts', String(error).trim())
 }
 
 function requireRustFields(file, structName, expected) {

@@ -6,6 +6,8 @@
 //! lives on disk — a phone asking for output gets the bytes, not a path it
 //! could not open.
 
+#![cfg(not(target_os = "android"))]
+
 use crate::ServicesExt;
 use meridian_core::background::{self, StoppedBy};
 use meridian_core::db::entity::background_task::{self, BackgroundKind, BackgroundRunner, BackgroundState};
