@@ -9,6 +9,7 @@ use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::ops::mcp_server as mcp_server_ops;
 use meridian_core::db::types::{Json, SqlBool};
 use meridian_core::mcp;
+use meridian_core::services::Services;
 use meridian_core::util::{double_option, now_ms};
 
 #[derive(Debug, Clone, Copy, serde::Serialize)]
@@ -202,29 +203,34 @@ pub struct McpToolListRequest {
     server_id: RequiredNullable<String>,
 }
 
-#[tauri::command]
-pub async fn list_mcp_servers(app: tauri::AppHandle) -> Result<McpServerListResponse, String> {
-    let services = app.services();
+async fn list_mcp_servers_with_services(services: &Services) -> Result<McpServerListResponse, String> {
     let rows = mcp_server_ops::list(&services.db).await.map_err(|e| e.to_string())?;
+    let rows = mcp::credentials::hydrate_servers(&services.secrets, rows).await?;
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
 #[tauri::command]
-pub async fn create_mcp_server(
-    app: tauri::AppHandle,
+pub async fn list_mcp_servers(app: tauri::AppHandle) -> Result<McpServerListResponse, String> {
+    let services = app.services();
+    list_mcp_servers_with_services(&services).await
+}
+
+async fn create_mcp_server_with_services(
+    services: &Services,
     request: McpServerCreateRequest,
 ) -> Result<McpServerInfoResponse, String> {
-    let services = app.services();
     let now = now_ms();
+    let env = request.env.0;
+    let headers = request.headers.0;
     let row = mcp_server::Model {
         id: uuid::Uuid::new_v4().to_string(),
         name: request.name,
         transport_type: request.transport_type,
         command: request.command.0,
         args: request.args.0.map(Json),
-        env: request.env.0.map(Json),
+        env: None,
         url: request.url.0,
-        headers: request.headers.0.map(Json),
+        headers: None,
         // `is_enabled` now means "connect this one at startup", which is
         // not something a server should opt into merely by existing. The
         // user turns it on once they know the configuration works.
@@ -237,11 +243,104 @@ pub async fn create_mcp_server(
         created_at: now,
         updated_at: now,
     };
-    let row = services
+    let mut row = services
         .db
         .write(async |tx| mcp_server_ops::create(tx, row).await)
         .await
         .map_err(|e| e.to_string())?;
+    if let Err(err) =
+        mcp::credentials::save_server_credentials(&services.secrets, &row.id, env.as_ref(), headers.as_ref()).await
+    {
+        let rollback_id = row.id.clone();
+        let _ = services
+            .db
+            .write(async |tx| mcp_server_ops::delete(tx, &rollback_id).await)
+            .await;
+        let _ = mcp::credentials::delete_server_credentials(&services.secrets, &row.id).await;
+        return Err(err);
+    }
+    row.env = env.map(Json);
+    row.headers = headers.map(Json);
+    Ok(row.into())
+}
+
+#[tauri::command]
+pub async fn create_mcp_server(
+    app: tauri::AppHandle,
+    request: McpServerCreateRequest,
+) -> Result<McpServerInfoResponse, String> {
+    let services = app.services();
+    create_mcp_server_with_services(&services, request).await
+}
+
+async fn update_mcp_server_with_services(
+    services: &Services,
+    request: McpServerUpdateRequest,
+) -> Result<McpServerInfoResponse, String> {
+    let env_patch = request.env;
+    let headers_patch = request.headers;
+
+    // If credentials are being modified, verify the server exists and snapshot
+    // its previous credentials so a DB failure can roll the vault back cleanly.
+    let prior_credentials = if env_patch.is_some() || headers_patch.is_some() {
+        // pool-read-before-write: fail fast before off-tx SecretsManager I/O so we never hold a SQLite
+        // write lock across keyring/vault access; a subsequent DB failure rolls the secrets back.
+        let existing = mcp_server_ops::get(&services.db, &request.id)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("MCP server `{}` not found", request.id))?;
+        let hydrated = mcp::credentials::hydrate_server(&services.secrets, existing).await?;
+        mcp::credentials::update_server_credentials(
+            &services.secrets,
+            &request.id,
+            env_patch.as_ref().map(|opt| opt.as_ref()),
+            headers_patch.as_ref().map(|opt| opt.as_ref()),
+        )
+        .await?;
+        Some((
+            hydrated.env.map(Json::into_inner),
+            hydrated.headers.map(Json::into_inner),
+        ))
+    } else {
+        None
+    };
+
+    let changeset = McpServerChangeset {
+        name: request.name,
+        transport_type: request.transport_type,
+        command: request.command,
+        args: request.args.map(|args| args.map(Json)),
+        // Always keep SQLite plaintext columns NULL.
+        env: Some(None),
+        url: request.url,
+        headers: Some(None),
+        is_enabled: request.is_enabled.map(SqlBool::from),
+        disabled_tools: None,
+        default_policy_json: None,
+        tool_policies_json: None,
+        approved_always_tools_json: None,
+        updated_at: Some(now_ms()),
+    };
+    let row = match services
+        .db
+        .write(async |tx| mcp_server_ops::update(tx, &request.id, changeset).await)
+        .await
+    {
+        Ok(row) => row,
+        Err(err) => {
+            if let Some((prev_env, prev_headers)) = prior_credentials {
+                let _ = mcp::credentials::update_server_credentials(
+                    &services.secrets,
+                    &request.id,
+                    Some(prev_env.as_ref()),
+                    Some(prev_headers.as_ref()),
+                )
+                .await;
+            }
+            return Err(err.to_string());
+        }
+    };
+    let row = mcp::credentials::hydrate_server(&services.secrets, row).await?;
     Ok(row.into())
 }
 
@@ -251,40 +350,25 @@ pub async fn update_mcp_server(
     request: McpServerUpdateRequest,
 ) -> Result<McpServerInfoResponse, String> {
     let services = app.services();
-    let changeset = McpServerChangeset {
-        name: request.name,
-        transport_type: request.transport_type,
-        command: request.command,
-        args: request.args.map(|args| args.map(Json)),
-        env: request.env.map(|env| env.map(Json)),
-        url: request.url,
-        headers: request.headers.map(|headers| headers.map(Json)),
-        is_enabled: request.is_enabled.map(SqlBool::from),
-        disabled_tools: None,
-        default_policy_json: None,
-        tool_policies_json: None,
-        approved_always_tools_json: None,
-        updated_at: Some(now_ms()),
-    };
-    let row = services
-        .db
-        .write(async |tx| mcp_server_ops::update(tx, &request.id, changeset).await)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(row.into())
+    update_mcp_server_with_services(&services, request).await
 }
 
-#[tauri::command]
-pub async fn delete_mcp_server(app: tauri::AppHandle, request: McpServerDeleteRequest) -> Result<(), String> {
+async fn delete_mcp_server_with_services(services: &Services, request: McpServerDeleteRequest) -> Result<(), String> {
     let id = request.id;
-    let services = app.services();
     services.mcp.disconnect(&id).await;
     services
         .db
         .write(async |tx| mcp_server_ops::delete(tx, &id).await)
         .await
         .map_err(|e| e.to_string())?;
+    mcp::credentials::delete_server_credentials(&services.secrets, &id).await?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_mcp_server(app: tauri::AppHandle, request: McpServerDeleteRequest) -> Result<(), String> {
+    let services = app.services();
+    delete_mcp_server_with_services(&services, request).await
 }
 
 #[tauri::command]
@@ -295,6 +379,7 @@ pub async fn connect_mcp_server(app: tauri::AppHandle, request: McpServerConnect
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("MCP server `{id}` not found"))?;
+    let server = mcp::credentials::hydrate_server(&services.secrets, server).await?;
 
     let registry = services.mcp.clone();
     registry.connect(&server).await
@@ -427,12 +512,10 @@ pub async fn set_mcp_default_policy(
 /// currently connected tool names into `approved_always_tools_json` so
 /// existing tools can run automatically while any unseen tools introduced by a
 /// future upstream MCP upgrade fall back to `request_approve`.
-#[tauri::command]
-pub async fn set_mcp_server_policy(
-    app: tauri::AppHandle,
+async fn set_mcp_server_policy_with_services(
+    services: &Services,
     request: McpServerPolicyUpdateRequest,
 ) -> Result<McpServerInfoResponse, String> {
-    let services = app.services();
     let override_policy = mcp::policy::McpToolPolicyOverride {
         scope: request.scope.0,
         loading: request.loading.0,
@@ -485,7 +568,17 @@ pub async fn set_mcp_server_policy(
         })
         .await
         .map_err(|e| e.to_string())?;
+    let row = mcp::credentials::hydrate_server(&services.secrets, row).await?;
     Ok(row.into())
+}
+
+#[tauri::command]
+pub async fn set_mcp_server_policy(
+    app: tauri::AppHandle,
+    request: McpServerPolicyUpdateRequest,
+) -> Result<McpServerInfoResponse, String> {
+    let services = app.services();
+    set_mcp_server_policy_with_services(&services, request).await
 }
 
 /// Set or clear a per-tool MCP policy override keyed by the server-native tool name.
@@ -533,6 +626,7 @@ pub async fn set_mcp_tool_policy(
         })
         .await
         .map_err(|e| e.to_string())?;
+    let row = mcp::credentials::hydrate_server(&services.secrets, row).await?;
     Ok(row.into())
 }
 
@@ -575,6 +669,7 @@ pub async fn set_mcp_approved_always_tools(
         })
         .await
         .map_err(|e| e.to_string())?;
+    let row = mcp::credentials::hydrate_server(&services.secrets, row).await?;
     Ok(row.into())
 }
 
@@ -626,6 +721,7 @@ pub async fn set_mcp_tool_enabled(
     services
         .mcp
         .set_tool_enabled(&request.server_id, &request.tool_name, request.enabled);
+    let row = mcp::credentials::hydrate_server(&services.secrets, row).await?;
     Ok(row.into())
 }
 
@@ -714,5 +810,107 @@ mod response_contract_tests {
             "name": "x", "description": "", "source": "builtin", "future": true
         });
         assert!(serde_json::from_value::<McpToolInfoResponse>(unknown_field).is_err());
+    }
+
+    #[tokio::test]
+    async fn mcp_crud_and_policy_commands_keep_sqlite_plaintext_null_and_hydrate_responses() {
+        let dir = tempfile::tempdir().unwrap();
+        let services = meridian_core::services::bare_services(dir.path()).await;
+
+        let created = create_mcp_server_with_services(
+            &services,
+            serde_json::from_value(serde_json::json!({
+                "name": "Demo MCP",
+                "transport_type": "stdio",
+                "command": "npx",
+                "args": ["-y", "demo"],
+                "env": { "TOKEN": "secret-env-1" },
+                "url": null,
+                "headers": { "Authorization": "Bearer hdr-1" }
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            created.env,
+            Some(BTreeMap::from([("TOKEN".into(), "secret-env-1".into())]))
+        );
+        assert_eq!(
+            created.headers,
+            Some(BTreeMap::from([("Authorization".into(), "Bearer hdr-1".into())]))
+        );
+
+        // SQLite row MUST hold NULL in both env and headers columns.
+        let raw = mcp_server_ops::get(&services.db, &created.id).await.unwrap().unwrap();
+        assert_eq!(raw.env, None, "SQLite env column must stay NULL");
+        assert_eq!(raw.headers, None, "SQLite headers column must stay NULL");
+
+        // Updating only the name keeps secrets intact and hydrated.
+        let renamed = update_mcp_server_with_services(
+            &services,
+            serde_json::from_value(serde_json::json!({
+                "id": created.id,
+                "name": "Renamed MCP"
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(renamed.name, "Renamed MCP");
+        assert_eq!(renamed.env, created.env);
+        assert_eq!(renamed.headers, created.headers);
+
+        // Updating server policy must also return hydrated env/headers.
+        let policy_updated = set_mcp_server_policy_with_services(
+            &services,
+            serde_json::from_value(serde_json::json!({
+                "server_id": created.id,
+                "scope": "local_only",
+                "loading": null,
+                "approval": null
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(policy_updated.env, created.env);
+        assert_eq!(policy_updated.headers, created.headers);
+
+        // Explicit null clears headers; list reflects the updated state.
+        let cleared = update_mcp_server_with_services(
+            &services,
+            serde_json::from_value(serde_json::json!({
+                "id": created.id,
+                "headers": null
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(cleared.env, created.env);
+        assert_eq!(cleared.headers, None);
+
+        let listed = list_mcp_servers_with_services(&services).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].env, created.env);
+        assert_eq!(listed[0].headers, None);
+
+        // Deleting removes both DB row and encrypted vault entries.
+        delete_mcp_server_with_services(&services, McpServerDeleteRequest { id: created.id.clone() })
+            .await
+            .unwrap();
+        assert_eq!(
+            services
+                .secrets
+                .get(
+                    &meridian_core::secrets::SecretScope::Global,
+                    &mcp::credentials::env_secret_name(&created.id)
+                )
+                .await
+                .unwrap(),
+            None
+        );
     }
 }

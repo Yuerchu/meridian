@@ -28,9 +28,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use meridian_core::db::sea::cap::Db;
 use meridian_core::events::SinkId;
 use meridian_core::listen_guard::validate_listen_config;
+use meridian_core::secrets::{SecretName, SecretScope, SecretsManager};
 use meridian_core::services::Services;
 use tokio::net::TcpListener;
 use tokio::sync::{Mutex, watch};
+
+/// Global secret name holding the desktop remote-access *server* bearer token.
+/// Distinct from the client-side `REMOTE_TOKEN` secret used when connecting to
+/// another host.
+pub const REMOTE_SERVER_TOKEN_SECRET: &str = "REMOTE_SERVER_TOKEN";
+
+fn remote_server_token_secret_name() -> SecretName {
+    SecretName::new(REMOTE_SERVER_TOKEN_SECRET).expect("static REMOTE_SERVER_TOKEN is a valid SecretName")
+}
 
 /// Not 8765 (the hook endpoint) and not 6700 (OneBot). Nothing else claims it.
 const DEFAULT_PORT: u16 = 8787;
@@ -104,28 +114,94 @@ async fn read_preference(db: &Db, key: &str) -> Result<Option<String>, String> {
         .map_err(|error| format!("failed to read preference {key}: {error}"))
 }
 
-pub async fn load_config(db: &Db) -> Result<ListenConfig, String> {
+/// One-time idempotent migration from plaintext `preferences["remote.token"]`
+/// into [`SecretsManager`] (`REMOTE_SERVER_TOKEN`).
+///
+/// Writes to the secret store first and removes the SQLite row only after the
+/// secret write is confirmed. Does not touch the secret store when no legacy
+/// plaintext token exists.
+pub async fn migrate_legacy_token(db: &Db, secrets: &SecretsManager) -> Result<(), String> {
+    use meridian_core::db::sea::ops::preference;
+
+    // pool-read-before-write: SecretsManager file/keyring I/O must not run under a SQLite write lock;
+    // the follow-up write transaction only deletes remote.token after the encrypted write succeeds.
+    let legacy = preference::get(db, "remote.token")
+        .await
+        .map_err(|error| format!("failed to read legacy preference remote.token: {error}"))?;
+    let Some(raw) = legacy else {
+        return Ok(());
+    };
+
+    if !raw.is_empty() {
+        let name = remote_server_token_secret_name();
+        let existing = secrets
+            .get(&SecretScope::Global, &name)
+            .await
+            .map_err(|error| format!("failed to inspect {REMOTE_SERVER_TOKEN_SECRET} during migration: {error}"))?;
+        if existing.as_deref().is_none_or(str::is_empty) {
+            secrets.set(&SecretScope::Global, &name, &raw).await.map_err(|error| {
+                format!("failed to migrate remote.token into {REMOTE_SERVER_TOKEN_SECRET}: {error}")
+            })?;
+        }
+    }
+
+    db.write(async |tx| preference::delete(tx, "remote.token").await)
+        .await
+        .map_err(|error| format!("failed to clear legacy preference remote.token: {error}"))?;
+    if !raw.is_empty() {
+        tracing::info!("migrated legacy remote.token preference into encrypted secrets vault");
+    }
+    Ok(())
+}
+
+pub async fn load_config(db: &Db, secrets: &SecretsManager) -> Result<ListenConfig, String> {
+    let enabled = parse_stored_bool("remote.enabled", read_preference(db, "remote.enabled").await?, false)?;
+    let host = read_preference(db, "remote.host")
+        .await?
+        .unwrap_or_else(|| DEFAULT_HOST.into());
+    let port = parse_stored_port("remote.port", read_preference(db, "remote.port").await?, DEFAULT_PORT)?;
+    let token = secrets
+        .get(&SecretScope::Global, &remote_server_token_secret_name())
+        .await
+        .map_err(|error| format!("failed to read {REMOTE_SERVER_TOKEN_SECRET}: {error}"))?
+        .filter(|s| !s.is_empty());
+
     Ok(ListenConfig {
-        enabled: parse_stored_bool("remote.enabled", read_preference(db, "remote.enabled").await?, false)?,
-        host: read_preference(db, "remote.host")
-            .await?
-            .unwrap_or_else(|| DEFAULT_HOST.into()),
-        port: parse_stored_port("remote.port", read_preference(db, "remote.port").await?, DEFAULT_PORT)?,
-        token: read_preference(db, "remote.token").await?.filter(|s| !s.is_empty()),
+        enabled,
+        host,
+        port,
+        token,
     })
 }
 
-/// The four keys land in one transaction: a config half-written when the
-/// process dies is one the next start refuses, not one it half-applies.
-pub async fn save_config(db: &Db, config: &ListenConfig) -> Result<(), String> {
+/// Persists the bearer token in [`SecretsManager`] first, then writes the
+/// remaining keys in one transaction (removing any legacy
+/// `preferences["remote.token"]` row).
+pub async fn save_config(db: &Db, secrets: &SecretsManager, config: &ListenConfig) -> Result<(), String> {
     use meridian_core::db::sea::ops::preference;
+
+    let token_name = remote_server_token_secret_name();
+    match config.token.as_deref().filter(|s| !s.is_empty()) {
+        Some(token) => {
+            secrets
+                .set(&SecretScope::Global, &token_name, token)
+                .await
+                .map_err(|error| format!("failed to save {REMOTE_SERVER_TOKEN_SECRET}: {error}"))?;
+        }
+        None => {
+            secrets
+                .delete(&SecretScope::Global, &token_name)
+                .await
+                .map_err(|error| format!("failed to delete {REMOTE_SERVER_TOKEN_SECRET}: {error}"))?;
+        }
+    }
 
     let now = meridian_core::util::now_ms();
     db.write(async |tx| {
         preference::set(tx, "remote.enabled", if config.enabled { "true" } else { "false" }, now).await?;
         preference::set(tx, "remote.host", &config.host, now).await?;
         preference::set(tx, "remote.port", &config.port.to_string(), now).await?;
-        preference::set(tx, "remote.token", config.token.as_deref().unwrap_or(""), now).await
+        preference::delete(tx, "remote.token").await
     })
     .await
     .map_err(|error| error.to_string())
@@ -337,6 +413,14 @@ impl Drop for SinkGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meridian_core::db::sea::sea_test_db;
+    use meridian_core::keyring::test_support::MockKeyringStore;
+
+    fn test_secrets() -> (tempfile::TempDir, SecretsManager) {
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = SecretsManager::new_with_keyring_store(dir.path().to_path_buf(), Arc::new(MockKeyringStore::new()));
+        (dir, mgr)
+    }
 
     #[test]
     fn stored_remote_scalars_use_exact_wire_spellings() {
@@ -346,6 +430,63 @@ mod tests {
         assert_eq!(
             parse_stored_port("remote.port", None, DEFAULT_PORT).unwrap(),
             DEFAULT_PORT
+        );
+    }
+
+    #[tokio::test]
+    async fn legacy_remote_token_migrates_without_colliding_with_client_remote_token() {
+        let (_dir, secrets) = test_secrets();
+        let db = sea_test_db().await;
+
+        // Pre-populate the client-side REMOTE_TOKEN to prove server token stays distinct.
+        let client_secret = SecretName::new("REMOTE_TOKEN").unwrap();
+        secrets
+            .set(&SecretScope::Global, &client_secret, "client-connect-token-1234")
+            .await
+            .unwrap();
+
+        db.write(async |tx| {
+            meridian_core::db::sea::ops::preference::set(tx, "remote.token", "legacy-server-token-5678", 1).await
+        })
+        .await
+        .unwrap();
+
+        migrate_legacy_token(&db, &secrets).await.unwrap();
+
+        assert_eq!(
+            meridian_core::db::sea::ops::preference::get(&db, "remote.token")
+                .await
+                .unwrap(),
+            None,
+            "legacy plaintext remote.token must be removed from SQLite"
+        );
+        let cfg = load_config(&db, &secrets).await.unwrap();
+        assert_eq!(cfg.token.as_deref(), Some("legacy-server-token-5678"));
+        assert_eq!(
+            secrets
+                .get(&SecretScope::Global, &client_secret)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("client-connect-token-1234"),
+            "client REMOTE_TOKEN must remain untouched"
+        );
+
+        let rotated = ListenConfig {
+            enabled: true,
+            token: Some("rotated-server-token-9999".into()),
+            ..cfg
+        };
+        save_config(&db, &secrets, &rotated).await.unwrap();
+        assert_eq!(
+            meridian_core::db::sea::ops::preference::get(&db, "remote.token")
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            load_config(&db, &secrets).await.unwrap().token.as_deref(),
+            Some("rotated-server-token-9999")
         );
     }
 }

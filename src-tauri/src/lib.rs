@@ -205,11 +205,17 @@ pub fn run() {
             // The stored configs are read on the same crossing: three awaits
             // inside the one `block_on`, not three crossings.
             #[cfg(not(target_os = "android"))]
-            let hooks_config = tauri::async_runtime::block_on(meridian_core::hooks::load_config(&services.db))
-                .map_err(|error| std::io::Error::other(format!("invalid stored hooks config: {error}")))?;
+            let hooks_config = tauri::async_runtime::block_on(meridian_core::hooks::load_config(
+                &services.db,
+                &services.secrets,
+            ))
+            .map_err(|error| std::io::Error::other(format!("invalid stored hooks config: {error}")))?;
             #[cfg(not(target_os = "android"))]
-            let remote_config = tauri::async_runtime::block_on(remote::load_config(&services.db))
-                .map_err(|error| std::io::Error::other(format!("invalid stored remote config: {error}")))?;
+            let remote_config = tauri::async_runtime::block_on(async {
+                remote::migrate_legacy_token(&services.db, &services.secrets).await?;
+                remote::load_config(&services.db, &services.secrets).await
+            })
+            .map_err(|error| std::io::Error::other(format!("invalid stored remote config: {error}")))?;
             #[cfg(not(target_os = "android"))]
             let notify_config = tauri::async_runtime::block_on(meridian_core::notify::load_config(&services.db))
                 .map_err(|error| std::io::Error::other(format!("invalid stored notification config: {error}")))?;
