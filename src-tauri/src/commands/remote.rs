@@ -71,7 +71,7 @@ pub async fn set_remote_config(
     if config.enabled && config.token.as_deref().unwrap_or("").is_empty() {
         config.token = Some(generate_token());
     }
-    save_config(&services.db, &config).await?;
+    save_config(&services.db, &services.secrets, &config).await?;
     restart(&app, config.clone()).await?;
     Ok(config.into())
 }
@@ -80,9 +80,9 @@ pub async fn set_remote_config(
 #[tauri::command]
 pub async fn reset_remote_token(app: tauri::AppHandle) -> Result<RemoteConfigInfoResponse, String> {
     let services = app.services();
-    let mut config = load_config(&services.db).await?;
+    let mut config = load_config(&services.db, &services.secrets).await?;
     config.token = Some(generate_token());
-    save_config(&services.db, &config).await?;
+    save_config(&services.db, &services.secrets, &config).await?;
     restart(&app, config.clone()).await?;
     Ok(config.into())
 }
@@ -90,21 +90,21 @@ pub async fn reset_remote_token(app: tauri::AppHandle) -> Result<RemoteConfigInf
 #[tauri::command]
 pub async fn start_remote(app: tauri::AppHandle) -> Result<RemoteStatusResponse, String> {
     let services = app.services();
-    let mut config = load_config(&services.db).await?;
+    let mut config = load_config(&services.db, &services.secrets).await?;
     config.enabled = true;
     if config.token.as_deref().unwrap_or("").is_empty() {
         config.token = Some(generate_token());
     }
-    save_config(&services.db, &config).await?;
+    save_config(&services.db, &services.secrets, &config).await?;
     restart(&app, config).await
 }
 
 #[tauri::command]
 pub async fn stop_remote(app: tauri::AppHandle) -> Result<RemoteStatusResponse, String> {
     let services = app.services();
-    let mut config = load_config(&services.db).await?;
+    let mut config = load_config(&services.db, &services.secrets).await?;
     config.enabled = false;
-    save_config(&services.db, &config).await?;
+    save_config(&services.db, &services.secrets, &config).await?;
     restart(&app, config).await
 }
 

@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：284
+- 事务根（非测试）：290
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -30,6 +30,7 @@
 |---|---|---|
 | `src-tauri/crates/core/src/acp/import.rs` › `attach` | sea-write | acp_session, conversation |
 | `src-tauri/crates/core/src/acp/import.rs` › `import` | sea-write | acp_session, acp_session_notice, assistant, audit, conversation, memory, message, model_config, model_profile, plan, project, provider, todo, turn |
+| `src-tauri/crates/core/src/acp/mod.rs` › `migrate_plaintext_env` | sea-write | acp_agent |
 | `src-tauri/crates/core/src/acp/mod.rs` › `remember_session` | sea-write | acp_session |
 | `src-tauri/crates/core/src/acp/mod.rs` › `reopen_session` | sea-read | acp_session, conversation |
 | `src-tauri/crates/core/src/acp/mod.rs` › `write_conversation_row` | sea-write | acp_session, assistant, conversation |
@@ -131,12 +132,14 @@
 | `src-tauri/crates/core/src/db/sea/ops/queue.rs` › `take_next` | sea-nested | audit, memory, message, model_config, model_profile, provider, queue |
 | `src-tauri/crates/core/src/db/sea/ops/usage.rs` › `(顶层)` | sea-read | — |
 | `src-tauri/crates/core/src/db/sea/ops/usage.rs` › `(顶层)` | sea-read | — |
+| `src-tauri/crates/core/src/hooks/mod.rs` › `migrate_legacy_token` | sea-write | preference |
 | `src-tauri/crates/core/src/hooks/mod.rs` › `save_config` | sea-write | preference |
 | `src-tauri/crates/core/src/hooks/review.rs` › `load_history` | sea-read | conversation, message |
 | `src-tauri/crates/core/src/hooks/review.rs` › `write_round` | sea-write | audit, conversation, memory, message, model_config, model_profile, project, provider, turn |
 | `src-tauri/crates/core/src/journal/capture.rs` › `command_bracket` | sea-write | journal |
 | `src-tauri/crates/core/src/journal/capture.rs` › `record` | sea-write | journal |
 | `src-tauri/crates/core/src/journal/capture.rs` › `settle_command_bracket` | sea-write | journal |
+| `src-tauri/crates/core/src/mcp/credentials.rs` › `migrate_plaintext_credentials` | sea-write | mcp_server |
 | `src-tauri/crates/core/src/media/runner.rs` › `cancel` | sea-write | media_generation |
 | `src-tauri/crates/core/src/media/runner.rs` › `create_queued_row` | sea-write | media_generation |
 | `src-tauri/crates/core/src/media/runner.rs` › `delete` | sea-write | media_generation |
@@ -184,9 +187,10 @@
 | `src-tauri/crates/meridiand/src/apply.rs` › `apply` | sea-write | provider |
 | `src-tauri/crates/meridiand/src/apply.rs` › `apply` | sea-write | provider |
 | `src-tauri/crates/meridiand/src/apply.rs` › `claim_data_dir` | sea-write | preference, provider |
-| `src-tauri/src/commands/acp.rs` › `create_acp_agent` | sea-write | acp_agent |
-| `src-tauri/src/commands/acp.rs` › `delete_acp_agent` | sea-write | acp_agent |
-| `src-tauri/src/commands/acp.rs` › `update_acp_agent` | sea-write | acp_agent |
+| `src-tauri/src/commands/acp.rs` › `create_acp_agent_with_services` | sea-write | acp_agent |
+| `src-tauri/src/commands/acp.rs` › `create_acp_agent_with_services` | sea-write | acp_agent |
+| `src-tauri/src/commands/acp.rs` › `delete_acp_agent_with_services` | sea-write | acp_agent |
+| `src-tauri/src/commands/acp.rs` › `update_acp_agent_with_services` | sea-write | acp_agent |
 | `src-tauri/src/commands/approval.rs` › `resolve_live_approval` | sea-read | preference |
 | `src-tauri/src/commands/approval.rs` › `resolve_live_approval` | sea-write | preference |
 | `src-tauri/src/commands/assistant.rs` › `create_assistant` | sea-write | assistant |
@@ -231,15 +235,16 @@
 | `src-tauri/src/commands/conversation.rs` › `reset_prefix_bound_thinking` | sea-write | message |
 | `src-tauri/src/commands/conversation.rs` › `search_conversations` | sea-read | conversation |
 | `src-tauri/src/commands/logs.rs` › `set_log_level` | sea-write | preference |
-| `src-tauri/src/commands/mcp.rs` › `create_mcp_server` | sea-write | mcp_server |
-| `src-tauri/src/commands/mcp.rs` › `delete_mcp_server` | sea-write | mcp_server |
+| `src-tauri/src/commands/mcp.rs` › `create_mcp_server_with_services` | sea-write | mcp_server |
+| `src-tauri/src/commands/mcp.rs` › `create_mcp_server_with_services` | sea-write | mcp_server |
+| `src-tauri/src/commands/mcp.rs` › `delete_mcp_server_with_services` | sea-write | mcp_server |
 | `src-tauri/src/commands/mcp.rs` › `list_mcp_tools` | sea-read | mcp_server, preference |
 | `src-tauri/src/commands/mcp.rs` › `set_mcp_approved_always_tools` | sea-write | mcp_server |
 | `src-tauri/src/commands/mcp.rs` › `set_mcp_default_policy` | sea-write | preference |
-| `src-tauri/src/commands/mcp.rs` › `set_mcp_server_policy` | sea-write | mcp_server |
+| `src-tauri/src/commands/mcp.rs` › `set_mcp_server_policy_with_services` | sea-write | mcp_server |
 | `src-tauri/src/commands/mcp.rs` › `set_mcp_tool_enabled` | sea-write | mcp_server |
 | `src-tauri/src/commands/mcp.rs` › `set_mcp_tool_policy` | sea-write | mcp_server |
-| `src-tauri/src/commands/mcp.rs` › `update_mcp_server` | sea-write | mcp_server |
+| `src-tauri/src/commands/mcp.rs` › `update_mcp_server_with_services` | sea-write | mcp_server |
 | `src-tauri/src/commands/memory.rs` › `create_memory` | sea-write | memory |
 | `src-tauri/src/commands/memory.rs` › `delete_memories` | sea-write | memory |
 | `src-tauri/src/commands/memory.rs` › `delete_memories` | sea-write | memory |
@@ -311,4 +316,5 @@
 | `src-tauri/src/commands/user_command.rs` › `persist_result` | sea-write | message_context_item |
 | `src-tauri/src/commands/user_command.rs` › `prepare` | sea-write | audit, conversation, memory, message, message_context_item, model_config, model_profile, provider |
 | `src-tauri/src/platform.rs` › `save_saf_roots` | sea-write | preference |
+| `src-tauri/src/remote/mod.rs` › `migrate_legacy_token` | sea-write | preference |
 | `src-tauri/src/remote/mod.rs` › `save_config` | sea-write | preference |

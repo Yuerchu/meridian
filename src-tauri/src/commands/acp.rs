@@ -662,13 +662,76 @@ pub async fn set_acp_session_config(
         .map(|options| options.into_iter().map(Into::into).collect())
 }
 
+#[cfg(not(target_os = "android"))]
+async fn list_acp_agents_with_services(
+    services: &meridian_core::services::Services,
+) -> Result<AcpAgentListResponse, String> {
+    AcpAgentProfile::load_all(&services.db, &services.secrets)
+        .await
+        .map(|profiles| profiles.into_iter().map(Into::into).collect())
+}
+
 /// All configured ACP agents (built-in presets + user-defined profiles).
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn list_acp_agents(app: tauri::AppHandle) -> Result<AcpAgentListResponse, String> {
-    AcpAgentProfile::load_all(&app.services().db)
+    let services = app.services();
+    list_acp_agents_with_services(&services).await
+}
+
+#[cfg(not(target_os = "android"))]
+async fn create_acp_agent_with_services(
+    services: &meridian_core::services::Services,
+    request: AcpAgentCreateRequest,
+) -> Result<AcpAgentInfoResponse, String> {
+    let name = request.name.trim();
+    if name.is_empty() {
+        return Err("agent name cannot be empty".into());
+    }
+    let command = request.command.trim();
+    if command.is_empty() {
+        return Err("agent command cannot be empty".into());
+    }
+    validate_env_map(&request.env)?;
+    let registry_id = request
+        .registry_id
+        .0
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let id = uuid::Uuid::new_v4().to_string();
+    let env = request.env;
+    let row = services
+        .db
+        .write(async |tx| {
+            acp_agent_ops::insert(
+                tx,
+                acp_agent_ops::AcpAgentInsert {
+                    id: &id,
+                    name,
+                    builtin_kind: None,
+                    command,
+                    args: request.args.clone(),
+                    env: BTreeMap::new(),
+                    registry_id: registry_id.as_deref(),
+                    enabled: request.enabled,
+                    is_default: request.is_default,
+                    now: now_ms(),
+                },
+            )
+            .await
+        })
         .await
-        .map(|profiles| profiles.into_iter().map(Into::into).collect())
+        .map_err(|e| format!("failed to create ACP agent: {e}"))?;
+    if !env.is_empty()
+        && let Err(err) = acp::save_agent_env(&services.secrets, &id, &env).await
+    {
+        let _ = services.db.write(async |tx| acp_agent_ops::delete(tx, &id).await).await;
+        let _ = acp::delete_agent_env(&services.secrets, &id).await;
+        return Err(err);
+    }
+    let mut profile = AcpAgentProfile::from(row);
+    profile.env = env;
+    Ok(profile.into())
 }
 
 /// Create a custom ACP agent profile. `local` because it registers a command
@@ -680,47 +743,101 @@ pub async fn create_acp_agent(
     request: AcpAgentCreateRequest,
 ) -> Result<AcpAgentInfoResponse, String> {
     let services = app.services();
-    Box::pin(async move {
-        let name = request.name.trim();
-        if name.is_empty() {
-            return Err("agent name cannot be empty".into());
+    Box::pin(create_acp_agent_with_services(&services, request)).await
+}
+
+#[cfg(not(target_os = "android"))]
+async fn update_acp_agent_with_services(
+    services: &meridian_core::services::Services,
+    request: AcpAgentUpdateRequest,
+) -> Result<AcpAgentInfoResponse, String> {
+    let name = match request.name {
+        Some(ref raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err("agent name cannot be empty".into());
+            }
+            Some(trimmed.to_string())
         }
-        let command = request.command.trim();
-        if command.is_empty() {
-            return Err("agent command cannot be empty".into());
+        None => None,
+    };
+    let command = match request.command {
+        Some(ref raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err("agent command cannot be empty".into());
+            }
+            Some(trimmed.to_string())
         }
-        validate_env_map(&request.env)?;
-        let registry_id = request
-            .registry_id
-            .0
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty());
-        let id = uuid::Uuid::new_v4().to_string();
-        let row = services
-            .db
-            .write(async |tx| {
-                acp_agent_ops::insert(
-                    tx,
-                    acp_agent_ops::AcpAgentInsert {
-                        id: &id,
-                        name,
-                        builtin_kind: None,
-                        command,
-                        args: request.args.clone(),
-                        env: request.env.clone(),
-                        registry_id: registry_id.as_deref(),
-                        enabled: request.enabled,
-                        is_default: request.is_default,
-                        now: now_ms(),
-                    },
-                )
-                .await
-            })
+        None => None,
+    };
+    if let Some(ref env) = request.env {
+        validate_env_map(env)?;
+    }
+    let registry_id = request
+        .registry_id
+        .map(|opt| opt.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()));
+
+    let prior_env = if let Some(ref env) = request.env {
+        // pool-read-before-write: fail fast before off-tx SecretsManager I/O so we never hold a SQLite
+        // write lock across keyring/vault access; a subsequent DB failure rolls the secret back.
+        let exists = acp_agent_ops::get(&services.db, &request.id)
             .await
-            .map_err(|e| format!("failed to create ACP agent: {e}"))?;
-        Ok(AcpAgentProfile::from(row).into())
-    })
-    .await
+            .map_err(|e| format!("failed to read ACP agent `{}`: {e}", request.id))?;
+        if exists.is_none() {
+            return Err(format!("ACP agent `{}` not found", request.id));
+        }
+        let previous = acp::load_agent_env(&services.secrets, &request.id).await?;
+        acp::save_agent_env(&services.secrets, &request.id, env).await?;
+        Some(previous)
+    } else {
+        None
+    };
+
+    let row = match services
+        .db
+        .write(async |tx| {
+            acp_agent_ops::update(
+                tx,
+                &request.id,
+                acp_agent_ops::AcpAgentChangeset {
+                    name: name.as_deref(),
+                    command: command.as_deref(),
+                    args: request.args.clone(),
+                    // Always keep SQLite plaintext column empty.
+                    env: Some(BTreeMap::new()),
+                    registry_id: registry_id.as_ref().map(|opt| opt.as_deref()),
+                    enabled: request.enabled,
+                    is_default: request.is_default,
+                    sort_order: request.sort_order,
+                    now: now_ms(),
+                },
+            )
+            .await
+        })
+        .await
+    {
+        Ok(Some(row)) => row,
+        Ok(None) => {
+            if let Some(previous) = prior_env {
+                let _ = acp::save_agent_env(&services.secrets, &request.id, &previous).await;
+            }
+            return Err(format!("ACP agent `{}` not found", request.id));
+        }
+        Err(err) => {
+            if let Some(previous) = prior_env {
+                let _ = acp::save_agent_env(&services.secrets, &request.id, &previous).await;
+            }
+            return Err(format!("failed to update ACP agent: {err}"));
+        }
+    };
+    let env = match request.env {
+        Some(env) => env,
+        None => acp::load_agent_env(&services.secrets, &row.id).await?,
+    };
+    let mut profile = AcpAgentProfile::from(row);
+    profile.env = env;
+    Ok(profile.into())
 }
 
 /// Update an ACP agent profile (built-in or custom). `local` because it edits
@@ -732,60 +849,36 @@ pub async fn update_acp_agent(
     request: AcpAgentUpdateRequest,
 ) -> Result<AcpAgentInfoResponse, String> {
     let services = app.services();
-    Box::pin(async move {
-        let name = match request.name {
-            Some(ref raw) => {
-                let trimmed = raw.trim();
-                if trimmed.is_empty() {
-                    return Err("agent name cannot be empty".into());
-                }
-                Some(trimmed.to_string())
-            }
-            None => None,
-        };
-        let command = match request.command {
-            Some(ref raw) => {
-                let trimmed = raw.trim();
-                if trimmed.is_empty() {
-                    return Err("agent command cannot be empty".into());
-                }
-                Some(trimmed.to_string())
-            }
-            None => None,
-        };
-        if let Some(ref env) = request.env {
-            validate_env_map(env)?;
-        }
-        let registry_id = request
-            .registry_id
-            .map(|opt| opt.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()));
+    Box::pin(update_acp_agent_with_services(&services, request)).await
+}
 
-        let row = services
-            .db
-            .write(async |tx| {
-                acp_agent_ops::update(
-                    tx,
-                    &request.id,
-                    acp_agent_ops::AcpAgentChangeset {
-                        name: name.as_deref(),
-                        command: command.as_deref(),
-                        args: request.args.clone(),
-                        env: request.env.clone(),
-                        registry_id: registry_id.as_ref().map(|opt| opt.as_deref()),
-                        enabled: request.enabled,
-                        is_default: request.is_default,
-                        sort_order: request.sort_order,
-                        now: now_ms(),
-                    },
-                )
-                .await
-            })
-            .await
-            .map_err(|e| format!("failed to update ACP agent: {e}"))?
-            .ok_or_else(|| format!("ACP agent `{}` not found", request.id))?;
-        Ok(AcpAgentProfile::from(row).into())
-    })
-    .await
+#[cfg(not(target_os = "android"))]
+async fn delete_acp_agent_with_services(
+    services: &meridian_core::services::Services,
+    request: AcpAgentDeleteRequest,
+) -> Result<(), String> {
+    services
+        .db
+        .write(async |tx| {
+            let Some(existing) = acp_agent_ops::get(tx, &request.id).await? else {
+                return Ok::<_, meridian_core::db::sea::DbErr>(Err(format!("ACP agent `{}` not found", request.id)));
+            };
+            if existing.builtin_kind.is_some() {
+                return Ok(Err(format!("built-in ACP agent `{}` cannot be deleted", existing.name)));
+            }
+            let session_count = acp_agent_ops::count_sessions_for_agent(tx, &request.id).await?;
+            if session_count > 0 {
+                return Ok(Err(format!(
+                    "ACP agent `{}` is still used by {session_count} conversation(s); delete those conversations first",
+                    existing.name
+                )));
+            }
+            acp_agent_ops::delete(tx, &request.id).await?;
+            Ok(Ok(()))
+        })
+        .await
+        .map_err(|e| format!("failed to delete ACP agent: {e}"))??;
+    acp::delete_agent_env(&services.secrets, &request.id).await
 }
 
 /// Delete a custom ACP agent profile. Built-in presets and agents referenced by
@@ -794,36 +887,7 @@ pub async fn update_acp_agent(
 #[tauri::command]
 pub async fn delete_acp_agent(app: tauri::AppHandle, request: AcpAgentDeleteRequest) -> Result<(), String> {
     let services = app.services();
-    Box::pin(async move {
-        services
-            .db
-            .write(async |tx| {
-                let Some(existing) = acp_agent_ops::get(tx, &request.id).await? else {
-                    return Ok::<_, meridian_core::db::sea::DbErr>(Err(format!(
-                        "ACP agent `{}` not found",
-                        request.id
-                    )));
-                };
-                if existing.builtin_kind.is_some() {
-                    return Ok(Err(format!(
-                        "built-in ACP agent `{}` cannot be deleted",
-                        existing.name
-                    )));
-                }
-                let session_count = acp_agent_ops::count_sessions_for_agent(tx, &request.id).await?;
-                if session_count > 0 {
-                    return Ok(Err(format!(
-                        "ACP agent `{}` is still used by {session_count} conversation(s); delete those conversations first",
-                        existing.name
-                    )));
-                }
-                acp_agent_ops::delete(tx, &request.id).await?;
-                Ok(Ok(()))
-            })
-            .await
-            .map_err(|e| format!("failed to delete ACP agent: {e}"))?
-    })
-    .await
+    Box::pin(delete_acp_agent_with_services(&services, request)).await
 }
 
 /// Start an ACP agent, run `initialize`, report its capabilities & auth methods,
@@ -833,7 +897,7 @@ pub async fn delete_acp_agent(app: tauri::AppHandle, request: AcpAgentDeleteRequ
 pub async fn test_acp_agent(app: tauri::AppHandle, request: AcpAgentTestRequest) -> Result<AcpCheckResponse, String> {
     let services = app.services();
     Box::pin(async move {
-        let profile = AcpAgentProfile::load_by_id(&services.db, &request.id).await?;
+        let profile = AcpAgentProfile::load_by_id(&services.db, &services.secrets, &request.id).await?;
         match acp::auth::probe_agent(&profile).await {
             Ok(report) => Ok(AcpCheckResponse {
                 ok: true,
@@ -874,7 +938,7 @@ pub async fn test_acp_agent(app: tauri::AppHandle, request: AcpAgentTestRequest)
 pub async fn start_acp_auth(app: tauri::AppHandle, request: AcpAuthStartRequest) -> Result<(), String> {
     let services = app.services();
     Box::pin(async move {
-        let profile = AcpAgentProfile::load_by_id(&services.db, &request.agent_id).await?;
+        let profile = AcpAgentProfile::load_by_id(&services.db, &services.secrets, &request.agent_id).await?;
         acp::auth::authenticate_agent(&profile, &request.method_id).await
     })
     .await
@@ -886,7 +950,7 @@ pub async fn start_acp_auth(app: tauri::AppHandle, request: AcpAuthStartRequest)
 pub async fn disconnect_acp_auth(app: tauri::AppHandle, request: AcpAuthDisconnectRequest) -> Result<(), String> {
     let services = app.services();
     Box::pin(async move {
-        let profile = AcpAgentProfile::load_by_id(&services.db, &request.agent_id).await?;
+        let profile = AcpAgentProfile::load_by_id(&services.db, &services.secrets, &request.agent_id).await?;
         acp::auth::logout_agent(&profile).await
     })
     .await
@@ -902,7 +966,7 @@ pub async fn start_acp_terminal_auth(
 ) -> Result<AcpTerminalAuthStartResponse, String> {
     let services = app.services();
     Box::pin(async move {
-        let profile = AcpAgentProfile::load_by_id(&services.db, &request.agent_id).await?;
+        let profile = AcpAgentProfile::load_by_id(&services.db, &services.secrets, &request.agent_id).await?;
         let (method_args, method_env) = acp::auth::resolve_terminal_auth_method(&profile, &request.method_id).await?;
         let auth_session_id = services.acp.terminal_auth.start(
             services.events.clone(),
@@ -1152,5 +1216,95 @@ mod config_dto_tests {
         let mut ok = BTreeMap::new();
         ok.insert("RUST_LOG".into(), "info".into());
         assert!(validate_env_map(&ok).is_ok());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test]
+    async fn acp_agent_crud_keeps_sqlite_env_empty_and_hydrates_from_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let services = meridian_core::services::bare_services(dir.path()).await;
+
+        let created = create_acp_agent_with_services(
+            &services,
+            serde_json::from_value(json!({
+                "name": "Custom Agent",
+                "command": "demo-acp",
+                "args": ["--stdio"],
+                "env": { "AGENT_SECRET": "sk-acp-1" },
+                "registry_id": null,
+                "enabled": true,
+                "is_default": false
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            created.env,
+            BTreeMap::from([("AGENT_SECRET".into(), "sk-acp-1".into())])
+        );
+
+        // SQLite column must remain empty {}.
+        let raw = acp_agent_ops::get(&services.db, &created.id).await.unwrap().unwrap();
+        assert!(raw.env_json.0.is_empty(), "SQLite env_json must stay empty");
+
+        // Partial update without `env` keeps the encrypted secret hydrated.
+        let renamed = update_acp_agent_with_services(
+            &services,
+            serde_json::from_value(json!({
+                "id": created.id,
+                "name": "Renamed Agent"
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(renamed.name, "Renamed Agent");
+        assert_eq!(renamed.env, created.env);
+
+        // Explicit `env` update writes to SecretsManager and leaves SQLite empty.
+        let rotated = update_acp_agent_with_services(
+            &services,
+            serde_json::from_value(json!({
+                "id": created.id,
+                "env": { "AGENT_SECRET": "sk-acp-2" }
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            rotated.env,
+            BTreeMap::from([("AGENT_SECRET".into(), "sk-acp-2".into())])
+        );
+        assert!(
+            acp_agent_ops::get(&services.db, &created.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .env_json
+                .0
+                .is_empty()
+        );
+
+        let all = list_acp_agents_with_services(&services).await.unwrap();
+        let found = all.iter().find(|a| a.id == created.id).unwrap();
+        assert_eq!(found.env, rotated.env);
+
+        // Deleting removes both DB row and encrypted secret.
+        delete_acp_agent_with_services(&services, AcpAgentDeleteRequest { id: created.id.clone() })
+            .await
+            .unwrap();
+        assert_eq!(
+            services
+                .secrets
+                .get(
+                    &meridian_core::secrets::SecretScope::Global,
+                    &acp::agent_env_secret_name(&created.id)
+                )
+                .await
+                .unwrap(),
+            None
+        );
     }
 }

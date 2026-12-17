@@ -568,16 +568,19 @@ pub(crate) async fn start(
         // session's own record; the card's claim follows, and a failure there
         // takes the session, its conversation and the worktree back.
         BoardAgentKind::Acp => {
-            let resolved_agent =
-                match meridian_core::acp::AcpAgentProfile::resolve(&services.db, request.acp_agent_id.0.as_deref())
-                    .await
-                {
-                    Ok(profile) => profile,
-                    Err(e) => {
-                        undo_worktree().await;
-                        return Err(e);
-                    }
-                };
+            let resolved_agent = match meridian_core::acp::AcpAgentProfile::resolve(
+                &services.db,
+                &services.secrets,
+                request.acp_agent_id.0.as_deref(),
+            )
+            .await
+            {
+                Ok(profile) => profile,
+                Err(e) => {
+                    undo_worktree().await;
+                    return Err(e);
+                }
+            };
             let opening = SessionOpening {
                 cwd: &dir,
                 agent_id: Some(&resolved_agent.id),
