@@ -34,6 +34,10 @@ pub struct DesktopCharacterSpec {
 impl DesktopCharacter {
     /// Assemble a foreground desktop/mobile conversation character.
     pub fn assemble(spec: DesktopCharacterSpec) -> CharacterAssembly {
+        Self::assemble_for_target(spec, cfg!(target_os = "android"), cfg!(target_os = "windows"))
+    }
+
+    fn assemble_for_target(spec: DesktopCharacterSpec, is_android: bool, is_windows: bool) -> CharacterAssembly {
         let mut builder = CharacterBase::new(spec.persona)
             .with_mode(spec.mode)
             .with_supports_tools(spec.supports_tools)
@@ -41,19 +45,18 @@ impl DesktopCharacter {
             .with_context_blocks(spec.context_blocks)
             .with_builtin(BuiltinMixin::workspace_fs());
 
-        #[cfg(not(target_os = "android"))]
-        {
+        if is_android {
+            let _ = spec.command_shell;
+            builder = builder.with_builtin(BuiltinMixin::PhoneUse);
+        } else {
             builder = builder
                 .with_builtin(BuiltinMixin::shell_exec(spec.command_shell))
                 .with_builtin(BuiltinMixin::BackgroundJobs)
                 .with_builtin(BuiltinMixin::BoardCollab);
+            if is_windows {
+                builder = builder.with_builtin(BuiltinMixin::ComputerUse);
+            }
         }
-        #[cfg(target_os = "windows")]
-        {
-            builder = builder.with_builtin(BuiltinMixin::ComputerUse);
-        }
-        #[cfg(target_os = "android")]
-        let _ = spec.command_shell;
 
         builder = builder
             .with_builtin(BuiltinMixin::InteractiveUi)
@@ -179,5 +182,88 @@ mod tests {
         .unwrap();
         assert!(!worker_cfg.offered.contains("computer_click"));
         assert!(!worker_cfg.offered.contains("board_request_review"));
+    }
+
+    #[test]
+    fn android_character_mounts_phone_use_for_foreground_only_and_desktop_does_not() {
+        let android = DesktopCharacter::assemble_for_target(
+            DesktopCharacterSpec {
+                persona: "Android test persona.".into(),
+                context_blocks: vec![],
+                mode: Modes::Switchable(Modes::Fixed.spec()),
+                supports_tools: true,
+                server_tools: vec![],
+                sub_agents: None,
+                mcp_tools: vec![],
+                command_shell: None,
+                plugin_mixins: vec![],
+            },
+            true,
+            false,
+        );
+
+        assert!(
+            android
+                .builtin_mixins
+                .iter()
+                .any(|m| matches!(m, BuiltinMixin::PhoneUse)),
+            "Android character must mount BuiltinMixin::PhoneUse"
+        );
+        assert!(
+            !android.builtin_mixins.iter().any(|m| matches!(
+                m,
+                BuiltinMixin::ShellExec { .. }
+                    | BuiltinMixin::BackgroundJobs
+                    | BuiltinMixin::BoardCollab
+                    | BuiltinMixin::ComputerUse
+            )),
+            "Android character must not mount desktop-only mixins"
+        );
+
+        let explore = android.derive_explore_readonly("Explore", true, vec![], vec![]);
+        assert!(
+            !explore
+                .builtin_mixins
+                .iter()
+                .any(|m| matches!(m, BuiltinMixin::PhoneUse)),
+            "Explore sub-agent must not inherit PhoneUse"
+        );
+
+        let worker = android.derive_working_sub_agent("Worker", true, vec![], None, vec![]);
+        assert!(
+            !worker
+                .builtin_mixins
+                .iter()
+                .any(|m| matches!(m, BuiltinMixin::PhoneUse)),
+            "Working sub-agent must not inherit PhoneUse"
+        );
+
+        let windows = DesktopCharacter::assemble_for_target(
+            DesktopCharacterSpec {
+                persona: "Windows test persona.".into(),
+                context_blocks: vec![],
+                mode: Modes::Switchable(Modes::Fixed.spec()),
+                supports_tools: true,
+                server_tools: vec![],
+                sub_agents: None,
+                mcp_tools: vec![],
+                command_shell: None,
+                plugin_mixins: vec![],
+            },
+            false,
+            true,
+        );
+        assert!(
+            windows
+                .builtin_mixins
+                .iter()
+                .any(|m| matches!(m, BuiltinMixin::ComputerUse))
+        );
+        assert!(
+            !windows
+                .builtin_mixins
+                .iter()
+                .any(|m| matches!(m, BuiltinMixin::PhoneUse))
+        );
     }
 }

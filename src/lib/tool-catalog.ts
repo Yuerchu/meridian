@@ -857,6 +857,23 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
   computer_type_text: plain('native', { ident: text('hwnd') }),
   computer_press_key: plain('native', { ident: text('keys') }),
   computer_scroll: plain('native', { ident: text('hwnd') }),
+
+  // ---- native mobile phone use ----
+  phone_list_apps: plain('native', { fold: 'context', reading: true, readOnly: ['filter'] }),
+  phone_capture: plain('native', {
+    reading: true,
+    readOnly: ['max_width', 'annotate', 'draw_grid', 'clickable_only'],
+  }),
+  phone_inspect_ui: plain('native', {
+    fold: 'context',
+    reading: true,
+    readOnly: ['max_nodes', 'clickable_only'],
+  }),
+  phone_launch_app: plain('native', { ident: text('package_name') }),
+  phone_tap: plain('native', { ident: text('expected_package') }),
+  phone_swipe: plain('native', { ident: text('expected_package') }),
+  phone_type_text: plain('native', { ident: text('expected_package') }),
+  phone_press_key: plain('native', { ident: text('key') }),
 }
 
 /**
