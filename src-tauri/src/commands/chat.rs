@@ -1662,8 +1662,8 @@ async fn chat_inner(
         // the least `do_compact` can split: something to summarise and an
         // anchor to keep — counted the way it counts them, without the frozen
         // context rows (memory, checklist, catalogs, tool notices) it lifts
-        // aside. Counting those, one question and answer plus a catalog row
-        // looked splittable, and the attempt failed and tripped the breaker.
+        // aside. Counting those, a lone question plus two context rows looked
+        // splittable, and the attempt failed and tripped the breaker.
         if budget.needs_compact() && compaction_can_split(&ctx.path) {
             services
                 .events
