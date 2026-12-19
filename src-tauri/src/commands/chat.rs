@@ -1635,8 +1635,12 @@ async fn chat_inner(
         // `keep_recent` is a token budget now, so the old "more than twice the
         // kept message count" guard no longer describes anything. Two rows is
         // the least `do_compact` can split: something to summarise and an
-        // anchor to keep.
-        if budget.needs_compact() && ctx.path.len() > 2 {
+        // anchor to keep — counted the way it counts them, without the frozen
+        // context rows (memory, checklist, catalogs, tool notices) it lifts
+        // aside. Counting those, one question and answer plus a catalog row
+        // looked splittable, and the attempt failed and tripped the breaker.
+        let splittable = ctx.path.iter().filter(|m| m.role != "context").count();
+        if budget.needs_compact() && splittable > 2 {
             services
                 .events
                 .emit_compact_start(&CompactStartEvent {

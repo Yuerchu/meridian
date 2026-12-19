@@ -215,10 +215,42 @@ pub async fn list_mcp_servers(app: tauri::AppHandle) -> Result<McpServerListResp
     list_mcp_servers_with_services(&services).await
 }
 
+/// The longest server name whose tools can still be declared: every tool is
+/// sent as `mcp__<server>__<tool>`, and a declaration is at most 64
+/// characters (`agent::tool_names`), so a long server name leaves no room.
+const MAX_MCP_SERVER_NAME: usize = 32;
+
+/// Refuse a server name whose tools no provider would accept. Spaces and
+/// punctuation are fine — they become `_` in the tool name — but a letter
+/// outside ASCII survives into it, and every provider refuses that name, so
+/// the turn would offer none of the server's tools. Refused here, where the
+/// user can still pick another name, rather than at the turn, where the tools
+/// would silently be missing.
+fn validate_mcp_server_name(name: &str) -> Result<(), String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("MCP server name must not be empty".into());
+    }
+    if trimmed.chars().any(|c| c.is_alphanumeric() && !c.is_ascii()) {
+        return Err(format!(
+            "MCP server name `{trimmed}` contains letters outside ASCII; its tools could not be offered to any \
+             provider. Use English letters, digits, spaces, `-` or `_`."
+        ));
+    }
+    if trimmed.chars().count() > MAX_MCP_SERVER_NAME {
+        return Err(format!(
+            "MCP server name `{trimmed}` is longer than {MAX_MCP_SERVER_NAME} characters; its tool names would \
+             not fit what providers accept."
+        ));
+    }
+    Ok(())
+}
+
 async fn create_mcp_server_with_services(
     services: &Services,
     request: McpServerCreateRequest,
 ) -> Result<McpServerInfoResponse, String> {
+    validate_mcp_server_name(&request.name)?;
     let now = now_ms();
     let env = request.env.0;
     let headers = request.headers.0;
@@ -277,6 +309,9 @@ async fn update_mcp_server_with_services(
     services: &Services,
     request: McpServerUpdateRequest,
 ) -> Result<McpServerInfoResponse, String> {
+    if let Some(name) = request.name.as_deref() {
+        validate_mcp_server_name(name)?;
+    }
     let env_patch = request.env;
     let headers_patch = request.headers;
 
@@ -766,7 +801,11 @@ pub async fn list_tools(app: tauri::AppHandle) -> Result<McpToolListResponse, St
         .collect();
 
     for t in mcp_tools.iter() {
-        if !services.mcp.is_tool_enabled(&t.server_id, &t.name) {
+        // A tool whose name no provider accepts is never offered to a turn
+        // (`agent::tool_set`), so it is not offered for selection either.
+        if !services.mcp.is_tool_enabled(&t.server_id, &t.name)
+            || !meridian_core::agent::tool_names::is_valid_wire_name(&t.qualified_name)
+        {
             continue;
         }
         result.push(McpToolInfoResponse {
@@ -810,6 +849,72 @@ mod response_contract_tests {
             "name": "x", "description": "", "source": "builtin", "future": true
         });
         assert!(serde_json::from_value::<McpToolInfoResponse>(unknown_field).is_err());
+    }
+
+    #[test]
+    fn a_server_name_whose_tools_could_not_be_offered_is_refused() {
+        assert!(validate_mcp_server_name("Demo MCP").is_ok());
+        assert!(validate_mcp_server_name("my-server_2").is_ok());
+        assert!(validate_mcp_server_name("文档").is_err());
+        assert!(validate_mcp_server_name("docs 文档").is_err());
+        assert!(validate_mcp_server_name("   ").is_err());
+        assert!(validate_mcp_server_name(&"a".repeat(MAX_MCP_SERVER_NAME)).is_ok());
+        assert!(validate_mcp_server_name(&"a".repeat(MAX_MCP_SERVER_NAME + 1)).is_err());
+    }
+
+    #[tokio::test]
+    async fn creating_or_renaming_a_server_to_an_undeclarable_name_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let services = meridian_core::services::bare_services(dir.path()).await;
+        let refused = create_mcp_server_with_services(
+            &services,
+            serde_json::from_value(serde_json::json!({
+                "name": "文档",
+                "transport_type": "stdio",
+                "command": "npx",
+                "args": [],
+                "env": null,
+                "url": null,
+                "headers": null
+            }))
+            .unwrap(),
+        )
+        .await;
+        assert!(refused.is_err());
+        assert!(
+            mcp_server_ops::list(&services.db).await.unwrap().is_empty(),
+            "nothing was written"
+        );
+
+        let created = create_mcp_server_with_services(
+            &services,
+            serde_json::from_value(serde_json::json!({
+                "name": "docs",
+                "transport_type": "stdio",
+                "command": "npx",
+                "args": [],
+                "env": null,
+                "url": null,
+                "headers": null
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let renamed = update_mcp_server_with_services(
+            &services,
+            serde_json::from_value(serde_json::json!({ "id": created.id, "name": "文档" })).unwrap(),
+        )
+        .await;
+        assert!(renamed.is_err());
+        assert_eq!(
+            mcp_server_ops::get(&services.db, &created.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .name,
+            "docs"
+        );
     }
 
     #[tokio::test]
