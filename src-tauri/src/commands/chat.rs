@@ -1461,6 +1461,9 @@ async fn chat_inner(
     let deferred_tools = turn.deferred_tools;
     let approval_policies = turn.approval_policies;
     let review_policy_addenda = turn.review_policy_addenda;
+    // Sent as frozen context rows by the loop itself, ahead of the first
+    // request, when they differ from what the conversation already holds.
+    let catalogs = turn.catalogs;
     let request_approve_tools: std::collections::HashSet<String> = approval_policies
         .iter()
         .filter(|(_, policy)| **policy == meridian_core::agent::hooks::ToolApprovalPolicy::RequestApprove)
@@ -2081,6 +2084,7 @@ async fn chat_inner(
         },
         engine::TurnSetup {
             trigger,
+            catalogs,
             provider: &*provider,
             // Cloned because the title request below reuses the model, and it
             // runs after the turn rather than inside it.

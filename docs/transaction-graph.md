@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：290
+- 事务根（非测试）：294
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -15,7 +15,7 @@
 
 ## ops 模块的事务连通分量
 
-- 31 个：acp_context_delivery acp_session acp_session_notice assistant audit background_task board_task board_task_review cached_model composer_draft conversation dream mcp_server memory message message_context_item model_config model_price model_profile plan plan_review preference project provider queue queued_prompt_context_item remote_agent_session skill_binding todo turn usage
+- 32 个：acp_context_delivery acp_session acp_session_notice assistant audit background_task board_task board_task_review cached_model composer_draft conversation conversation_tool dream mcp_server memory message message_context_item model_config model_price model_profile plan plan_review preference project provider queue queued_prompt_context_item remote_agent_session skill_binding todo turn usage
 - 1 个：acp_agent
 - 1 个：custom_tool
 - 1 个：journal
@@ -75,6 +75,8 @@
 | `src-tauri/crates/core/src/agent/engine/transcript.rs` › `splice_tool_result` | sea-write | message |
 | `src-tauri/crates/core/src/agent/engine/transcript.rs` › `write_steering_as` | sea-write | audit, memory, message, model_config, model_profile, provider |
 | `src-tauri/crates/core/src/agent/engine/transitions.rs` › `store_mode` | sea-write | conversation |
+| `src-tauri/crates/core/src/agent/engine/turn.rs` › `freeze_catalogs` | sea-read | conversation, message |
+| `src-tauri/crates/core/src/agent/engine/turn.rs` › `freeze_catalogs` | sea-write | message |
 | `src-tauri/crates/core/src/agent/interrupted.rs` › `confirm_delivered` | sea-write | turn |
 | `src-tauri/crates/core/src/agent/interrupted.rs` › `load_block` | sea-read | turn |
 | `src-tauri/crates/core/src/agent/memory_context.rs` › `persist_context_row` | sea-write | message |
@@ -89,7 +91,9 @@
 | `src-tauri/crates/core/src/agent/skills.rs` › `seed_builtin_bindings` | sea-write | preference, skill_binding |
 | `src-tauri/crates/core/src/agent/skills.rs` › `sync_index` | sea-write | skill |
 | `src-tauri/crates/core/src/agent/sub_agent_runner.rs` › `open_conversation` | sea-write | audit, conversation, memory, message, model_config, model_profile, provider, turn |
+| `src-tauri/crates/core/src/agent/sub_agent_runner.rs` › `resolve_model` | sea-read | cached_model, model_config, provider |
 | `src-tauri/crates/core/src/agent/todo_context.rs` › `plan_todo_injection` | sea-read | todo |
+| `src-tauri/crates/core/src/agent/tool_set.rs` › `reconcile` | sea-write | conversation, conversation_tool, message |
 | `src-tauri/crates/core/src/agent/turn_config.rs` › `resolve_on` | sea-read | plan, plan_review, skill_binding |
 | `src-tauri/crates/core/src/agent/turn_record.rs` › `begin_triggered` | sea-write | turn |
 | `src-tauri/crates/core/src/agent/turn_record.rs` › `finish` | sea-write | turn |
