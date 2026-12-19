@@ -91,6 +91,13 @@ async fn load_message_context_items(
         .map_err(|e| e.to_string())
 }
 
+/// Whether `do_compact` has anything to split: two rows it counts — something
+/// to summarise and an anchor to keep — not counting the frozen context rows
+/// (memory, checklist, catalogs, tool notices) it lifts aside.
+fn compaction_can_split(path: &[meridian_core::db::entity::message::Model]) -> bool {
+    path.iter().filter(|m| m.role != "context").count() >= 2
+}
+
 /// `trailing_with_memory` plus the `@` references and `!` results attached to
 /// this message, spliced in right after it — where the stored context items are
 /// replayed from on the next turn.
@@ -623,9 +630,27 @@ pub async fn stop_chat(app: tauri::AppHandle, request: ChatStopRequest) -> Resul
 
 #[cfg(test)]
 mod command_contract_tests {
-    use super::{ChatStartRequest, ChatStopRequest, select_turn_setting};
+    use super::{ChatStartRequest, ChatStopRequest, compaction_can_split, select_turn_setting};
     use meridian_core::turn::TurnOrigin;
     use serde_json::json;
+
+    /// Counted as `do_compact` counts: one question and answer can be split
+    /// whatever frozen context sits between them, and a lone question cannot.
+    #[test]
+    fn compaction_counts_only_the_rows_it_can_split() {
+        let row = |id: &str, role: &str| meridian_core::db::sea::ops::message::new_row(id, "c1", role, "x", 1);
+        assert!(compaction_can_split(&[
+            row("u", "user"),
+            row("k", "context"),
+            row("a", "assistant")
+        ]));
+        assert!(compaction_can_split(&[row("u", "user"), row("a", "assistant")]));
+        assert!(!compaction_can_split(&[
+            row("u", "user"),
+            row("k", "context"),
+            row("m", "context")
+        ]));
+    }
 
     fn chat_request() -> serde_json::Value {
         json!({
@@ -1461,6 +1486,9 @@ async fn chat_inner(
     let deferred_tools = turn.deferred_tools;
     let approval_policies = turn.approval_policies;
     let review_policy_addenda = turn.review_policy_addenda;
+    // Sent as frozen context rows by the loop itself, ahead of the first
+    // request, when they differ from what the conversation already holds.
+    let catalogs = turn.catalogs;
     let request_approve_tools: std::collections::HashSet<String> = approval_policies
         .iter()
         .filter(|(_, policy)| **policy == meridian_core::agent::hooks::ToolApprovalPolicy::RequestApprove)
@@ -1632,8 +1660,11 @@ async fn chat_inner(
         // `keep_recent` is a token budget now, so the old "more than twice the
         // kept message count" guard no longer describes anything. Two rows is
         // the least `do_compact` can split: something to summarise and an
-        // anchor to keep.
-        if budget.needs_compact() && ctx.path.len() > 2 {
+        // anchor to keep — counted the way it counts them, without the frozen
+        // context rows (memory, checklist, catalogs, tool notices) it lifts
+        // aside. Counting those, a lone question plus two context rows looked
+        // splittable, and the attempt failed and tripped the breaker.
+        if budget.needs_compact() && compaction_can_split(&ctx.path) {
             services
                 .events
                 .emit_compact_start(&CompactStartEvent {
@@ -2081,6 +2112,7 @@ async fn chat_inner(
         },
         engine::TurnSetup {
             trigger,
+            catalogs,
             provider: &*provider,
             // Cloned because the title request below reuses the model, and it
             // runs after the turn rather than inside it.

@@ -214,6 +214,21 @@ A new decision about one subsystem goes into that subsystem's file.
   `trim_to_context_limit` now runs only as the emergency floor beneath
   compaction, and `prune_tool_results` is gated on the history being over half
   the window.)
+  Tool definitions are frozen the same way (`agent::tool_set`, the
+  `conversation_tools` ledger): a tool that goes away or changes its
+  description is a notice row, never an edit to a declaration, and so is a
+  new tool once the epoch has tool search to find it with; the skill and
+  sub-agent catalogs are context rows rather than text inside `load_skill` /
+  `run_agent`. Everything else declares the set afresh as a new epoch, with a
+  reset notice where older notices are still in view: a new tool in an epoch
+  without search, a changed parameter schema, no tools at all, notices hidden
+  by compaction, and a different mode, projection or wire shape. A fresh
+  epoch can invalidate the cached prefix, and Anthropic strips earlier
+  thinking when the prefix digest no longer matches. Still
+  violating, and tracked: a mode switch replaces the system prompt
+  (`replace_system_prompt`, item 4.2); and appending a deferred declaration
+  changes Anthropic's `prefix_digest`, so earlier thinking is stripped until
+  item 1.2 settles how additions reach that wire.
 - **Memory is frozen into the history, then only what changed is sent.** The
   block used to be rebuilt every turn and injected *between* the history and the
   new message without ever being stored — so each turn's payload diverged from
