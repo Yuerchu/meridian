@@ -237,7 +237,9 @@ fn validate_mcp_server_name(name: &str) -> Result<(), String> {
              provider. Use English letters, digits, spaces, `-` or `_`."
         ));
     }
-    if trimmed.chars().count() > MAX_MCP_SERVER_NAME {
+    // The stored name, not the trimmed one: leading and trailing spaces become
+    // `_` in the tool name and take room like anything else.
+    if name.chars().count() > MAX_MCP_SERVER_NAME {
         return Err(format!(
             "MCP server name `{trimmed}` is longer than {MAX_MCP_SERVER_NAME} characters; its tool names would \
              not fit what providers accept."
@@ -860,6 +862,10 @@ mod response_contract_tests {
         assert!(validate_mcp_server_name("   ").is_err());
         assert!(validate_mcp_server_name(&"a".repeat(MAX_MCP_SERVER_NAME)).is_ok());
         assert!(validate_mcp_server_name(&"a".repeat(MAX_MCP_SERVER_NAME + 1)).is_err());
+        assert!(
+            validate_mcp_server_name(&format!(" {}", "a".repeat(MAX_MCP_SERVER_NAME))).is_err(),
+            "padding counts: it is stored, and becomes `_`"
+        );
     }
 
     #[tokio::test]

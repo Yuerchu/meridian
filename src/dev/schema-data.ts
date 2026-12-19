@@ -1533,7 +1533,7 @@ const RAW_TABLES: RawTable[] = [
     title: '会话已声明的工具（逐字节冻结）',
     mig: 30,
     show: ['conversation_id', 'epoch', 'seq', 'wire_name', 'is_deferred'],
-    note: '发给模型的工具定义按 <code>seq</code> 顺序记在这里，之后永不改写。在有工具搜索的一代里，新工具追加到末尾且必须 deferred，移除和描述变化靠冻结的 <code>role="context"</code> 通知行表达（<code>tools|&lt;epoch&gt;|add/remove/update|&lt;name&gt;</code>）；其余变化（没有搜索时出现新工具、参数 schema 变化、工具清空、通知被压缩藏起、模式/投影/wire 形态变化）都开新一代整套重新声明。',
+    note: '发给模型的工具定义按 <code>seq</code> 顺序记在这里，之后永不改写。移除和描述变化靠冻结的 <code>role="context"</code> 通知行表达（<code>tools|&lt;epoch&gt;|remove/update|&lt;name&gt;</code>）；有工具搜索的一代里，新工具也追加到末尾、必须 deferred，并写 <code>add</code> 通知。其余变化（没有搜索时出现新工具、参数 schema 变化、工具清空、通知被压缩藏起、模式/投影/wire 形态变化）开新一代整套重新声明，可能让缓存前缀失效，Anthropic 在摘要对不上时会丢弃之前的 thinking。',
     cols: [
       [
         'conversation_id',

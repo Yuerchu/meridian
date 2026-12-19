@@ -215,15 +215,16 @@ A new decision about one subsystem goes into that subsystem's file.
   compaction, and `prune_tool_results` is gated on the history being over half
   the window.)
   Tool definitions are frozen the same way (`agent::tool_set`, the
-  `conversation_tools` ledger): within an epoch that has tool search, a tool
-  that appears, goes away or changes its description is a notice row, never
-  an edit to a declaration, and the skill and sub-agent catalogs are context
-  rows rather than text inside `load_skill` / `run_agent`. Everything else
-  declares the set afresh as a new epoch, with a reset notice where older
-  notices are still in view: the first tool in an epoch without search, a
-  changed parameter schema, no tools at all, notices hidden by compaction,
-  and a different mode, projection or wire shape. A fresh epoch is a full
-  `tools[]` cache miss, and on Anthropic it strips earlier thinking. Still
+  `conversation_tools` ledger): a tool that goes away or changes its
+  description is a notice row, never an edit to a declaration, and so is a
+  new tool once the epoch has tool search to find it with; the skill and
+  sub-agent catalogs are context rows rather than text inside `load_skill` /
+  `run_agent`. Everything else declares the set afresh as a new epoch, with a
+  reset notice where older notices are still in view: a new tool in an epoch
+  without search, a changed parameter schema, no tools at all, notices hidden
+  by compaction, and a different mode, projection or wire shape. A fresh
+  epoch can invalidate the cached prefix, and Anthropic strips earlier
+  thinking when the prefix digest no longer matches. Still
   violating, and tracked: a mode switch replaces the system prompt
   (`replace_system_prompt`, item 4.2); and appending a deferred declaration
   changes Anthropic's `prefix_digest`, so earlier thinking is stripped until

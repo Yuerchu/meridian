@@ -91,6 +91,13 @@ async fn load_message_context_items(
         .map_err(|e| e.to_string())
 }
 
+/// Whether `do_compact` has anything to split: two rows it counts — something
+/// to summarise and an anchor to keep — not counting the frozen context rows
+/// (memory, checklist, catalogs, tool notices) it lifts aside.
+fn compaction_can_split(path: &[meridian_core::db::entity::message::Model]) -> bool {
+    path.iter().filter(|m| m.role != "context").count() >= 2
+}
+
 /// `trailing_with_memory` plus the `@` references and `!` results attached to
 /// this message, spliced in right after it — where the stored context items are
 /// replayed from on the next turn.
@@ -623,9 +630,27 @@ pub async fn stop_chat(app: tauri::AppHandle, request: ChatStopRequest) -> Resul
 
 #[cfg(test)]
 mod command_contract_tests {
-    use super::{ChatStartRequest, ChatStopRequest, select_turn_setting};
+    use super::{ChatStartRequest, ChatStopRequest, compaction_can_split, select_turn_setting};
     use meridian_core::turn::TurnOrigin;
     use serde_json::json;
+
+    /// Counted as `do_compact` counts: one question and answer can be split
+    /// whatever frozen context sits between them, and a lone question cannot.
+    #[test]
+    fn compaction_counts_only_the_rows_it_can_split() {
+        let row = |id: &str, role: &str| meridian_core::db::sea::ops::message::new_row(id, "c1", role, "x", 1);
+        assert!(compaction_can_split(&[
+            row("u", "user"),
+            row("k", "context"),
+            row("a", "assistant")
+        ]));
+        assert!(compaction_can_split(&[row("u", "user"), row("a", "assistant")]));
+        assert!(!compaction_can_split(&[
+            row("u", "user"),
+            row("k", "context"),
+            row("m", "context")
+        ]));
+    }
 
     fn chat_request() -> serde_json::Value {
         json!({
@@ -1639,8 +1664,7 @@ async fn chat_inner(
         // context rows (memory, checklist, catalogs, tool notices) it lifts
         // aside. Counting those, one question and answer plus a catalog row
         // looked splittable, and the attempt failed and tripped the breaker.
-        let splittable = ctx.path.iter().filter(|m| m.role != "context").count();
-        if budget.needs_compact() && splittable > 2 {
+        if budget.needs_compact() && compaction_can_split(&ctx.path) {
             services
                 .events
                 .emit_compact_start(&CompactStartEvent {
