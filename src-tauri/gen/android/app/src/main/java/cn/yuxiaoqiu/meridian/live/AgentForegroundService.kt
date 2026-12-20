@@ -203,10 +203,10 @@ class AgentForegroundService : Service() {
       }
     }
 
-    fun stop(context: Context) {
+    fun stop(context: Context): Boolean {
       turnActive = false
       latestNotification = null
-      if (!isRunning) return
+      if (!isRunning) return true
       if (mediaProjectionHeld) {
         // Keep the foreground service alive for the user's active MediaProjection
         // grant, updating the notification to reflect projection-only standby.
@@ -217,9 +217,10 @@ class AgentForegroundService : Service() {
           context.startService(intent)
         } catch (_: Throwable) {
         }
-        return
+        return false
       }
       context.stopService(Intent(context, AgentForegroundService::class.java))
+      return true
     }
   }
 }

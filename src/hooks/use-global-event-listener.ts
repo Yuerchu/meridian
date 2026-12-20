@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { api } from '@/api'
+import { usePlatform } from '@/hooks/use-platform'
 import { isUnprompted } from '@/lib/turn-trigger'
 import { parseChatStreamEvent } from '@/lib/chat-stream-event'
 import { listen } from '@/lib/transport'
@@ -100,6 +101,10 @@ async function trySendNotification(title: string, body: string) {
 }
 
 export function useGlobalEventListener() {
+  const platform = usePlatform()
+  const isAndroidRef = useRef(platform === 'android')
+  isAndroidRef.current = platform === 'android'
+
   useEffect(() => {
     const chatStreamUnlisten = listen('chat-stream', (event) => {
       const p = parseChatStreamEvent(event.payload)
@@ -227,7 +232,10 @@ export function useGlobalEventListener() {
               }
             : undefined,
         )
-        if (shouldNotify(convId)) {
+        // On Android, `AndroidLiveUpdateSink` posts the native actionable
+        // approval/question banner + Live Update directly from Rust; skip the
+        // plain Tauri plugin notification to avoid duplicate OS notifications.
+        if (shouldNotify(convId) && !isAndroidRef.current) {
           const toolName = isAskTool(p.tool_name) ? 'Question' : p.tool_name
           trySendNotification(getConversationTitle(convId), `Action required: ${toolName}`)
         }

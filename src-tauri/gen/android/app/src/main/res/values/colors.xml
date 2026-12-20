@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
+    <!-- Yuerchu UI / Meridian brand palette -->
+    <color name="yuerchu_ink">#FF0A0A0A</color>
+    <color name="yuerchu_accent">#FF2B7FFF</color>
+    <color name="yuerchu_accent_dark">#FF51A2FF</color>
+    <color name="yuerchu_warning">#FFFE9A00</color>
+    <color name="yuerchu_danger">#FFE7000B</color>
+    <color name="meridian_brand_bg">#FF1C2230</color>
+    <color name="meridian_brand_ring">#FF8FB4FF</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

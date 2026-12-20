@@ -189,7 +189,13 @@ class MainActivity : TauriActivity() {
 
   override fun onResume() {
     super.onResume()
+    cn.yuxiaoqiu.meridian.live.LiveInteractionStore.isMainActivityForeground = true
     nativeOnActivityResumed()
+  }
+
+  override fun onPause() {
+    cn.yuxiaoqiu.meridian.live.LiveInteractionStore.isMainActivityForeground = false
+    super.onPause()
   }
 
   override fun onDestroy() {
