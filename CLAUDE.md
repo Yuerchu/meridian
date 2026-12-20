@@ -226,11 +226,13 @@ A new decision about one subsystem goes into that subsystem's file.
   epoch can invalidate the cached prefix, and Anthropic strips earlier
   thinking when the prefix digest no longer matches. An appended deferred
   declaration is not such a change: Anthropic's prefix check leaves out a
-  deferred tool nothing has referred to, and so does the local digest
-  (`v2:`, which counts only deferred tools some `tool_reference` or
-  `tool_use` in the request names). Still conservative: a reference
-  anywhere in the request counts for every block, so the first use of a
-  tool appended after some thinking strips that thinking once — whether
+  deferred tool nothing has referred to, and so does the local digest for
+  blocks recorded since it learned to (`v2:`, which counts only deferred
+  tools some `tool_reference` or `tool_use` in the request names; an older
+  bare digest still counts every tool, so its thinking goes once). Still
+  conservative: a reference anywhere in the request counts for every block,
+  so the first reference to a tool appended after some thinking — a search
+  finding it is enough — strips that thinking once. Whether
   the API judges each block by its own prefix is untested (no Anthropic
   credentials; experiment E3 in the 1.2 plan). Mid-conversation tool
   changes (`tool_addition` / `tool_removal`) are still beta and not used;
@@ -243,13 +245,17 @@ A new decision about one subsystem goes into that subsystem's file.
   Compaction is the one sanctioned cut in a conversation, and every cut is
   paid for twice: the summary request reads the whole history, and the
   requests after it start from a prefix nobody has cached. So:
-  - **The summary request reuses the live prefix.** Same `system`, `tools`,
-    parameters, cache key and earlier messages, byte for byte, with the
-    instruction appended at the end — what `do_compact_with_warm_cache`
-    does on cache expiry. Re-rendering the history into a new transcript for
-    the summariser pays full input price for content the provider already
-    holds. A summary on `auxiliary.model` cannot reuse it at all; that is the
-    trade the preference makes, and it should not be the default.
+  - **The summary request reuses the live prefix.** The same `system`,
+    `tools`, earlier messages and every parameter that shapes the cached
+    prefix (cache key and TTL, thinking, server tools), with the instruction
+    appended at the end — what `do_compact_with_warm_cache` does on cache
+    expiry; only what does not touch the prefix (`max_tokens`, the tail
+    marker, server store) may differ. Re-rendering the history into a new
+    transcript for the summariser pays full input price for content the
+    provider already holds. A summary on `auxiliary.model` (which only
+    `do_compact` reads; unset means the conversation's model) cannot reuse
+    it at all; that is the trade the preference makes, and it should not be
+    the default.
   - **What survives the cut keeps its bytes.** The system prompt and the
     frozen tool declarations stay as they were (compaction opens a new tool
     epoch only when it hides live tool notices), and the kept tail replays
@@ -258,11 +264,17 @@ A new decision about one subsystem goes into that subsystem's file.
   - **Cut rarely, in large steps.** Each compaction invalidates the cache
     from the cut on, and on Anthropic the kept turns' thinking with it — the
     prefix check compares what was sent, and our summary is not the API's.
-    No pre-send estimate of an overflow: an upstream context-overflow error
-    is what triggers it (`agent::stream::is_context_window_error`, decided 2026-12-20).
-  - **Known violators**: `do_compact` and `mid_turn_compact` still re-render
-    the history through `prepare_compact_input`, so their summary request
-    misses the cache entirely.
+    The model profile's compaction threshold is what triggers it, before a
+    turn and between rounds; an upstream context-overflow error
+    (`agent::stream::is_context_window_error`) is the recovery when the
+    threshold was not enough. Nothing more is guessed ahead of sending:
+    estimating the rows the engine is about to append was considered and
+    refused (2026-12-20) — an overflow it would have caught is already
+    handled by that error.
+  - **Known violators**: `do_compact` and `mid_turn_compact` re-render the
+    part they summarise into a transcript of their own
+    (`prepare_compact_input` / `prepare_chat_compact_input`), so their
+    summary request cannot reuse the live conversation's prefix.
 - **Memory is frozen into the history, then only what changed is sent.** The
   block used to be rebuilt every turn and injected *between* the history and the
   new message without ever being stored — so each turn's payload diverged from
