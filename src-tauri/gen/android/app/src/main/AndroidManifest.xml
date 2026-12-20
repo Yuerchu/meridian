@@ -98,6 +98,22 @@
           android:name=".live.ApprovalActionReceiver"
           android:exported="false" />
 
+        <!-- Translucent non-interrupting Yuerchu UI overlay launched from Live
+             Update / approval / question notifications without switching the
+             user into fullscreen MainActivity. Also compatible with Android
+             Bubbles (allowEmbedded + resizeableActivity). -->
+        <activity
+          android:name=".live.QuickInteractActivity"
+          android:theme="@style/Theme.Meridian.QuickOverlay"
+          android:exported="false"
+          android:taskAffinity=""
+          android:excludeFromRecents="true"
+          android:launchMode="singleInstance"
+          android:windowSoftInputMode="adjustResize"
+          android:allowEmbedded="true"
+          android:resizeableActivity="true"
+          android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode" />
+
         <!-- Phone Use Accessibility Service (opt-in via Android Settings).
              Must be exported="true" so system_server can bind it; guarded by
              BIND_ACCESSIBILITY_SERVICE so third-party apps cannot bind it. -->
