@@ -224,11 +224,60 @@ A new decision about one subsystem goes into that subsystem's file.
   without search, a changed parameter schema, no tools at all, notices hidden
   by compaction, and a different mode, projection or wire shape. A fresh
   epoch can invalidate the cached prefix, and Anthropic strips earlier
-  thinking when the prefix digest no longer matches. Still
+  thinking when the prefix digest no longer matches. An appended deferred
+  declaration is not such a change: Anthropic's prefix check leaves out a
+  deferred tool nothing has referred to, and so does the local digest for
+  blocks recorded since it learned to (`v2:`, which counts only deferred
+  tools some `tool_reference` or `tool_use` in the request names; an older
+  bare digest still counts every tool, so its thinking goes once). Still
+  conservative: a reference anywhere in the request counts for every block,
+  so the first reference to a tool appended after some thinking — a search
+  finding it is enough — strips that thinking once. Whether
+  the API judges each block by its own prefix is untested (no Anthropic
+  credentials; experiment E3 in the 1.2 plan). Mid-conversation tool
+  changes (`tool_addition` / `tool_removal`) are still beta and not used;
+  OpenAI's `allowed_tools` cannot list `tool_search` (tested), so neither
+  is a notice's rendering — every provider gets the text notice. Still
   violating, and tracked: a mode switch replaces the system prompt
-  (`replace_system_prompt`, item 4.2); and appending a deferred declaration
-  changes Anthropic's `prefix_digest`, so earlier thinking is stripped until
-  item 1.2 settles how additions reach that wire.
+  (`replace_system_prompt`, item 4.2; GA mid-conversation `role:"system"`
+  messages are the way out).
+- **Compaction spends the cache it is about to discard, and runs rarely.**
+  Compaction is the one sanctioned cut in a conversation, and every cut is
+  paid for twice: the summary request processes the history it summarises,
+  and the first request after the cut rebuilds the cache from the summary
+  on. So:
+  - **The summary request reuses the live prefix.** The same `system`,
+    `tools`, earlier messages and every parameter that shapes the cached
+    prefix (cache key and TTL, thinking, server tools), with the instruction
+    appended at the end — what `do_compact_with_warm_cache` does on cache
+    expiry; only what does not touch the prefix (`max_tokens`, the tail
+    marker, server store) may differ. Re-rendering the history into a new
+    transcript for the summariser pays full input price for content the
+    provider already holds. A summary on `auxiliary.model` (of the
+    compaction paths only `do_compact` reads it; unset means the
+    conversation's model) cannot reuse it at all; that is the trade the
+    preference makes, and it should not be the default.
+  - **What survives the cut keeps its bytes.** The system prompt and the
+    frozen tool declarations stay as they were (compaction opens a new tool
+    epoch only when it hides live tool notices), and the kept tail replays
+    as stored, so the new prefix differs from the old one only from the
+    summary on.
+  - **Cut rarely, in large steps.** Each compaction invalidates the cache
+    from the cut on, and on Anthropic the kept turns' thinking with it — the
+    prefix check compares what was sent, and our summary is not the API's.
+    The model profile's compaction threshold is what triggers it, before a
+    turn and between rounds. Two recoveries sit under it: once a round's
+    prompt is assembled it is estimated again, and too little room left for
+    a reply compacts before sending (`MIN_REPLY_TOKENS`); an upstream
+    context-overflow error (`agent::stream::is_context_window_error`) does
+    the same after. What is not done is forecasting the rows the engine is
+    about to append before it appends them — considered and refused
+    (2026-12-20), since an overflow it would have caught lands in one of
+    those two.
+  - **Known violators**: `do_compact` and `mid_turn_compact` re-render the
+    part they summarise into a transcript of their own
+    (`prepare_compact_input` / `prepare_chat_compact_input`), so their
+    summary request cannot reuse the live conversation's prefix.
 - **Memory is frozen into the history, then only what changed is sent.** The
   block used to be rebuilt every turn and injected *between* the history and the
   new message without ever being stored — so each turn's payload diverged from
