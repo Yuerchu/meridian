@@ -39,8 +39,8 @@ fn decide(app: &tauri::AppHandle, approval_id: &str, decision: ApprovalDecision)
 }
 
 /// Resolve an approval from a non-WebView surface (e.g. Android Live Update
-/// notification BroadcastReceiver) using the same atomic `ApprovalWaiters`
-/// ownership rule as `submit_approval_decision`.
+/// notification BroadcastReceiver or QuickInteractActivity) using the same
+/// atomic `ApprovalWaiters` ownership rule as `submit_approval_decision`.
 #[cfg(target_os = "android")]
 pub(crate) fn resolve_live_approval(
     app: &tauri::AppHandle,
@@ -50,7 +50,21 @@ pub(crate) fn resolve_live_approval(
     use crate::live_updates::LiveApprovalAction;
 
     let services = app.services();
-    let entry = services.approvals.claim(approval_id);
+    let entry = {
+        let mut map = services.approvals.lock();
+        if let Some(existing) = map.get(approval_id)
+            && crate::live_updates::is_question_tool(&existing.tool_name)
+            && !matches!(action, LiveApprovalAction::Deny)
+        {
+            tracing::warn!(
+                approval_id,
+                tool = %existing.tool_name,
+                "refused non-response live approval action on question tool"
+            );
+            return Err("question tools require a response payload, not an approval decision".to_string());
+        }
+        map.remove(approval_id)
+    };
     crate::live_updates::notify_approval_resolved(approval_id);
     let Some(pending) = entry else {
         tracing::warn!(approval_id, "live approval action targeted an already-settled request");
@@ -97,6 +111,31 @@ pub(crate) fn resolve_live_approval(
     pending
         .sender
         .send(decision)
+        .map_err(|_| "that turn is no longer waiting for an answer".to_string())
+}
+
+/// Submit a structured `ask_user` / question response JSON from a non-WebView
+/// Android surface (notification RemoteInput direct reply or
+/// `QuickInteractActivity`).
+#[cfg(target_os = "android")]
+pub(crate) fn resolve_live_response(
+    app: &tauri::AppHandle,
+    approval_id: &str,
+    response_json: String,
+) -> Result<(), String> {
+    let services = app.services();
+    let entry = services.approvals.claim(approval_id);
+    crate::live_updates::notify_approval_resolved(approval_id);
+    let Some(pending) = entry else {
+        tracing::warn!(
+            approval_id,
+            "live question response targeted an already-settled request"
+        );
+        return Err("that request is no longer waiting for an answer".to_string());
+    };
+    pending
+        .sender
+        .send(ApprovalDecision::Response(response_json))
         .map_err(|_| "that turn is no longer waiting for an answer".to_string())
 }
 

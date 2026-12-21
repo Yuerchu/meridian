@@ -24,11 +24,15 @@ const mocks = vi.hoisted(() => {
       sessions: {},
     },
     runningCounts: vi.fn(() => Promise.resolve([{ conversation_id: 'conversation-1', running: 1 }])),
+    getPlatform: vi.fn(() => Promise.resolve('windows' as const)),
   }
 })
 
 vi.mock('@/api', () => ({
-  api: { backgroundTasks: { listCounts: mocks.runningCounts } },
+  api: {
+    backgroundTasks: { listCounts: mocks.runningCounts },
+    platform: { getInfo: mocks.getPlatform },
+  },
 }))
 
 vi.mock('@/lib/transport', () => ({
@@ -216,6 +220,35 @@ describe('global user-command events', () => {
     } as const
 
     act(() => listener?.({ payload: approved }))
+    expect(sendNotification).not.toHaveBeenCalled()
+    focus.mockRestore()
+  })
+
+  it('suppresses duplicate Tauri approval notifications on Android where native Live Updates own them', async () => {
+    vi.resetModules()
+    mocks.getPlatform.mockResolvedValueOnce('android')
+    vi.mocked(isPermissionGranted).mockResolvedValue(true)
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    const { useGlobalEventListener: freshHook } = await import('./use-global-event-listener')
+    renderHook(() => freshHook())
+    await waitFor(() => expect(mocks.getPlatform).toHaveBeenCalled())
+    const listener = mocks.listeners.get('chat-stream')
+    act(() =>
+      listener?.({
+        payload: {
+          type: 'tool_approval_req',
+          approval_id: 'approval-android-1',
+          call_id: 'call-android-1',
+          tool_name: 'ask_user',
+          arguments: '{}',
+          message_id: 'message-1',
+          conversation_id: 'conversation-1',
+          delegation: null,
+          retry: null,
+          asked_at: 1_700_000_000_000,
+        },
+      }),
+    )
     expect(sendNotification).not.toHaveBeenCalled()
     focus.mockRestore()
   })

@@ -12,6 +12,9 @@ object LiveUpdateBridge {
   external fun nativeResolveApproval(approvalId: String, action: String)
 
   @JvmStatic
+  external fun nativeRespondApproval(approvalId: String, responseJson: String)
+
+  @JvmStatic
   external fun nativeStopConversation(conversationId: String)
 
   @JvmStatic
@@ -36,24 +39,8 @@ object LiveUpdateBridge {
   }
 
   @JvmStatic
-  fun showApprovalPrompt(
-    context: Context,
-    approvalId: String,
-    conversationId: String,
-    toolName: String,
-    title: String,
-    detail: String,
-    secondaryAction: String,
-  ) {
-    LiveUpdateManager.showApprovalPrompt(
-      context = context,
-      approvalId = approvalId,
-      conversationId = conversationId,
-      toolName = toolName,
-      title = title,
-      detail = detail,
-      secondaryAction = secondaryAction,
-    )
+  fun showApprovalPromptJson(context: Context, payloadJson: String) {
+    LiveUpdateManager.showApprovalPromptJson(context, payloadJson)
   }
 
   @JvmStatic

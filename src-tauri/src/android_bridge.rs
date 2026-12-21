@@ -184,6 +184,27 @@ pub extern "system" fn Java_cn_yuxiaoqiu_meridian_LiveUpdateBridge_nativeResolve
 
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_LiveUpdateBridge_nativeRespondApproval(
+    mut env: JNIEnv,
+    _class: JObject,
+    approval_id: JString,
+    response_json: JString,
+) {
+    let Ok(approval_id): Result<String, _> = env.get_string(&approval_id).map(Into::into) else {
+        return;
+    };
+    let Ok(response_json): Result<String, _> = env.get_string(&response_json).map(Into::into) else {
+        return;
+    };
+    if let Some(app) = crate::APP_HANDLE.get() {
+        if let Err(err) = crate::commands::approval::resolve_live_response(app, &approval_id, response_json) {
+            tracing::debug!(approval_id = %approval_id, error = %err, "live question response did not settle a waiter");
+        }
+    }
+}
+
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_cn_yuxiaoqiu_meridian_LiveUpdateBridge_nativeStopConversation(
     mut env: JNIEnv,
     _class: JObject,

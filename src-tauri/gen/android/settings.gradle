@@ -1,3 +1,4 @@
 include ':app'
+include ':yuerchu-ui-compose'
 
 apply from: 'tauri.settings.gradle'
