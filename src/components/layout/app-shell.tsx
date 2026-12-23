@@ -27,10 +27,12 @@ import { usePlatform } from '@/hooks/use-platform'
 import { usePlanReviewStore } from '@/stores/plan-review-store'
 import { usePlanReviewNavigation } from '@/components/plan-review/navigation'
 import { ApprovalNotifications } from './approval-notifications'
-import { AppSidebar } from './app-sidebar'
+import { AppSidebar, type SessionPickerRequest } from './app-sidebar'
 import { AttachBoardDialog } from './attach-board-dialog'
 import { CHANGES_SPLIT } from './changes-split'
+import { ClaudeSessionPicker } from './claude-session-picker'
 import { CommandPalette } from './command-palette'
+import { RemoteSessionPicker } from './remote-session-picker'
 import {
   HeaderTrailProvider,
   sameHeaderTrailSegments,
@@ -111,6 +113,8 @@ export function AppShell(props: ShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [sessionPicker, setSessionPicker] = useState<SessionPickerRequest | null>(null)
+  const [remotePickerOpen, setRemotePickerOpen] = useState(false)
   const [inboxOpen, setInboxOpen] = useState(false)
   const [settingsHistoryClaimed, setSettingsHistoryClaimed] = useState(true)
   // Local state, not a store field. Its lifetime would be identical either way
@@ -439,6 +443,8 @@ export function AppShell(props: ShellProps) {
               onSelect={(id) => void selectConversation(id)}
               onCreate={createConversation}
               onOpenSearch={() => setPaletteOpen(true)}
+              onOpenRemotePicker={() => setRemotePickerOpen(true)}
+              onOpenSessionPicker={canHostSessions ? setSessionPicker : undefined}
               onDelete={onDelete}
               page={page}
               onOpenBoard={openBoard}
@@ -757,6 +763,28 @@ export function AppShell(props: ShellProps) {
               return true
             }}
           />
+          {sessionPicker && (
+            <ClaudeSessionPicker
+              isOpen
+              onOpenChange={(open) => {
+                if (!open) setSessionPicker(null)
+              }}
+              mode={sessionPicker.mode}
+              conversationId={sessionPicker.conversationId}
+              initialAgentId={sessionPicker.initialAgentId}
+              initialFolder={sessionPicker.initialFolder}
+              projects={projects}
+              onOpenConversation={(id) => void selectConversation(id)}
+            />
+          )}
+          {remotePickerOpen && (
+            <RemoteSessionPicker
+              isOpen
+              onOpenChange={setRemotePickerOpen}
+              onOpenConversation={(id) => void selectConversation(id)}
+              onOpenSettings={() => openSettingsTab('remote_agents')}
+            />
+          )}
           {confirmDialog}
         </LibraryAppShell>
       </div>

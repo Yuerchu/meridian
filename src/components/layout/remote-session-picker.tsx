@@ -12,6 +12,7 @@ import { Spinner } from '@/components/yuerchu-ui/components/spinner/spinner'
 import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
+import { useHistoryLevel } from '@/hooks/use-history-level'
 import { useRelativeTime } from '@/hooks/use-relative-time'
 import type {
   RemoteAgentDescriptorInfoResponse,
@@ -35,6 +36,8 @@ export function RemoteSessionPicker({
 }) {
   const { t } = useTranslation()
   const relative = useRelativeTime()
+
+  useHistoryLevel(isOpen, () => onOpenChange(false))
 
   const [adapters, setAdapters] = useState<RemoteAgentDescriptorInfoResponse[]>([])
   const [adapterKind, setAdapterKind] = useState<string>('')

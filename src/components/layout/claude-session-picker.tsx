@@ -15,6 +15,7 @@ import { FolderOpen, X } from '@keyline-icons/react/two-tone'
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
 import { HostedAgentGlyph } from '@/components/ui/agent-icon'
+import { useHistoryLevel } from '@/hooks/use-history-level'
 import { useRelativeTime } from '@/hooks/use-relative-time'
 import type { AcpAgentInfoResponse, AcpDiscoveredSessionInfoResponse, ProjectInfoResponse } from '@/types'
 import { titleIfTruncated } from '@/lib/truncation'
@@ -51,6 +52,8 @@ export function ClaudeSessionPicker({
 }) {
   const { t } = useTranslation()
   const relative = useRelativeTime()
+
+  useHistoryLevel(isOpen, () => onOpenChange(false))
 
   const [agents, setAgents] = useState<AcpAgentInfoResponse[]>([])
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)

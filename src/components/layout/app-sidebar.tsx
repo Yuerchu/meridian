@@ -51,8 +51,6 @@ import {
   X,
 } from '@keyline-icons/react/two-tone'
 import { ConversationIcon, HostedAgentGlyph } from '@/components/ui/agent-icon'
-import { ClaudeSessionPicker } from './claude-session-picker'
-import { RemoteSessionPicker } from './remote-session-picker'
 
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
@@ -76,6 +74,13 @@ import { RowActionDropdownItems, RowActionsMenu } from './row-actions-menu'
 import { ConversationTime, ConversationTimeSection } from './conversation-time'
 import { useConversationActions, useProjectActions, type RowAction } from './row-actions'
 
+export interface SessionPickerRequest {
+  mode: 'import' | 'attach'
+  conversationId?: string
+  initialAgentId?: string | null
+  initialFolder?: string | null
+}
+
 interface AppSidebarProps {
   conversations: ConversationInfoResponse[]
   activeId: string | null
@@ -85,6 +90,11 @@ interface AppSidebarProps {
   onCreate: (projectId?: string | null) => void | Promise<void>
   /** Open the command palette — the sidebar's search row is its second door. */
   onOpenSearch: () => void
+  /** Open the remote agent session picker (hosted at the shell level so
+   *  dismissing the mobile drawer does not unmount the dialog). */
+  onOpenRemotePicker: () => void
+  /** Open the hosted ACP session import/attach picker at the shell level. */
+  onOpenSessionPicker?: (request: SessionPickerRequest) => void
   /** These four and the two project ones reject when the backend refuses; the
    *  sidebar says so in its footer rather than leaving the click unanswered. */
   onDelete: (id: string) => Promise<void>
@@ -677,6 +687,8 @@ export function AppSidebar({
   onSelect,
   onCreate,
   onOpenSearch,
+  onOpenRemotePicker,
+  onOpenSessionPicker,
   onDelete,
   onRename,
   onTogglePin,
@@ -718,12 +730,6 @@ export function AppSidebar({
   const projectCreation = useProjectCreation()
   const hostedDraft = useDraft()
   const hostedLaunch = useHostedLaunch()
-  const [picker, setPicker] = useState<{
-    mode: 'import' | 'attach'
-    conversationId?: string
-    initialAgentId?: string | null
-    initialFolder?: string | null
-  } | null>(null)
 
   const refreshAcpAgents = useCallback(() => {
     if (!canHostSessions) return
@@ -756,7 +762,6 @@ export function AppSidebar({
     },
     [activeLocalProjectPath, hostedDraft],
   )
-  const [remotePickerOpen, setRemotePickerOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<{ type: 'conversation' | 'project'; id: string } | null>(null)
   const [moveTarget, setMoveTarget] = useState<string | null>(null)
   const [moveError, setMoveError] = useState<string | null>(null)
@@ -842,6 +847,11 @@ export function AppSidebar({
   const selectProject = dismissing(onSelectProject)
   const createConversation = dismissing(onCreate)
   const openSearch = dismissing(onOpenSearch)
+  const openRemotePicker = dismissing(onOpenRemotePicker)
+  const openSessionPicker = useMemo(
+    () => (onOpenSessionPicker ? dismissing(onOpenSessionPicker) : undefined),
+    [dismissing, onOpenSessionPicker],
+  )
   const openSettings = dismissing(onOpenSettings)
   const openBoard = dismissing(onOpenBoard)
   const openStudio = dismissing(onOpenStudio)
@@ -993,9 +1003,10 @@ export function AppSidebar({
         },
       })
     },
-    onRequestAttachSession: canHostSessions
-      ? (id: string) => dismissing(() => setPicker({ mode: 'attach', conversationId: id }))()
-      : undefined,
+    onRequestAttachSession:
+      canHostSessions && openSessionPicker
+        ? (id: string) => openSessionPicker({ mode: 'attach', conversationId: id })
+        : undefined,
   })
 
   const projectActions = useProjectActions({
@@ -1009,17 +1020,16 @@ export function AppSidebar({
           openHostedForm(undefined, project.path)
         }
       : undefined,
-    onRequestImportAcpSessions: canHostSessions
-      ? (project) => {
-          dismissing(() =>
-            setPicker({
+    onRequestImportAcpSessions:
+      canHostSessions && openSessionPicker
+        ? (project) => {
+            openSessionPicker({
               mode: 'import',
               initialAgentId: hostedAgentId,
               initialFolder: project.path,
-            }),
-          )()
-        }
-      : undefined,
+            })
+          }
+        : undefined,
   })
 
   const hitConversation =
@@ -1144,13 +1154,13 @@ export function AppSidebar({
                               key={agent.id}
                               id={`import-hosted-${agent.id}`}
                               icon={<HostedAgentGlyph size={15} builtinKind={agent.builtin_kind} />}
-                              onAction={dismissing(() =>
-                                setPicker({
+                              onAction={() =>
+                                openSessionPicker?.({
                                   mode: 'import',
                                   initialAgentId: agent.id,
                                   initialFolder: activeLocalProjectPath,
-                                }),
-                              )}
+                                })
+                              }
                             >
                               {agent.name}
                             </MenuItem>
@@ -1161,21 +1171,17 @@ export function AppSidebar({
                       <MenuItem
                         id="import-hosted"
                         icon={<ArrowInDownDashedPanel />}
-                        onAction={dismissing(() =>
-                          setPicker({
+                        onAction={() =>
+                          openSessionPicker?.({
                             mode: 'import',
                             initialFolder: activeLocalProjectPath,
-                          }),
-                        )}
+                          })
+                        }
                       >
                         {t('sidebar.importHostedSession')}
                       </MenuItem>
                     ))}
-                  <MenuItem
-                    id="new-remote-agent"
-                    icon={<Cloud />}
-                    onAction={dismissing(() => setRemotePickerOpen(true))}
-                  >
+                  <MenuItem id="new-remote-agent" icon={<Cloud />} onAction={openRemotePicker}>
                     {t('sidebar.newRemoteAgentSession')}
                   </MenuItem>
                 </Menu>
@@ -1419,33 +1425,6 @@ export function AppSidebar({
           return true
         }}
       />
-
-      {picker && (
-        <ClaudeSessionPicker
-          isOpen
-          onOpenChange={(open) => {
-            if (!open) setPicker(null)
-          }}
-          mode={picker.mode}
-          conversationId={picker.conversationId}
-          initialAgentId={picker.initialAgentId}
-          initialFolder={picker.initialFolder}
-          projects={projects}
-          onOpenConversation={selectConversation}
-        />
-      )}
-
-      {remotePickerOpen && (
-        <RemoteSessionPicker
-          isOpen
-          onOpenChange={setRemotePickerOpen}
-          onOpenConversation={selectConversation}
-          onOpenSettings={() => {
-            onSettingsTabChange('remote_agents')
-            onOpenSettings()
-          }}
-        />
-      )}
 
       {confirmDialog}
     </>
