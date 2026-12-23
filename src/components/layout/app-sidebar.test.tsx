@@ -82,6 +82,8 @@ function renderSidebar(over: Partial<React.ComponentProps<typeof AppSidebar>> = 
     onSelect: vi.fn(),
     onCreate: vi.fn(),
     onOpenSearch: vi.fn(),
+    onOpenRemotePicker: vi.fn(),
+    onOpenSessionPicker: vi.fn(),
     onDelete: vi.fn().mockResolvedValue(undefined),
     onRename: vi.fn().mockResolvedValue(undefined),
     onTogglePin: vi.fn().mockResolvedValue(undefined),
