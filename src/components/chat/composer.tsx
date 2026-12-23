@@ -277,7 +277,7 @@ export function Composer({
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
       if (e.defaultPrevented) return
-      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && isSubmitKey(e)) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && isSubmitKey(e)) {
         e.preventDefault()
         if (running && !steerable) return
         handleSubmit()

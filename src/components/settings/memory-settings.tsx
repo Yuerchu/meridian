@@ -183,7 +183,7 @@ export function MemorySettings() {
                   value={newContent}
                   onChange={(e) => setNewContent(e)}
                   onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing) return
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return
                     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                       event.preventDefault()
                       void handleAdd()

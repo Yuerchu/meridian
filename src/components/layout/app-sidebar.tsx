@@ -68,6 +68,7 @@ import { useUndoStore } from '@/stores/undo-store'
 import { isCoarsePointer } from '@/hooks/use-coarse-pointer'
 import { ConversationIndicator } from './conversation-indicator'
 import { MoveDialog } from './move-dialog'
+import type { NewHostedSessionRequest } from './new-hosted-session-page'
 import { acceptsConversationDrop, CONVERSATION_DRAG_TYPE } from './sidebar-dnd'
 import { RenameDialog } from './rename-dialog'
 import { RowActionDropdownItems, RowActionsMenu } from './row-actions-menu'
@@ -95,6 +96,11 @@ interface AppSidebarProps {
   onOpenRemotePicker: () => void
   /** Open the hosted ACP session import/attach picker at the shell level. */
   onOpenSessionPicker?: (request: SessionPickerRequest) => void
+  /** Open the full-screen new hosted ACP session page on mobile viewports. */
+  onOpenNewHostedSession?: (request: NewHostedSessionRequest) => void
+  /** Report a sidebar action failure to the shell banner so errors remain
+   *  visible when the mobile drawer has already closed. */
+  onActionError?: (message: string | null) => void
   /** These four and the two project ones reject when the backend refuses; the
    *  sidebar says so in its footer rather than leaving the click unanswered. */
   onDelete: (id: string) => Promise<void>
@@ -234,7 +240,7 @@ function NewProjectForm({
         placeholder={t('sidebar.projectName')}
         autoFocus
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === 'Enter') void submit()
           else if (e.key === 'Escape') onCancel()
         }}
@@ -265,7 +271,7 @@ function NewProjectForm({
           onChange={(e) => setPath(e)}
           placeholder={t('sidebar.hostPathPlaceholder')}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if (e.key === 'Enter') void submit()
             else if (e.key === 'Escape') onCancel()
           }}
@@ -385,7 +391,7 @@ function NewHostedSessionForm({
           placeholder={t('sidebar.hostPathPlaceholder')}
           autoFocus
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if (e.key === 'Enter') void submit()
             else if (e.key === 'Escape') onCancel()
           }}
@@ -689,6 +695,8 @@ export function AppSidebar({
   onOpenSearch,
   onOpenRemotePicker,
   onOpenSessionPicker,
+  onOpenNewHostedSession,
+  onActionError,
   onDelete,
   onRename,
   onTogglePin,
@@ -755,18 +763,33 @@ export function AppSidebar({
 
   const openHostedForm = useCallback(
     (agentId?: string | null, folder?: string | null) => {
-      if (agentId !== undefined) setHostedAgentId(agentId)
       const targetPath = folder ?? activeLocalProjectPath
+      if (onOpenNewHostedSession) {
+        onDrawerOpenChange?.(false)
+        onOpenNewHostedSession({
+          initialAgentId: agentId !== undefined ? agentId : hostedAgentId,
+          initialFolder: targetPath,
+        })
+        return
+      }
+      if (agentId !== undefined) setHostedAgentId(agentId)
       if (targetPath) hostedDraft.setPath(targetPath)
       setShowNewHosted(true)
     },
-    [activeLocalProjectPath, hostedDraft],
+    [activeLocalProjectPath, hostedAgentId, hostedDraft, onDrawerOpenChange, onOpenNewHostedSession],
   )
   const [renameTarget, setRenameTarget] = useState<{ type: 'conversation' | 'project'; id: string } | null>(null)
   const [moveTarget, setMoveTarget] = useState<string | null>(null)
   const [moveError, setMoveError] = useState<string | null>(null)
   const [movePending, setMovePending] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const reportError = useCallback(
+    (message: string | null) => {
+      if (onActionError) onActionError(message)
+      else setActionError(message)
+    },
+    [onActionError],
+  )
 
   const isBusy = (id: string) => {
     const session = useConversationStore.getState().sessions[id]
@@ -774,10 +797,10 @@ export function AppSidebar({
   }
   const reportFailure = useCallback(
     (messageKey: string, task: Promise<void>) => {
-      setActionError(null)
-      task.catch((error: unknown) => setActionError(t(messageKey, { error: String(error) })))
+      reportError(null)
+      task.catch((error: unknown) => reportError(t(messageKey, { error: String(error) })))
     },
-    [t],
+    [reportError, t],
   )
   const [archivedConversations, setArchivedConversations] = useState<ConversationInfoResponse[]>([])
   const archivedLoaded = useRef(false)
@@ -965,7 +988,7 @@ export function AppSidebar({
       setMoveError(null)
       setMoveTarget(id)
     },
-    onExportError: (error) => setActionError(t('sidebar.exportFailed', { error: String(error) })),
+    onExportError: (error) => reportError(t('sidebar.exportFailed', { error: String(error) })),
     onRequestAttachBoard: canHostSessions && onAttachToBoard ? dismissing(onAttachToBoard) : undefined,
     boardConversationIds,
     canAttachToBoard,
@@ -990,7 +1013,7 @@ export function AppSidebar({
         title: conversation?.title ?? null,
         commit: async () => {
           if (isBusy(id)) {
-            setActionError(t('sidebar.deleteCancelledBusy'))
+            reportError(t('sidebar.deleteCancelledBusy'))
             return
           }
           const task = onDelete(id)

@@ -25,12 +25,13 @@
     --icon-size: var(--icon-lg);
   }
 
-  /* ---------- 触发器：外观和输入框一致 ---------- */
+  /* ---------- 触发器：outline 外观和输入框一致 ---------- */
   .ui-select__control {
     position: relative;
     display: flex;
     align-items: center;
   }
+
   .ui-select__trigger {
     display: flex;
     align-items: center;
@@ -49,7 +50,9 @@
     cursor: default;
     -webkit-tap-highlight-color: transparent;
     transition:
+      background-color var(--dur-fast) var(--ease-standard),
       border-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard),
       box-shadow var(--dur-fast) var(--ease-standard);
   }
 
@@ -80,6 +83,59 @@
     background: var(--surface-muted);
     color: var(--text-muted);
     cursor: not-allowed;
+  }
+
+  /* ---------- inline 形态：无外框，融入设置行与移动端列表 ---------- */
+  .ui-select[data-variant="inline"] .ui-select__trigger {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    min-height: var(--control-sm);
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-color: transparent;
+    border-radius: var(--radius-item);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .ui-select[data-variant="inline"] .ui-select__trigger[data-hovered]:not([data-disabled]) {
+    border-color: transparent;
+    background: var(--surface-muted);
+    color: var(--text);
+  }
+
+  .ui-select[data-variant="inline"] .ui-select__trigger[data-pressed]:not([data-disabled]) {
+    background: var(--surface-inset);
+    color: var(--text);
+  }
+
+  .ui-select[data-variant="inline"][data-open] .ui-select__trigger {
+    border-color: transparent;
+    background: var(--surface-muted);
+    color: var(--text);
+    box-shadow: none;
+  }
+
+  .ui-select[data-variant="inline"][data-invalid] .ui-select__trigger {
+    border-color: transparent;
+    color: var(--danger-fg);
+  }
+
+  .ui-select[data-variant="inline"][data-disabled] .ui-select__trigger {
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
+
+  .ui-select[data-variant="inline"] .ui-select__value {
+    flex: 0 1 auto;
+  }
+
+  .ui-select[data-variant="inline"] .ui-select__chevron {
+    color: currentColor;
   }
 
   /* 触发器显示的是选中项的完整内容（图标、文字、说明、勾）；多选时还有"、""和"等分隔文字。
@@ -141,7 +197,7 @@
     height: var(--icon-size);
   }
 
-  .ui-select[data-open] .ui-select__chevron {
+  .ui-select[data-variant="outline"][data-open] .ui-select__chevron {
     rotate: 180deg;
   }
 
@@ -151,11 +207,121 @@
     --ui-popover-padding: var(--space-1);
   }
 
-  /* 触屏：字号不小于 16px，避免 iOS 放大页面（触发器本身不是输入框，这里是为了和 TextField 一致） */
-  @media (pointer: coarse) {
-    .ui-select__trigger,
-    .ui-select[data-size="sm"] .ui-select__trigger {
-      font: var(--text-body-lg);
+  .ui-select[data-variant="inline"] .ui-select__popover {
+    --ui-popover-min-width: max(var(--trigger-width, 0px), 12rem);
+  }
+
+  /* ---------- 窄屏底部选择面板（mobile="sheet"） ---------- */
+  .ui-select__sheet-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    box-sizing: border-box;
+    height: var(--visual-viewport-height, 100dvh);
+    padding:
+      max(var(--space-3), var(--ui-safe-top))
+      max(var(--space-3), var(--ui-safe-right))
+      max(var(--space-3), var(--ui-safe-bottom))
+      max(var(--space-3), var(--ui-safe-left));
+    background: var(--overlay);
+  }
+
+  .ui-select__sheet-overlay[data-entering] {
+    animation: ui-select-sheet-fade var(--dur-standard) var(--ease-enter);
+  }
+
+  .ui-select__sheet-overlay[data-exiting] {
+    animation: ui-select-sheet-fade var(--dur-fast) var(--ease-exit) reverse forwards;
+  }
+
+  .ui-select__sheet {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 480px;
+    max-height: 75dvh;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-surface);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-floating);
+    outline: 1px solid transparent;
+  }
+
+  .ui-select__sheet[data-entering] {
+    animation: ui-select-sheet-slide var(--dur-standard) var(--ease-enter);
+  }
+
+  .ui-select__sheet[data-exiting] {
+    animation: ui-select-sheet-slide calc(var(--dur-standard) * 0.7) var(--ease-exit) reverse forwards;
+  }
+
+  .ui-select__sheet-dialog {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    outline: 1px solid transparent;
+  }
+
+  .ui-select__sheet-header {
+    flex: none;
+    padding: var(--space-5) var(--space-5) var(--space-3);
+    text-align: center;
+  }
+
+  .ui-select__sheet-title {
+    margin: 0;
+    color: var(--text);
+    font: var(--text-headline);
+  }
+
+  .ui-select__sheet-body {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-1) var(--space-3);
+  }
+
+  .ui-select__sheet-body .ui-listbox-item {
+    min-height: calc(var(--control-lg) + var(--space-1));
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-control);
+  }
+
+  .ui-select__sheet-footer {
+    flex: none;
+    display: flex;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+  }
+
+  .ui-select__sheet .ui-select__sheet-action {
+    --ui-button-bg: var(--surface-muted);
+    --ui-button-bg-hovered: var(--surface-inset);
+    --ui-button-bg-pressed: var(--surface-inset);
+    --ui-button-border: transparent;
+    --ui-button-shadow: none;
+
+    width: 100%;
+    min-height: var(--control-lg);
+  }
+
+  @keyframes ui-select-sheet-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-select-sheet-slide {
+    from {
+      translate: 0 100%;
     }
   }
 

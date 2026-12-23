@@ -6,6 +6,7 @@ import { mergeRefs, useObjectRef } from "react-aria";
 import type { Key, ValidationResult } from "react-aria-components";
 import { Button as AriaButton, ComboBox as AriaComboBox, ComboBoxValue, TagGroup as AriaTagGroup, TagList } from "react-aria-components";
 import { useJoinList, useStrings } from "../../lib/i18n";
+import { isImeComposing } from "../../lib/ime";
 import { announce } from "../../lib/announce";
 import { useCompositionFilter } from "../../lib/composition-filter";
 import { ChevronDownIcon } from "../../lib/icons";
@@ -256,7 +257,7 @@ export function TagField({
           placeholder={value.length ? undefined : placeholder}
           {...inputProps}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
+            if (isImeComposing(e)) return;
             if (e.key === "Backspace" && inputValue === "" && value.length && !isReadOnly) {
               remove([value.at(-1)!]);
             } else if (e.key === "Enter" && allowsCreate && inputValue.trim() && !full) {

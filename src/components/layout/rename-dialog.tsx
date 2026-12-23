@@ -75,7 +75,7 @@ export function RenameDialog({
         value={value}
         onChange={setValue}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === 'Enter') {
             e.preventDefault()
             submit()

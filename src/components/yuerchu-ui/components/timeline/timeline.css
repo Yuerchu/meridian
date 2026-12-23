@@ -45,6 +45,15 @@
     background: var(--border);
   }
 
+  /* 按天分组且组内均为仅日期条目：收起左侧时刻列，竖线对齐圆点中心 */
+  .ui-timeline__list[data-date-only] .ui-timeline__item {
+    grid-template-columns: var(--ui-timeline-marker) minmax(0, 1fr);
+  }
+
+  .ui-timeline__list[data-date-only] .ui-timeline__item:not(:last-child)::after {
+    inset-inline-start: calc(var(--ui-timeline-marker) / 2);
+  }
+
   .ui-timeline__time {
     color: var(--text-secondary);
     font: var(--text-small);

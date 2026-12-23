@@ -479,7 +479,7 @@ export function InputBar({
 
   const handleComposerKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.nativeEvent.isComposing) return
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return
       if (typeahead.open) {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault()

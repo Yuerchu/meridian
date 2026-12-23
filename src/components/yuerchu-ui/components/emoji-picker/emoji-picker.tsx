@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type Ref, type
 import { useFocusRing, useHover, useLocale } from "react-aria";
 import { SearchIcon } from "../../lib/icons";
 import { useStrings } from "../../lib/i18n";
+import { isImeComposing } from "../../lib/ime";
 import { CN_HIDDEN_FLAG_EMOJIS, type RegionPolicy } from "../../lib/region-policy";
 import { Alert } from "../alert/alert";
 import { Button } from "../button/button";
@@ -216,7 +217,7 @@ function EmojiSearch({ ref, viewport, onSearch }: {
           }}
           onChange={(e) => onSearch(e.currentTarget.value.trim() !== "")}
           onKeyDown={(e) => {
-            if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            if (composing.current || isImeComposing(e)) {
               e.stopPropagation(); // 留给输入法，不阻止候选窗的原生默认行为
             } else if (e.key === "Enter" && !viewport.current?.querySelector('[role="row"] [data-active]')) {
               e.preventDefault(); // 没有活动格时也不能隐式提交外层表单

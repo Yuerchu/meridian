@@ -8,6 +8,7 @@ import { TextArea as AriaTextArea, TextField as AriaTextField } from "react-aria
 import { announce } from "../../lib/announce";
 import { withUiClass } from "../../lib/class-name";
 import { useStrings } from "../../lib/i18n";
+import { isImeComposing } from "../../lib/ime";
 import { splitWords } from "../../lib/words";
 import { Description, FieldError, Label } from "../field/field";
 import "../text-field/text-field.css";
@@ -206,7 +207,7 @@ function useCompletion({ value, inputRef, getCompletion, delay, onAccept }: Comp
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!suggestion || e.nativeEvent.isComposing) return;
+    if (!suggestion || isImeComposing(e)) return;
     if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       accept(suggestion);

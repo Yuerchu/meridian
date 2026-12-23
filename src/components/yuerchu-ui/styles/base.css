@@ -22,6 +22,14 @@
     text-autospace: normal;
   }
 
+  /* 弹层锁滚动（React Aria usePreventScroll 在 html 上写入 overflow: hidden + padding-right）时收回根槽位：
+     CSS Overflow 3 下 overflow: hidden 仍会保留站点声明的 scrollbar-gutter: stable，
+     导致 position: fixed 遮罩与抽屉右侧露出空白黑边 */
+  html[style*="overflow: hidden"],
+  html[style*="overflow:hidden"] {
+    scrollbar-gutter: auto;
+  }
+
   body {
     margin: 0;
   }

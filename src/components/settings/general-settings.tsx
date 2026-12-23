@@ -352,7 +352,7 @@ export function GeneralSettings() {
                 value={searchApiKey}
                 onChange={setSearchApiKey}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   if (e.key === 'Enter') handleSaveSearchKey()
                 }}
                 placeholder={searchKeyExists ? t('settings.general.searchKeySet') : 'API Key'}

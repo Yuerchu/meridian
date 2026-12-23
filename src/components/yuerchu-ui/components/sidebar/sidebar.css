@@ -218,6 +218,13 @@
     min-height: 0;
   }
 
+  .ui-sidebar__slot {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
   .ui-sidebar__header {
     padding: var(--ui-sidebar-header-padding, var(--space-4) var(--space-4) var(--space-2));
   }
@@ -308,7 +315,8 @@
   }
 
   /* 有底部内容时按钮和它共用一条分隔线 */
-  .ui-sidebar__footer + .ui-sidebar__collapse {
+  .ui-sidebar__footer + .ui-sidebar__collapse,
+  .ui-sidebar__slot:has(.ui-sidebar__footer) + .ui-sidebar__collapse {
     padding-block-start: 0;
   }
 
@@ -373,7 +381,7 @@
   }
 
   /* 应用自己有顶栏、不渲染库的手机顶栏时，窄屏不要留出空的第一行。
-     抽屉是 portal，藏掉这个根元素不会把已经打开的 Modal 一起藏掉。
+     用 display: contents 拆掉外层网格占位，避免把内部单实例抽屉一起藏掉；
      用 data 属性而不是嵌套 :has()：:has() 里不能再套 :has()，嵌套会让整条规则被丢弃。 */
   @media (width < 768px) {
     .ui-sidebar-layout:has(> .ui-sidebar:not([data-mobile-bar])) {
@@ -381,7 +389,7 @@
     }
 
     .ui-sidebar:not([data-mobile-bar]) {
-      display: none;
+      display: contents;
     }
   }
 
@@ -391,7 +399,7 @@
     }
 
     .ui-sidebar-layout[data-drawer-below="lg"] > .ui-sidebar:not([data-mobile-bar]) {
-      display: none;
+      display: contents;
     }
   }
 
@@ -414,6 +422,7 @@
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
+    z-index: var(--z-overlay);
     box-sizing: border-box;
     width: min(var(--ui-sidebar-width, 248px) + var(--space-8) + var(--ui-safe-left), 85vw);
     padding-block: var(--ui-safe-top) var(--ui-safe-bottom);

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ModalOverlayProps } from "react-aria-components";
 import { Dialog as AriaDialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useStrings } from "../../lib/i18n";
-import { XIcon } from "../../lib/icons";
+import { ChevronLeftIcon, XIcon } from "../../lib/icons";
 import { TextBlock } from "../../lib/text-block";
 import { Button } from "../button/button";
 import { dialogStrings } from "./dialog.strings";
@@ -22,6 +22,9 @@ export { DialogTrigger } from "react-aria-components";
  * @status 实验中
  */
 
+/** 对话框在窄屏（小于 640px）下的呈现方式：`dialog` 保持居中弹框，`page` 转为全屏页面，`sheet` 转为底部弹出面板。 */
+export type DialogMobile = "dialog" | "page" | "sheet";
+
 export interface DialogProps extends Omit<ModalOverlayProps, "children" | "className" | "style"> {
   /** 对话框标题（必填），打开时读屏器会优先播报；为避免与原生 `title` 悬停提示冲突而命名为 `heading`。 */
   heading: ReactNode;
@@ -31,6 +34,8 @@ export interface DialogProps extends Omit<ModalOverlayProps, "children" | "class
   description?: ReactNode;
   /** 对话框主体内容，也可传入渲染函数接收 `close` 方法用于手动关闭。 */
   children?: ReactNode | ((opts: { close: () => void }) => ReactNode);
+  /** 固定在底部的操作区（独立于中间滚动区之外，滚动条不会延伸到底栏）；表单提交可通过 `<Button type="submit" form={id}>` 关联。 */
+  footer?: ReactNode | ((opts: { close: () => void }) => ReactNode);
   /**
    * 正文区域内边距。`default` 保留标准留白；`none` 去掉正文内边距并在标题下加分隔线，适合贴边展示文件预览、代码或表格。
    * @default "default"
@@ -42,6 +47,11 @@ export interface DialogProps extends Omit<ModalOverlayProps, "children" | "class
    * @default "md"
    */
   size?: "sm" | "md" | "lg" | "xl" | "full";
+  /**
+   * 窄屏（小于 640px）下的呈现方式：`dialog` 保持居中弹框；`page` 铺满视口并切换为独立页面形态（左上角返回、适配安全区），适合移动端表单与详情；`sheet` 切换为底部弹出面板。
+   * @default "dialog"
+   */
+  mobile?: DialogMobile;
   /** 自定义对话框根元素类名。 */
   className?: string;
 }
@@ -50,27 +60,44 @@ export interface DialogProps extends Omit<ModalOverlayProps, "children" | "class
  * 可配合 `DialogTrigger` 使用，或通过 `isOpen` 与 `onOpenChange` 受控显示。
  * 打开时锁定页面滚动、隐藏背景内容并将焦点保持在对话框内，关闭后自动将焦点归还触发按钮。
  *
- * @promote isOpen, defaultOpen, onOpenChange, isDismissable, isKeyboardDismissDisabled
+ * @promote isOpen, defaultOpen, onOpenChange, isDismissable, isKeyboardDismissDisabled, mobile
  */
 export function Dialog({
   heading,
   headerActions,
   description,
   children,
+  footer,
   bodyPadding = "default",
   size = "md",
+  mobile = "dialog",
   isDismissable = true,
   className,
   ...props
 }: DialogProps) {
   const t = useStrings(dialogStrings);
   const descriptionId = useId();
+  const closeIcon =
+    mobile === "page" ? (
+      <span className="ui-dialog__close-icons" aria-hidden="true">
+        <XIcon className="ui-dialog__icon-close" />
+        <ChevronLeftIcon className="ui-dialog__icon-back" />
+      </span>
+    ) : (
+      <XIcon />
+    );
   return (
-    <ModalOverlay {...props} isDismissable={isDismissable} className="ui-dialog-overlay" data-size={size}>
-      <Modal className={className ? `ui-dialog ${className}` : "ui-dialog"} data-size={size} data-body-padding={bodyPadding}>
+    <ModalOverlay {...props} isDismissable={isDismissable} className="ui-dialog-overlay" data-size={size} data-mobile={mobile}>
+      <Modal
+        className={className ? `ui-dialog ${className}` : "ui-dialog"}
+        data-size={size}
+        data-body-padding={bodyPadding}
+        data-mobile={mobile}
+      >
         <AriaDialog className="ui-dialog__content" aria-describedby={description ? descriptionId : undefined}>
           {({ close }) => {
             const actions = typeof headerActions === "function" ? headerActions({ close }) : headerActions;
+            const footerContent = typeof footer === "function" ? footer({ close }) : footer;
             return (
               <>
                 <div className="ui-dialog__header">
@@ -87,8 +114,9 @@ export function Dialog({
                   ) : null}
                 </div>
                 <div className="ui-dialog__body">{typeof children === "function" ? children({ close }) : children}</div>
-                {/* 视觉上在右上角，DOM 里放最后：Tab 先进入内容，最后才到关闭按钮 */}
-                <Button className="ui-dialog__close" variant="ghost" size="sm" icon={<XIcon />} aria-label={t.close} onPress={close} />
+                {footerContent ? <div className="ui-dialog__footer">{footerContent}</div> : null}
+                {/* 视觉上在右上角（窄屏 page 形态位于左上角），DOM 里放最后：Tab 先进入内容，最后才到关闭按钮 */}
+                <Button className="ui-dialog__close" variant="ghost" size="sm" icon={closeIcon} aria-label={t.close} onPress={close} />
               </>
             );
           }}

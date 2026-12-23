@@ -158,7 +158,12 @@ function upstreamAt(rev, sourcePrefix = SOURCE_PREFIX, packageJsonPath = 'packag
   const known = new Set(listed)
   const cache = new Map()
   const bytes = (file) => {
-    if (!cache.has(file)) cache.set(file, git(dir, ['show', `${commit}:${sourcePrefix}/${file}`], 'buffer'))
+    if (!cache.has(file)) {
+      // Meridian's .gitattributes normalises text files to LF on stage; strip
+      // any upstream CRLF here so working tree, staged index, and ledger match.
+      const raw = git(dir, ['show', `${commit}:${sourcePrefix}/${file}`], 'buffer')
+      cache.set(file, Buffer.from(raw.toString('utf8').replace(/\r\n/g, '\n'), 'utf8'))
+    }
     return cache.get(file)
   }
   const upstreamPackage = JSON.parse(git(dir, ['show', `${commit}:${packageJsonPath}`]))

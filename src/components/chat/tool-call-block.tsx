@@ -1419,7 +1419,7 @@ export function PendingApproval({
         value={feedback}
         onChange={(e) => setFeedback(e)}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === 'Enter') deny()
           else if (e.key === 'Escape') {
             e.preventDefault()
@@ -2007,7 +2007,7 @@ function ExitPlanBlock({ data, plan }: { data: ToolCallDisplay; plan: string }) 
                 value={feedback}
                 onChange={(e) => setFeedback(e)}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   if (e.key === 'Enter') sendBack()
                 }}
                 placeholder={t('chat.plan.feedbackPlaceholder')}

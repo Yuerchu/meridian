@@ -17,7 +17,7 @@
     padding: var(--ui-segmented-pad);
     border: 1px solid transparent; /* 高对比度模式下显示边界 */
     border-radius: var(--radius-control);
-    background: var(--surface-muted);
+    background: var(--surface-inset);
   }
 
   /* 两端渐隐（data-overflow-* 由 lib/scroll-edges 写）；宽度和 segmented-control.tsx 的 FADE 一致 */

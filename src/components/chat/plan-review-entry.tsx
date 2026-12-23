@@ -242,7 +242,7 @@ export function PlanReviewEntryView({
             value={note}
             onChange={(e) => onNoteChange(e)}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key === 'Enter') onSendBack()
             }}
             placeholder={t('chat.plan.feedbackPlaceholder')}

@@ -22,6 +22,12 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  @media (pointer: coarse) {
+    .ui-listbox-item {
+      padding: var(--space-2) var(--space-3);
+    }
+  }
+
   .ui-listbox-item[data-hovered]:not([data-disabled]),
   .ui-listbox-item[data-focused]:not([data-disabled]) {
     background: var(--surface-muted);
