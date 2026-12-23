@@ -244,4 +244,45 @@ describe('closed first-party event contracts', () => {
       }),
     ).toEqual({ kind: 'exited', auth_session_id: 'auth-1', exit_code: 0, success: true, error: null })
   })
+
+  it('validates credits-updated events strictly with canonical DecimalString balance', () => {
+    const valid = {
+      user_id: 'u_1',
+      currency: 'USD',
+      sale_balance: '42.5',
+      transaction_id: null,
+      updated_at: 1_700_000_000_000,
+    }
+    expect(parseAppEventPayload('credits-updated', valid)).toEqual(valid)
+
+    expect(() =>
+      parseAppEventPayload('credits-updated', {
+        ...valid,
+        sale_balance: 42.5,
+      }),
+    ).toThrow('Decimal wire value must be a string')
+
+    expect(() =>
+      parseAppEventPayload('credits-updated', {
+        ...valid,
+        sale_balance: '42.50',
+      }),
+    ).toThrow('Decimal wire value is not canonical')
+
+    expect(() =>
+      parseAppEventPayload('credits-updated', {
+        user_id: 'u_1',
+        currency: 'USD',
+        sale_balance: '42.5',
+        updated_at: 1_700_000_000_000,
+      }),
+    ).toThrow('must contain exactly')
+
+    expect(() =>
+      parseAppEventPayload('credits-updated', {
+        ...valid,
+        cost_balance: '10',
+      }),
+    ).toThrow('must contain exactly')
+  })
 })

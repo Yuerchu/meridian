@@ -95,6 +95,10 @@ const REQUIRED_FILES = [
   'src-tauri/crates/decimal/src/lib.rs',
   'src-tauri/crates/core/src/events.rs',
   'src-tauri/crates/core/src/hooks/mod.rs',
+  'src-tauri/crates/core/src/ipc/mod.rs',
+  'src-tauri/crates/core/src/ipc/credits.rs',
+  'src-tauri/crates/core/src/ipc/devices.rs',
+  'src-tauri/crates/core/src/ipc/server_auth.rs',
   'src-tauri/crates/core/src/logging/reader.rs',
   'src-tauri/crates/provider-sdk/src/balance.rs',
   'src-tauri/crates/providers/src/catalog.rs',
@@ -1282,8 +1286,10 @@ const appEvents = readAt(appEventFile)
 for (const required of [
   /'insets-changed':\s*WindowInsetsEvent/,
   /'remote-resync':\s*RemoteResyncEvent/,
+  /'credits-updated':\s*CreditsUpdatedEvent/,
   /case 'insets-changed':[\s\S]{0,120}parseWindowInsetsEvent/,
   /case 'remote-resync':[\s\S]{0,120}parseRemoteResyncEvent/,
+  /case 'credits-updated':[\s\S]{0,120}parseCreditsUpdatedEvent/,
   /default:\s*throw new Error\(`unknown app event channel:/,
 ]) {
   if (!required.test(appEvents ?? ''))
@@ -1675,8 +1681,10 @@ if (/pub struct HookStatusResponse\b/.test(hooksCore ?? '')) {
   add(hooksCoreFile, 'core 域类型 HookStatusResponse 禁止使用协议层 Response 后缀')
 }
 
+const coreIpcFiles = filesUnder('src-tauri/crates/core/src/ipc', ['.rs'])
 const strictObjectFiles = [
   ...commandFiles,
+  ...coreIpcFiles,
   ...filesUnder('src-tauri/src/remote', ['.rs']),
   ...filesUnder('src-tauri/crates/core/src/hooks', ['.rs']),
   'src-tauri/crates/core/src/events.rs',
@@ -2763,6 +2771,83 @@ if (eventContractSource != null) {
     }
   }
 }
+
+// Shared `meridian_core::ipc` contracts (1.3a+): enforce the same strict naming,
+// snake_case, bool, Decimal money, zero-OneBot, and Rust <-> TypeScript field
+// parity guarantees as shell `commands/`.
+const coreIpcPublicTypes = readAt('src/types.ts')
+for (const file of coreIpcFiles) {
+  const source = readAt(file)
+  if (source == null) continue
+  const prod = rustProductionText(source)
+  const prodWithLiterals = rustProductionWithLiterals(source)
+
+  if (/\b(?:onebot|allow_onebot|voice_corpus|qq_)\b/i.test(prod)) {
+    add(file, '开源 meridian_core::ipc 禁止包含 OneBot / QQ / voice_corpus 等闭源渠道字段或类型')
+  }
+
+  for (const decl of rustStructDeclarations(prodWithLiterals)) {
+    const { attributes, isPublic, name } = decl
+    if (!isPublic) continue
+    if (/(?:Input|Dto|DTO|Patch)$/.test(name)) {
+      add(file, `${name} 必须使用具体的 *Request / *InfoResponse / *ListResponse 后缀`)
+    }
+    if (/rename_all\s*=\s*"camelCase"/.test(attributes)) {
+      add(file, `meridian_core::ipc DTO ${name} 必须使用 Rust snake_case，禁止 rename_all = "camelCase"`)
+    }
+    if (name !== 'RequiredNullable' && /\bDeserialize\b/.test(attributes)) {
+      if (!name.endsWith('Request') && !name.endsWith('Response')) {
+        add(file, `公开 IPC DTO ${name} 必须以 Request 或 Response 结尾`)
+      }
+      if (!/deny_unknown_fields/.test(attributes)) {
+        add(file, `${name} 必须使用 serde deny_unknown_fields`)
+      }
+    }
+    const fields = rustStructFields(prodWithLiterals, name)
+    if (fields == null) continue
+    for (const [field, type] of fields) {
+      if (isBooleanField(field) && !/\bbool\b/.test(type)) {
+        add(file, `公开 IPC 布尔字段 ${name}.${field} 必须使用 bool，当前为 ${type}`)
+      }
+      if (isMoneyLeafField(field) && !/\bDecimal\b/.test(type)) {
+        add(file, `公开 IPC 金额字段 ${name}.${field} 必须使用 Decimal，当前为 ${type}`)
+      }
+      if (/\b(?:f32|f64)\b/.test(type) && isMoneyLeafField(field)) {
+        add(file, `公开 IPC 金额字段 ${name}.${field} 禁止二进制浮点，当前为 ${type}`)
+      }
+    }
+    if (name !== 'RequiredNullable' && coreIpcPublicTypes != null) {
+      const tsFields = typescriptInterfaceFields(coreIpcPublicTypes, name)
+      if (tsFields == null) {
+        add('src/types.ts', `缺少与 meridian_core::ipc::${name} 对应的 TypeScript interface ${name}`)
+      } else {
+        const rustKeys = [...fields.keys()].sort()
+        const tsKeys = [...tsFields.keys()].sort()
+        if (rustKeys.join(',') !== tsKeys.join(',')) {
+          add(
+            'src/types.ts',
+            `${name} 字段与 ${file} 不一致：Rust=[${rustKeys.join(', ')}] vs TS=[${tsKeys.join(', ')}]`,
+          )
+        }
+        for (const [field, rustType] of fields) {
+          const tsType = tsFields.get(field)
+          if (tsType == null) continue
+          if (/\bDecimal\b/.test(rustType) && !/\bDecimalString\b/.test(tsType)) {
+            add('src/types.ts', `${name}.${field} 必须使用 DecimalString（匹配 Rust Decimal），当前为 ${tsType}`)
+          }
+        }
+      }
+    }
+  }
+}
+
+requireRustFields(eventContractFile, 'CreditsUpdatedEvent', {
+  user_id: /^String$/,
+  currency: /^String$/,
+  sale_balance: /^(?:[\w:]+::)*Decimal$/,
+  transaction_id: /^Option<String>$/,
+  updated_at: /^i64$/,
+})
 for (const file of ['src/lib/app-event.ts', 'src/lib/chat-stream-event.ts']) {
   const source = readAt(file)
   if (source == null) continue

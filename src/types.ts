@@ -4115,3 +4115,290 @@ export interface ModelsDevBatchApplyResponse {
   applied_profiles: number
   applied_configs: number
 }
+
+// ---------------------------------------------------------------------------
+// Shared server / client IPC contracts (`meridian_core::ipc`, 1.3a)
+// ---------------------------------------------------------------------------
+
+export type CreditTransactionKind =
+  'consumption' | 'cost_adjustment' | 'recharge' | 'grant' | 'admin_adjustment' | 'refund'
+
+export type CreditTransactionStatus = 'pending' | 'completed' | 'failed' | 'closed' | 'in_doubt'
+
+export interface CreditGrantRequest {
+  user_id: string
+  amount: DecimalString
+  idempotency_key: string
+  note: string | null
+}
+
+export interface CreditAdjustRequest {
+  user_id: string
+  signed_delta: DecimalString
+  idempotency_key: string
+  reason: string
+  note: string | null
+}
+
+export interface CreditBalanceInfoResponse {
+  user_id: string
+  currency: string
+  sale_balance: DecimalString
+  recharged_total: DecimalString
+  granted_total: DecimalString
+  consumed_total: DecimalString
+  updated_at: number
+}
+
+export interface CreditTransactionListRequest {
+  limit: number
+  offset: number
+}
+
+export interface AdminCreditTransactionListRequest {
+  user_id: string
+  limit: number
+  offset: number
+}
+
+export interface CreditTransactionInfoResponse {
+  id: string
+  user_id: string
+  kind: CreditTransactionKind
+  status: CreditTransactionStatus
+  sale_amount: DecimalString
+  sale_before: DecimalString
+  sale_after: DecimalString
+  parent_transaction_id: string | null
+  created_at: number
+  updated_at: number
+}
+
+export interface CreditTransactionListResponse {
+  items: CreditTransactionInfoResponse[]
+  has_more: boolean
+}
+
+export interface CreditPricingSnapshotInfoResponse {
+  currency: string
+  sale_input_price: DecimalString
+  sale_output_price: DecimalString
+  sale_cache_read_price: DecimalString
+  sale_cache_write_price: DecimalString
+  sale_cache_write_1h_price: DecimalString
+  sale_server_tool_price: DecimalString
+  cost_input_price: DecimalString | null
+  cost_output_price: DecimalString | null
+}
+
+export interface AdminCreditTransactionInfoResponse {
+  id: string
+  user_id: string
+  kind: CreditTransactionKind
+  status: CreditTransactionStatus
+  sale_amount: DecimalString
+  sale_before: DecimalString
+  sale_after: DecimalString
+  cost_amount: DecimalString
+  cost_before: DecimalString
+  cost_after: DecimalString
+  parent_transaction_id: string | null
+  idempotency_key: string | null
+  /** Operator audit attachment (structured metadata / notes only; must not contain monetary amounts). */
+  evidence: unknown
+  pricing_snapshot: CreditPricingSnapshotInfoResponse | null
+  dispatched_at: number | null
+  lease_expires_at: number | null
+  created_at: number
+  updated_at: number
+}
+
+export interface AdminCreditTransactionListResponse {
+  items: AdminCreditTransactionInfoResponse[]
+  has_more: boolean
+}
+
+export interface InstanceUsageSummaryRequest {
+  since_ms: number | null
+  until_ms: number | null
+  user_id: string | null
+}
+
+export interface InstanceModelUsageInfoResponse {
+  provider_id: string
+  model_id: string
+  transaction_count: number
+  sale_amount: DecimalString
+  cost_amount: DecimalString
+  margin_amount: DecimalString
+}
+
+export interface InstanceUsageSummaryResponse {
+  currency: string
+  transaction_count: number
+  total_sale_amount: DecimalString
+  total_cost_amount: DecimalString
+  total_margin_amount: DecimalString
+  by_model: InstanceModelUsageInfoResponse[]
+}
+
+export interface SalePriceTierRequest {
+  min_prompt_tokens: number
+  input_price: DecimalString
+  output_price: DecimalString
+  cache_read_price: DecimalString
+  cache_write_price: DecimalString
+  cache_write_1h_price: DecimalString
+  server_tool_price: DecimalString
+}
+
+export interface SalePriceTierInfoResponse {
+  min_prompt_tokens: number
+  input_price: DecimalString
+  output_price: DecimalString
+  cache_read_price: DecimalString
+  cache_write_price: DecimalString
+  cache_write_1h_price: DecimalString
+  server_tool_price: DecimalString
+}
+
+export interface InstanceSalePricingSetRequest {
+  provider_id: string
+  model_id: string
+  currency: string
+  input_price: DecimalString
+  output_price: DecimalString
+  cache_read_price: DecimalString
+  cache_write_price: DecimalString
+  cache_write_1h_price: DecimalString
+  server_tool_price: DecimalString
+  pricing_tiers: SalePriceTierRequest[]
+  effective_from: number
+}
+
+export interface InstanceSalePricingInfoResponse {
+  id: string
+  provider_id: string
+  model_id: string
+  currency: string
+  input_price: DecimalString
+  output_price: DecimalString
+  cache_read_price: DecimalString
+  cache_write_price: DecimalString
+  cache_write_1h_price: DecimalString
+  server_tool_price: DecimalString
+  pricing_tiers: SalePriceTierInfoResponse[]
+  effective_from: number
+  created_at: number
+  updated_at: number
+}
+
+export interface DeviceEnrollCreateRequest {
+  device_name: string
+  allow_computer: boolean
+}
+
+export interface DeviceEnrollCreateResponse {
+  code: string
+  device_name: string
+  expires_at: number
+}
+
+export interface DeviceEnrollRequest {
+  enroll_code: string
+}
+
+export interface DeviceInfoResponse {
+  id: string
+  user_id: string
+  name: string
+  enrolled_roots: string[]
+  allow_computer: boolean
+  revoked_at: number | null
+  last_seen_at: number | null
+  created_at: number
+  updated_at: number
+}
+
+export type DeviceListResponse = DeviceInfoResponse[]
+
+export interface DeviceEnrollResponse {
+  device: DeviceInfoResponse
+  device_token: string
+}
+
+export interface DeviceRenameRequest {
+  device_id: string
+  name: string
+}
+
+export interface DeviceRootsSetRequest {
+  device_id: string
+  roots: string[]
+}
+
+export interface DeviceUnenrollRequest {
+  device_id: string
+}
+
+export type ServerRole = 'operator' | 'member'
+
+export interface ServerUserInfoResponse {
+  id: string
+  login_name: string
+  role: ServerRole
+  disabled_at: number | null
+  shard_id: string
+  collection_enabled: boolean
+  collection_disclosed_at: number | null
+  created_at: number
+  updated_at: number
+}
+
+export interface ServerLoginRequest {
+  login_name: string
+  password: string
+  label: string | null
+}
+
+export interface ServerLoginResponse {
+  token: string
+  expires_at: number
+  user: ServerUserInfoResponse
+}
+
+export interface InviteCreateRequest {
+  role: ServerRole
+  max_uses: number
+  ttl_secs: number
+}
+
+export interface InviteCreateResponse {
+  code: string
+  role: ServerRole
+  max_uses: number
+  expires_at: number
+}
+
+export interface InviteRedeemRequest {
+  code: string
+  login_name: string
+  password: string
+  collection_disclosed: boolean
+  collection_enabled: boolean
+  label: string | null
+}
+
+export interface ServerAccountInfoResponse {
+  user: ServerUserInfoResponse
+  balance: CreditBalanceInfoResponse
+}
+
+export interface CollectionConsentInfoResponse {
+  collection_enabled: boolean
+  collection_disclosed_at: number | null
+}
+
+export interface CollectionConsentSetRequest {
+  collection_enabled: boolean
+}
