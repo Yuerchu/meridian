@@ -1,4 +1,5 @@
 import { parseChatStreamEvent } from '@/lib/chat-stream-event'
+import { assertDecimal, type DecimalString } from '@/lib/decimal'
 import type {
   AcpAuthMethodInfoResponse,
   ChatStreamEvent,
@@ -106,6 +107,14 @@ export type AcpTerminalAuthEvent =
       error: string | null
     }
 
+export interface CreditsUpdatedEvent {
+  user_id: string
+  currency: string
+  sale_balance: DecimalString
+  transaction_id: string | null
+  updated_at: number
+}
+
 export interface AppEventPayloadMap {
   'chat-stream': ChatStreamEvent
   'conversation-updated': ConversationUpdatedEvent
@@ -124,6 +133,7 @@ export interface AppEventPayloadMap {
   'media-generation-updated': MediaGenerationUpdatedEvent
   'acp-auth-required': AcpAuthRequiredEvent
   'acp-terminal-auth': AcpTerminalAuthEvent
+  'credits-updated': CreditsUpdatedEvent
 }
 
 export type AppEventChannel = keyof AppEventPayloadMap
@@ -512,6 +522,21 @@ export function parseAcpTerminalAuthEvent(value: unknown): AcpTerminalAuthEvent 
   throw new Error(`unknown acp-terminal-auth event kind: ${String(kind)}`)
 }
 
+export function parseCreditsUpdatedEvent(value: unknown): CreditsUpdatedEvent {
+  const event = exactObject(
+    value,
+    ['user_id', 'currency', 'sale_balance', 'transaction_id', 'updated_at'],
+    'credits-updated payload',
+  )
+  return {
+    user_id: stringValue(event.user_id, 'credits-updated payload.user_id'),
+    currency: stringValue(event.currency, 'credits-updated payload.currency'),
+    sale_balance: assertDecimal(event.sale_balance),
+    transaction_id: nullableString(event.transaction_id, 'credits-updated payload.transaction_id'),
+    updated_at: integerValue(event.updated_at, 'credits-updated payload.updated_at', 0),
+  }
+}
+
 /**
  * Validate every backend-owned event at the transport boundary. The exported
  * `listen` wrapper calls this for local Tauri and remote WebSocket delivery;
@@ -554,6 +579,8 @@ export function parseAppEventPayload(channel: string, value: unknown): unknown {
       return parseAcpAuthRequiredEvent(value)
     case 'acp-terminal-auth':
       return parseAcpTerminalAuthEvent(value)
+    case 'credits-updated':
+      return parseCreditsUpdatedEvent(value)
     default:
       throw new Error(`unknown app event channel: ${channel}`)
   }

@@ -174,6 +174,310 @@ export function isBooleanField(name) {
 }
 
 /**
+ * Split a snake_case, camelCase, PascalCase, or SCREAMING_SNAKE_CASE identifier
+ * into lowercase word tokens in linear O(n) time (no backtracking regexes).
+ */
+export function tokenizeIdentifier(name) {
+  const tokens = []
+  let current = ''
+  for (let i = 0; i < name.length; i += 1) {
+    const ch = name[i]
+    const isUpper = ch >= 'A' && ch <= 'Z'
+    const isLower = ch >= 'a' && ch <= 'z'
+    const isDigit = ch >= '0' && ch <= '9'
+    if (!isUpper && !isLower && !isDigit) {
+      if (current) {
+        tokens.push(current.toLowerCase())
+        current = ''
+      }
+      continue
+    }
+    if (isUpper && current.length > 0) {
+      const prev = current[current.length - 1]
+      const prevIsUpper = prev >= 'A' && prev <= 'Z'
+      const next = name[i + 1] ?? ''
+      const nextIsLower = next >= 'a' && next <= 'z'
+      if (!prevIsUpper || nextIsLower) {
+        tokens.push(current.toLowerCase())
+        current = ''
+      }
+    }
+    current += ch
+  }
+  if (current) tokens.push(current.toLowerCase())
+  return tokens
+}
+
+/**
+ * Return true when an identifier (field, struct, enum, variant, or type alias)
+ * carries a closed-source channel adapter token such as `onebot`, `OneBot`,
+ * `qq`, or `voice_corpus`.
+ */
+export function hasForbiddenChannelIdentifier(name) {
+  const tokens = tokenizeIdentifier(name)
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (tokens[i] === 'onebot' || tokens[i] === 'qq') return true
+    if (tokens[i] === 'one' && tokens[i + 1] === 'bot') return true
+    if (tokens[i] === 'voice' && tokens[i + 1] === 'corpus') return true
+  }
+  return false
+}
+
+export function splitTopLevelType(expr, separator) {
+  const parts = []
+  let current = ''
+  let depth = 0
+  let quote = null
+  for (let i = 0; i < expr.length; i += 1) {
+    const ch = expr[i]
+    if (quote != null) {
+      current += ch
+      if (ch === '\\' && i + 1 < expr.length) {
+        i += 1
+        current += expr[i]
+      } else if (ch === quote) {
+        quote = null
+      }
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      current += ch
+      continue
+    }
+    if (ch === '<' || ch === '(' || ch === '[' || ch === '{') depth += 1
+    else if (ch === '>' || ch === ')' || ch === ']' || ch === '}') depth = Math.max(0, depth - 1)
+    if (ch === separator && depth === 0) {
+      parts.push(current.trim())
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  if (current.trim().length > 0) parts.push(current.trim())
+  return parts
+}
+
+function unwrapRustGeneric(type, wrapperName) {
+  const prefix = `${wrapperName}<`
+  if (!type.startsWith(prefix) || !type.endsWith('>')) return null
+  let depth = 0
+  for (let i = wrapperName.length; i < type.length; i += 1) {
+    const ch = type[i]
+    if (ch === '<') depth += 1
+    else if (ch === '>') {
+      depth -= 1
+      if (depth === 0) {
+        return i === type.length - 1 ? type.slice(prefix.length, -1).trim() : null
+      }
+    }
+  }
+  return null
+}
+
+function stripRustModulePath(type) {
+  let start = 0
+  while (start < type.length) {
+    let i = start
+    while (i < type.length && /[A-Za-z0-9_]/.test(type[i])) i += 1
+    if (i > start && type[i] === ':' && type[i + 1] === ':') {
+      start = i + 2
+      continue
+    }
+    break
+  }
+  return type.slice(start)
+}
+
+/**
+ * Map a Rust shared-IPC type expression to its exact expected TypeScript wire type.
+ * Returns `null` if the Rust type cannot be mapped cleanly.
+ */
+export function rustIpcTypeToExpectedTs(rustType) {
+  const normalized = stripRustModulePath(rustType.replace(/\s+/g, ' ').trim())
+  if (!normalized) return null
+
+  const optInner = unwrapRustGeneric(normalized, 'Option')
+  if (optInner != null) {
+    const reqNullInside = unwrapRustGeneric(optInner, 'RequiredNullable')
+    const mapped = rustIpcTypeToExpectedTs(reqNullInside ?? optInner)
+    if (mapped == null) return null
+    return `${mapped} | null`
+  }
+
+  const reqNullInner = unwrapRustGeneric(normalized, 'RequiredNullable')
+  if (reqNullInner != null) {
+    const mapped = rustIpcTypeToExpectedTs(reqNullInner)
+    if (mapped == null) return null
+    return `${mapped} | null`
+  }
+
+  const vecInner = unwrapRustGeneric(normalized, 'Vec')
+  if (vecInner != null) {
+    const mapped = rustIpcTypeToExpectedTs(vecInner)
+    if (mapped == null) return null
+    return splitTopLevelType(mapped, '|').length > 1 ? `(${mapped})[]` : `${mapped}[]`
+  }
+
+  const mapInner = unwrapRustGeneric(normalized, 'BTreeMap') ?? unwrapRustGeneric(normalized, 'HashMap')
+  if (mapInner != null) {
+    const args = splitTopLevelType(mapInner, ',')
+    if (args.length !== 2 || stripRustModulePath(args[0]) !== 'String') return null
+    const valueTs = rustIpcTypeToExpectedTs(args[1])
+    if (valueTs == null) return null
+    return `Record<string, ${valueTs}>`
+  }
+
+  if (normalized === 'String') return 'string'
+  if (normalized === 'bool') return 'boolean'
+  if (/^(?:[iu](?:8|16|32|64|size)|f(?:32|64))$/.test(normalized)) return 'number'
+  if (normalized === 'Decimal') return 'DecimalString'
+  if (normalized === 'Value') return 'unknown'
+  if (/^[A-Z][A-Za-z0-9_]*$/.test(normalized)) return normalized
+  return null
+}
+
+/**
+ * Exact set-wise comparison of top-level TypeScript union branches (rejecting
+ * widened unions like `DecimalString | number`, dropped `| null`, or duplicates).
+ */
+export function tsTypeMatchesExpected(actualTs, expectedTs) {
+  const actualParts = splitTopLevelType(actualTs, '|').map((part) => part.replace(/\s+/g, ' ').trim())
+  const expectedParts = splitTopLevelType(expectedTs, '|').map((part) => part.replace(/\s+/g, ' ').trim())
+  if (actualParts.length !== expectedParts.length) return false
+  if (new Set(actualParts).size !== actualParts.length) return false
+  const sortedActual = [...actualParts].sort()
+  const sortedExpected = [...expectedParts].sort()
+  return sortedActual.every((part, index) => part === sortedExpected[index])
+}
+
+function convertEnumCase(name, mode) {
+  if (!mode) return name
+  const words = tokenizeIdentifier(name)
+  if (mode === 'snake_case') return words.join('_')
+  if (mode === 'SCREAMING_SNAKE_CASE') return words.map((w) => w.toUpperCase()).join('_')
+  if (mode === 'kebab-case') return words.join('-')
+  if (mode === 'lowercase') return name.toLowerCase()
+  if (mode === 'camelCase') return name[0].toLowerCase() + name.slice(1)
+  return name
+}
+
+export function rustEnumDeclarations(source) {
+  const declarations = []
+  const pattern = /^[ \t]*((?:#\[[^\]]*\][ \t]*(?:\r?\n[ \t]*)?)*)(pub(?:\([^)]*\))?\s+)?enum\s+(\w+)\b/gm
+  for (const match of source.matchAll(pattern)) {
+    const attributes = match[1]
+    const isPublic = match[2] != null
+    const name = match[3]
+    const body = blockAfter(source.slice(match.index), new RegExp(`\\benum\\s+${name}\\b[^\\{]*\\{`))
+    if (body == null) continue
+    const renameAll = attributes.match(/rename_all\s*=\s*"([^"]+)"/)?.[1] ?? null
+    const variants = []
+    for (const rawItem of splitTopLevelType(body, ',')) {
+      const item = rawItem.trim()
+      if (!item) continue
+      const vm = item.match(/^((?:#\[[^\]]*\]\s*)*)([A-Z]\w*)\b/)
+      if (!vm) continue
+      const [, vAttrs, vName] = vm
+      const explicitRename = vAttrs.match(/rename\s*=\s*"([^"]+)"/)?.[1] ?? null
+      variants.push({ name: vName, wireName: explicitRename ?? convertEnumCase(vName, renameAll) })
+    }
+    declarations.push({ attributes, isPublic, name, renameAll, variants })
+  }
+  return declarations
+}
+
+export function rustTypeAliasDeclarations(source) {
+  const aliases = []
+  const pattern = /^[ \t]*(pub(?:\([^)]*\))?\s+)?type\s+(\w+)\s*=\s*([^;\r\n]+);/gm
+  for (const match of source.matchAll(pattern)) {
+    aliases.push({
+      isPublic: match[1] != null,
+      name: match[2],
+      target: match[3].replace(/\s+/g, ' ').trim(),
+    })
+  }
+  return aliases
+}
+
+function stripTsComments(source) {
+  let out = ''
+  let i = 0
+  let quote = null
+  while (i < source.length) {
+    if (quote == null && source[i] === '/' && source[i + 1] === '/') {
+      while (i < source.length && source[i] !== '\n') i += 1
+      continue
+    }
+    if (quote == null && source[i] === '/' && source[i + 1] === '*') {
+      i += 2
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) i += 1
+      i += 2
+      continue
+    }
+    if (quote == null && (source[i] === '"' || source[i] === "'" || source[i] === '`')) {
+      quote = source[i]
+      out += source[i]
+      i += 1
+      continue
+    }
+    if (quote != null) {
+      if (source[i] === '\\' && i + 1 < source.length) {
+        out += source[i] + source[i + 1]
+        i += 2
+        continue
+      }
+      if (source[i] === quote) quote = null
+      out += source[i]
+      i += 1
+      continue
+    }
+    out += source[i]
+    i += 1
+  }
+  return out
+}
+
+export function typescriptTypeAliases(source) {
+  const clean = stripTsComments(source.replace(/\r\n/g, '\n'))
+  const aliases = new Map()
+  const pattern = /^[ \t]*export\s+type\s+(\w+)(?:<[^>\r\n]*>)?\s*=\s*/gm
+  for (const match of clean.matchAll(pattern)) {
+    const name = match[1]
+    const start = match.index + match[0].length
+    let depth = 0
+    let end = clean.length
+    for (let i = start; i < clean.length; i += 1) {
+      const ch = clean[i]
+      if (ch === '{' || ch === '(' || ch === '[' || ch === '<') depth += 1
+      else if (ch === '}' || ch === ')' || ch === ']' || ch === '>') depth = Math.max(0, depth - 1)
+      if (depth === 0 && ch === '\n') {
+        const rest = clean.slice(i + 1)
+        const nextLine = rest.match(/^[ \t]*([^\n]*)/)?.[1] ?? ''
+        if (/^(?:export\s|$)/.test(nextLine)) {
+          end = i
+          break
+        }
+      }
+    }
+    aliases.set(name, clean.slice(start, end).replace(/\s+/g, ' ').trim())
+  }
+  return aliases
+}
+
+export function typescriptStringUnionValues(expr) {
+  const parts = splitTopLevelType(expr, '|')
+  if (parts.length === 0) return null
+  const values = []
+  for (const part of parts) {
+    const lit = part.match(/^['"]([^'"]+)['"]$/)
+    if (!lit) return null
+    values.push(lit[1])
+  }
+  return values
+}
+
+/**
  * Find JSON decoding chains that reinterpret malformed first-party input as an
  * empty/default value. Deliberate optional probes that merely return `None`
  * are not matched.

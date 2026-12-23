@@ -6,20 +6,28 @@ import {
   entityTypeAliases,
   forbiddenJsonFallbacks,
   hasCanonicalDecimalCheck,
+  hasForbiddenChannelIdentifier,
   isBooleanField,
   isMoneyLeafField,
+  rustEnumDeclarations,
+  rustIpcTypeToExpectedTs,
   rustProductionText,
   rustStringLiterals,
   rustStructDeclarations,
   rustStructFields,
   rustTauriCommandDeclarations,
   rustTestOnlyFiles,
+  rustTypeAliasDeclarations,
   seaEntityProblems,
   sqlBoolProblems,
   sqlColumnDefault,
   sqlCreateTableBody,
+  tokenizeIdentifier,
+  tsTypeMatchesExpected,
   typescriptInterfaceFieldDeclarations,
   typescriptInterfaceFields,
+  typescriptStringUnionValues,
+  typescriptTypeAliases,
 } from './model-contract-rules.mjs'
 
 test('extracts Rust fields without truncating nested generic types', () => {
@@ -403,4 +411,75 @@ test('SqlBool::from_stored has to be exactly the three arms', () => {
   assert.equal(sqlBoolProblems(extra).length, 1)
   assert.match(sqlBoolProblems(strict.replace('pub struct SqlBool(bool);', ''))[0], /缺少 SeaORM 侧/)
   assert.match(sqlBoolProblems(`${header}}`)[0], /缺少 fn from_stored/)
+})
+
+test('tokenizes snake_case and PascalCase identifiers and flags closed-source channel tokens', () => {
+  assert.deepEqual(tokenizeIdentifier('qq_id'), ['qq', 'id'])
+  assert.deepEqual(tokenizeIdentifier('onebot_id'), ['onebot', 'id'])
+  assert.deepEqual(tokenizeIdentifier('OneBotXxx'), ['one', 'bot', 'xxx'])
+  assert.deepEqual(tokenizeIdentifier('QQGroupId'), ['qq', 'group', 'id'])
+  assert.deepEqual(tokenizeIdentifier('VoiceCorpusEntry'), ['voice', 'corpus', 'entry'])
+
+  for (const bad of [
+    'qq_id',
+    'onebot_id',
+    'allow_onebot',
+    'OneBotXxx',
+    'QQGroupId',
+    'VoiceCorpusEntry',
+    'voice_corpus_path',
+  ]) {
+    assert.equal(hasForbiddenChannelIdentifier(bad), true, bad)
+  }
+  for (const ok of ['allow_computer', 'request', 'queue_id', 'one_time_code', 'voice_model', 'device_token']) {
+    assert.equal(hasForbiddenChannelIdentifier(ok), false, ok)
+  }
+})
+
+test('maps Rust shared-IPC types to exact TypeScript types and rejects widened or non-null drift', () => {
+  assert.equal(rustIpcTypeToExpectedTs('Decimal'), 'DecimalString')
+  assert.equal(rustIpcTypeToExpectedTs('crate::decimal::Decimal'), 'DecimalString')
+  assert.equal(rustIpcTypeToExpectedTs('Option<Decimal>'), 'DecimalString | null')
+  assert.equal(rustIpcTypeToExpectedTs('RequiredNullable<String>'), 'string | null')
+  assert.equal(rustIpcTypeToExpectedTs('Vec<DeviceInfoResponse>'), 'DeviceInfoResponse[]')
+  assert.equal(rustIpcTypeToExpectedTs('serde_json::Value'), 'unknown')
+
+  assert.equal(tsTypeMatchesExpected('DecimalString', 'DecimalString'), true)
+  assert.equal(tsTypeMatchesExpected('DecimalString | number', 'DecimalString'), false)
+  assert.equal(tsTypeMatchesExpected('DecimalString', 'DecimalString | null'), false)
+  assert.equal(tsTypeMatchesExpected('DecimalString | null', 'DecimalString | null'), true)
+  assert.equal(tsTypeMatchesExpected('null | DecimalString', 'DecimalString | null'), true)
+})
+
+test('parses Rust enums, type aliases, and multiline TS type aliases cleanly', () => {
+  const rust = `
+    #[derive(Debug, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ServerRole {
+        Operator,
+        Member,
+    }
+    pub type DeviceListResponse = Vec<DeviceInfoResponse>;
+  `
+  assert.deepEqual(
+    rustEnumDeclarations(rust).map(({ name, variants }) => ({ name, wire: variants.map((v) => v.wireName) })),
+    [{ name: 'ServerRole', wire: ['operator', 'member'] }],
+  )
+  assert.deepEqual(rustTypeAliasDeclarations(rust), [
+    { isPublic: true, name: 'DeviceListResponse', target: 'Vec<DeviceInfoResponse>' },
+  ])
+
+  const ts = `
+    export type CreditTransactionKind =
+      'consumption' | 'cost_adjustment' | 'grant'
+
+    export type DeviceListResponse = DeviceInfoResponse[]
+  `
+  const aliases = typescriptTypeAliases(ts)
+  assert.deepEqual(typescriptStringUnionValues(aliases.get('CreditTransactionKind')), [
+    'consumption',
+    'cost_adjustment',
+    'grant',
+  ])
+  assert.equal(aliases.get('DeviceListResponse'), 'DeviceInfoResponse[]')
 })
