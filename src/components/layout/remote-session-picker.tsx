@@ -5,15 +5,14 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { FolderOpen } from '@keyline-icons/react/two-tone'
 import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
-import { Dialog, DialogFooter } from '@/components/yuerchu-ui/components/dialog/dialog'
 import { SearchField } from '@/components/yuerchu-ui/components/search-field/search-field'
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { Spinner } from '@/components/yuerchu-ui/components/spinner/spinner'
 import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
-import { useHistoryLevel } from '@/hooks/use-history-level'
 import { useRelativeTime } from '@/hooks/use-relative-time'
+import { SessionFlowSurface, type SessionFlowPresentation } from './session-flow-surface'
 import type {
   RemoteAgentDescriptorInfoResponse,
   RemoteAgentSummaryResponse,
@@ -28,16 +27,16 @@ export function RemoteSessionPicker({
   onOpenChange,
   onOpenConversation,
   onOpenSettings,
+  presentation = 'dialog',
 }: {
   isOpen: boolean
   onOpenChange: (open: boolean) => void
   onOpenConversation: (conversationId: string) => void
   onOpenSettings?: () => void
+  presentation?: SessionFlowPresentation
 }) {
   const { t } = useTranslation()
   const relative = useRelativeTime()
-
-  useHistoryLevel(isOpen, () => onOpenChange(false))
 
   const [adapters, setAdapters] = useState<RemoteAgentDescriptorInfoResponse[]>([])
   const [adapterKind, setAdapterKind] = useState<string>('')
@@ -183,12 +182,17 @@ export function RemoteSessionPicker({
   const signedIn = authStatus?.state === 'signed_in'
 
   return (
-    <Dialog
+    <SessionFlowSurface
+      presentation={presentation}
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      size="lg"
-      heading={t('remotePicker.heading')}
+      title={t('remotePicker.heading')}
       description={t('remotePicker.hint')}
+      dialogFooter={
+        <Button variant="secondary" slot="close">
+          {t('common.close')}
+        </Button>
+      }
     >
       <div data-slot="remote-session-picker" className="m-remote-picker">
         {adapters.length > 1 && (
@@ -333,11 +337,6 @@ export function RemoteSessionPicker({
           </>
         )}
       </div>
-      <DialogFooter>
-        <Button variant="secondary" slot="close">
-          {t('common.close')}
-        </Button>
-      </DialogFooter>
-    </Dialog>
+    </SessionFlowSurface>
   )
 }

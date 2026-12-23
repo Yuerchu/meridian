@@ -32,6 +32,7 @@ import { AttachBoardDialog } from './attach-board-dialog'
 import { CHANGES_SPLIT } from './changes-split'
 import { ClaudeSessionPicker } from './claude-session-picker'
 import { CommandPalette } from './command-palette'
+import { NewHostedSessionPage, type NewHostedSessionRequest } from './new-hosted-session-page'
 import { RemoteSessionPicker } from './remote-session-picker'
 import {
   HeaderTrailProvider,
@@ -115,6 +116,7 @@ export function AppShell(props: ShellProps) {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [sessionPicker, setSessionPicker] = useState<SessionPickerRequest | null>(null)
   const [remotePickerOpen, setRemotePickerOpen] = useState(false)
+  const [newHostedSession, setNewHostedSession] = useState<NewHostedSessionRequest | null>(null)
   const [inboxOpen, setInboxOpen] = useState(false)
   const [settingsHistoryClaimed, setSettingsHistoryClaimed] = useState(true)
   // Local state, not a store field. Its lifetime would be identical either way
@@ -177,6 +179,7 @@ export function AppShell(props: ShellProps) {
   // Unmounted rather than hidden with a class: a hidden panel still builds the
   // tree and subscribes to the session.
   const showChanges = changesOpen && activeId !== null && !isMobile
+  const hasMobileSessionPage = isMobile && (remotePickerOpen || sessionPicker !== null || newHostedSession !== null)
 
   const requestLeaveSettings = useCallback(async () => {
     if (!settingsDirty) return true
@@ -445,6 +448,8 @@ export function AppShell(props: ShellProps) {
               onOpenSearch={() => setPaletteOpen(true)}
               onOpenRemotePicker={() => setRemotePickerOpen(true)}
               onOpenSessionPicker={canHostSessions ? setSessionPicker : undefined}
+              onOpenNewHostedSession={canHostSessions && isMobile ? setNewHostedSession : undefined}
+              onActionError={setActionError}
               onDelete={onDelete}
               page={page}
               onOpenBoard={openBoard}
@@ -593,7 +598,7 @@ export function AppShell(props: ShellProps) {
                 front of the same queue; this is all of it. */}
                 <NotificationInbox
                   onSelect={selectConversation}
-                  transcriptInert={page !== 'chat' || activeReviewId !== null}
+                  transcriptInert={page !== 'chat' || activeReviewId !== null || hasMobileSessionPage}
                   boardOpen={page === 'board'}
                   isOpen={inboxOpen}
                   onOpenChange={setInboxOpen}
@@ -623,7 +628,7 @@ export function AppShell(props: ShellProps) {
                 <div
                   data-slot="app-chat-layer"
                   className="m-app-frame__chat-layer"
-                  inert={page !== 'chat' || activeReviewId !== null || undefined}
+                  inert={page !== 'chat' || activeReviewId !== null || hasMobileSessionPage || undefined}
                 >
                   {/* The split lives inside the chat branch, not around it: `<main>`
                 is the positioned box the settings layer covers, and a group
@@ -701,6 +706,47 @@ export function AppShell(props: ShellProps) {
                     </Suspense>
                   </div>
                 )}
+                {isMobile && remotePickerOpen && (
+                  <div data-slot="remote-session-layer" className="m-app-layer" data-front>
+                    <RemoteSessionPicker
+                      isOpen
+                      presentation="page"
+                      onOpenChange={setRemotePickerOpen}
+                      onOpenConversation={(id) => void selectConversation(id)}
+                      onOpenSettings={() => openSettingsTab('remote_agents')}
+                    />
+                  </div>
+                )}
+                {isMobile && sessionPicker && (
+                  <div data-slot="claude-session-layer" className="m-app-layer" data-front>
+                    <ClaudeSessionPicker
+                      isOpen
+                      presentation="page"
+                      onOpenChange={(open) => {
+                        if (!open) setSessionPicker(null)
+                      }}
+                      mode={sessionPicker.mode}
+                      conversationId={sessionPicker.conversationId}
+                      initialAgentId={sessionPicker.initialAgentId}
+                      initialFolder={sessionPicker.initialFolder}
+                      projects={projects}
+                      onOpenConversation={(id) => void selectConversation(id)}
+                    />
+                  </div>
+                )}
+                {isMobile && newHostedSession && (
+                  <div data-slot="hosted-session-layer" className="m-app-layer" data-front>
+                    <NewHostedSessionPage
+                      isOpen
+                      onOpenChange={(open) => {
+                        if (!open) setNewHostedSession(null)
+                      }}
+                      initialAgentId={newHostedSession.initialAgentId}
+                      initialFolder={newHostedSession.initialFolder}
+                      onCreateHostedSession={onCreateHostedSession}
+                    />
+                  </div>
+                )}
                 {activeReviewId && (
                   <div data-slot="plan-review-layer" className="m-app-layer" data-front>
                     <Suspense fallback={null}>
@@ -722,7 +768,7 @@ export function AppShell(props: ShellProps) {
           permission prompt is not something being in settings should hide. */}
           <ApprovalNotifications
             onSelect={selectConversation}
-            transcriptInert={page !== 'chat' || activeReviewId !== null}
+            transcriptInert={page !== 'chat' || activeReviewId !== null || hasMobileSessionPage}
             boardOpen={page === 'board'}
             inboxOpen={inboxOpen}
           />
@@ -763,9 +809,10 @@ export function AppShell(props: ShellProps) {
               return true
             }}
           />
-          {sessionPicker && (
+          {!isMobile && sessionPicker && (
             <ClaudeSessionPicker
               isOpen
+              presentation="dialog"
               onOpenChange={(open) => {
                 if (!open) setSessionPicker(null)
               }}
@@ -777,9 +824,10 @@ export function AppShell(props: ShellProps) {
               onOpenConversation={(id) => void selectConversation(id)}
             />
           )}
-          {remotePickerOpen && (
+          {!isMobile && remotePickerOpen && (
             <RemoteSessionPicker
               isOpen
+              presentation="dialog"
               onOpenChange={setRemotePickerOpen}
               onOpenConversation={(id) => void selectConversation(id)}
               onOpenSettings={() => openSettingsTab('remote_agents')}

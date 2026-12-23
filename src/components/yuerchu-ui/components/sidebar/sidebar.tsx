@@ -2,9 +2,9 @@
 
 import { useMotionValue } from "motion/react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import { mergeProps, useFocusRing, useHover, useKeyboard, useLocale, useMove, usePress } from "react-aria";
-import { Dialog, Modal, ModalOverlay } from "react-aria-components";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { FocusScope, mergeProps, useFocusRing, useHover, useKeyboard, useLocale, useModalOverlay, useMove, usePress } from "react-aria";
+import { useOverlayTriggerState } from "react-stately";
 import { useStrings } from "../../lib/i18n";
 import { MenuIcon, PanelLeftIcon, XIcon } from "../../lib/icons";
 import { Button } from "../button/button";
@@ -145,10 +145,14 @@ export function Sidebar({
   const ariaLabel = ariaLabelProp === undefined ? t.label : ariaLabelProp;
   const [ownOpen, setOwnOpen] = useState(defaultDrawerOpen);
   const drawerOpen = isDrawerOpen ?? ownOpen;
-  const setDrawerOpen = (open: boolean) => {
-    if (isDrawerOpen === undefined) setOwnOpen(open);
-    onDrawerOpenChange?.(open);
-  };
+  const setDrawerOpen = useCallback(
+    (open: boolean) => {
+      if (isDrawerOpen === undefined) setOwnOpen(open);
+      onDrawerOpenChange?.(open);
+    },
+    [isDrawerOpen, onDrawerOpenChange],
+  );
+  const closeDrawer = useCallback(() => setDrawerOpen(false), [setDrawerOpen]);
   const drawerBelow = useContext(DrawerBelowContext);
   const isNarrow = useIsNarrow(drawerBelow);
   // 宽屏没有抽屉。确认是宽屏且还开着时通知一次关闭，避免状态和画面分叉，拉回窄屏自己弹开。
@@ -181,13 +185,62 @@ export function Sidebar({
     onWidthChange?.(next);
   };
   const resizable = isResizable && !collapsed;
-  const content = (
-    <>
-      {header ? <div className="ui-sidebar__header">{header}</div> : null}
-      <div className="ui-sidebar__body">{children}</div>
-      {footer ? <div className="ui-sidebar__footer">{footer}</div> : null}
-    </>
+  const isNarrowActive = isNarrow === true;
+  const isDrawerOpenActive = isNarrowActive && drawerOpen;
+  const isRail = !isNarrowActive && collapsed;
+  const effectiveHeader = isRail ? collapsedHeader : header;
+  const effectiveFooter = isRail ? collapsedFooter : footer;
+
+  const panelRef = useRef<HTMLElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const prevDrawerOpenRef = useRef(false);
+  const [drawerMotion, setDrawerMotion] = useState<"idle" | "entering" | "exiting">("idle");
+
+  // 窄屏开关抽屉时追踪进/退场动效：退场动画结束后才切回隐藏的侧栏面板，保证滑出完整且不卸载 children。
+  useLayoutEffect(() => {
+    const wasOpen = prevDrawerOpenRef.current;
+    prevDrawerOpenRef.current = isDrawerOpenActive;
+
+    if (isDrawerOpenActive && !wasOpen) {
+      setDrawerMotion("entering");
+      return;
+    }
+    if (!isDrawerOpenActive && wasOpen) {
+      // 切回宽屏时直接回到常驻面板，不播抽屉退场动画
+      setDrawerMotion(isNarrowActive ? "exiting" : "idle");
+    }
+  }, [isDrawerOpenActive, isNarrowActive]);
+
+  // 减弱动效或无 CSS 动画环境（如 jsdom）下 animationDuration 为 0，不触发 animationend，同步收敛状态。
+  useLayoutEffect(() => {
+    if (drawerMotion === "idle") return;
+    const el = panelRef.current;
+    if (!el || !parseFloat(getComputedStyle(el).animationDuration)) {
+      setDrawerMotion("idle");
+    }
+  }, [drawerMotion]);
+
+  const isDrawerSurface = isNarrowActive && (isDrawerOpenActive || drawerMotion === "exiting");
+
+  const overlayState = useOverlayTriggerState({
+    isOpen: isDrawerOpenActive,
+    onOpenChange: setDrawerOpen,
+  });
+
+  const { modalProps, underlayProps } = useModalOverlay(
+    { isDismissable: true },
+    overlayState,
+    panelRef,
   );
+
+  // 打开抽屉后将焦点移入对话框容器（在 FocusScope 的 useRestoreFocus 记下原焦点之后执行）。
+  useEffect(() => {
+    if (!isDrawerOpenActive) return;
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.contains(document.activeElement)) {
+      dialog.focus();
+    }
+  }, [isDrawerOpenActive]);
 
   return (
     // 可拖宽度时把宽度写在自己身上；布局的那一栏跟着它（见 CSS 的 :has）
@@ -203,62 +256,90 @@ export function Sidebar({
         }
       }}
     >
-      {/* 宽屏：固定在左边；可以收起成图标条 */}
-      <aside id={panelId} className="ui-sidebar__panel" aria-label={ariaLabel} data-collapsed={collapsed || undefined}>
-        {collapsed ? (
-          <>
-            {collapsedHeader ? (
-              <div className="ui-sidebar__header">
-                <NavCollapsedContext.Provider value={true}>{collapsedHeader}</NavCollapsedContext.Provider>
-              </div>
-            ) : null}
-            <div className="ui-sidebar__body">
-              <NavCollapsedContext.Provider value={true}>{children}</NavCollapsedContext.Provider>
-            </div>
-            {collapsedFooter ? (
-              <div className="ui-sidebar__footer">
-                <NavCollapsedContext.Provider value={true}>{collapsedFooter}</NavCollapsedContext.Provider>
-              </div>
-            ) : null}
-          </>
-        ) : (
-          content
-        )}
-        {isCollapsible ? (
-          <div className="ui-sidebar__collapse">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<PanelLeftIcon />}
-              aria-label={collapsed ? t.expand : t.collapse}
-              aria-expanded={!collapsed}
-              aria-controls={panelId}
-              onPress={toggle}
-            />
-          </div>
-        ) : null}
-        {resizable ? (
-          <WidthHandle rootRef={rootRef} panelId={panelId} width={width} minWidth={minWidth} maxWidth={maxWidth} defaultWidth={defaultWidth} onChange={setWidth} />
-        ) : null}
-      </aside>
-
-      {/* 窄屏：顶栏 + 抽屉。宽屏不挂 Modal，否则即使用样式藏住，也会锁滚动、圈焦点 */}
+      {/* 窄屏：顶栏。应用已有顶栏时由 showMobileBar={false} 隐藏 */}
       {showMobileBar ? (
         <div className="ui-sidebar__bar">
           {header ? <div className="ui-sidebar__bar-header">{header}</div> : null}
           <Button variant="ghost" icon={<MenuIcon />} aria-label={t.open} aria-expanded={drawerOpen} onPress={() => setDrawerOpen(true)} />
         </div>
       ) : null}
-      {isNarrow ? (
-        <ModalOverlay isOpen={drawerOpen} onOpenChange={setDrawerOpen} isDismissable className="ui-sidebar__overlay">
-          <Modal className="ui-sidebar__drawer">
-            <Dialog aria-label={ariaLabel} className="ui-sidebar__dialog">
-              <NavigateContext.Provider value={() => setDrawerOpen(false)}>{content}</NavigateContext.Provider>
-              <Button className="ui-sidebar__close" variant="ghost" size="sm" icon={<XIcon />} aria-label={t.close} onPress={() => setDrawerOpen(false)} />
-            </Dialog>
-          </Modal>
-        </ModalOverlay>
+
+      {/* 窄屏抽屉遮罩：仅打开或退场期间渲染，宽屏不挂 */}
+      {isDrawerSurface ? (
+        <div
+          {...underlayProps}
+          className="ui-sidebar__overlay"
+          data-entering={drawerMotion === "entering" ? "" : undefined}
+          data-exiting={drawerMotion === "exiting" ? "" : undefined}
+        />
       ) : null}
+
+      {/* 单实例侧栏与抽屉：宽屏作为固定 <aside> 面板，窄屏打开时原地切换为模态抽屉，不重复挂载或卸载 children */}
+      <FocusScope contain={isDrawerOpenActive} restoreFocus={isDrawerOpenActive}>
+        <aside
+          ref={panelRef}
+          id={panelId}
+          {...(isDrawerSurface ? modalProps : undefined)}
+          role={isDrawerSurface ? "presentation" : undefined}
+          className={isDrawerSurface ? "ui-sidebar__drawer" : "ui-sidebar__panel"}
+          aria-label={isDrawerSurface ? undefined : ariaLabel}
+          data-collapsed={!isDrawerSurface && collapsed ? "" : undefined}
+          data-entering={isDrawerSurface && drawerMotion === "entering" ? "" : undefined}
+          data-exiting={isDrawerSurface && drawerMotion === "exiting" ? "" : undefined}
+          hidden={isNarrowActive && !isDrawerSurface}
+          onAnimationEnd={(e) => {
+            if (e.target === panelRef.current && drawerMotion !== "idle") {
+              setDrawerMotion("idle");
+            }
+          }}
+        >
+          <div
+            ref={dialogRef}
+            role={isDrawerOpenActive ? "dialog" : undefined}
+            aria-modal={isDrawerOpenActive ? true : undefined}
+            aria-label={isDrawerOpenActive ? ariaLabel : undefined}
+            tabIndex={isDrawerOpenActive ? -1 : undefined}
+            className={isDrawerSurface ? "ui-sidebar__dialog" : "ui-sidebar__slot"}
+          >
+            <NavCollapsedContext.Provider value={isRail}>
+              <NavigateContext.Provider value={isNarrowActive ? closeDrawer : undefined}>
+                {effectiveHeader ? (
+                  <div key="header" className="ui-sidebar__header">
+                    {effectiveHeader}
+                  </div>
+                ) : null}
+                <div key="body" className="ui-sidebar__body">
+                  {children}
+                </div>
+                {effectiveFooter ? (
+                  <div key="footer" className="ui-sidebar__footer">
+                    {effectiveFooter}
+                  </div>
+                ) : null}
+              </NavigateContext.Provider>
+            </NavCollapsedContext.Provider>
+            {isDrawerSurface ? (
+              <Button className="ui-sidebar__close" variant="ghost" size="sm" icon={<XIcon />} aria-label={t.close} onPress={closeDrawer} />
+            ) : null}
+          </div>
+          {!isDrawerSurface && isCollapsible ? (
+            <div className="ui-sidebar__collapse">
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<PanelLeftIcon />}
+                aria-label={collapsed ? t.expand : t.collapse}
+                aria-expanded={!collapsed}
+                aria-controls={panelId}
+                onPress={toggle}
+              />
+            </div>
+          ) : null}
+          {!isDrawerSurface && resizable ? (
+            <WidthHandle rootRef={rootRef} panelId={panelId} width={width} minWidth={minWidth} maxWidth={maxWidth} defaultWidth={defaultWidth} onChange={setWidth} />
+          ) : null}
+        </aside>
+      </FocusScope>
     </div>
   );
 }

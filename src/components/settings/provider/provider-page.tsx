@@ -1470,7 +1470,7 @@ function ProviderEditor({
             value={newModelId}
             onChange={setNewModelId}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
               if (event.key === 'Enter' && newModelId.trim()) handleAddModel()
             }}
             placeholder="gpt-6-preview"

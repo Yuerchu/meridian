@@ -142,7 +142,7 @@ export function useTranscriptHotkeys(turns: Turn[]): void {
     if (!targetId) return
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.repeat) return
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) return
       if (transcriptIsInert() || overlayIsOpen()) return
       if (isTypingTarget(event.target)) return
 

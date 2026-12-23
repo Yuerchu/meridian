@@ -21,6 +21,12 @@ export interface TimelineItem {
   id: string;
   /** 事件发生时间。 */
   time: Date;
+  /**
+   * 仅精确到日期（无具体时刻），例如版本发布日或项目里程碑。
+   * 按天分组时不展示时分（组内均为仅日期条目时自动收起左侧时刻列）；不按天分组时展示月/日而非时分。
+   * @default false
+   */
+  dateOnly?: boolean;
   /** 事件标题摘要，例如“华东干线班车已完成分拨装车”。 */
   title: ReactNode;
   /** 补充说明、操作链接或状态徽标。 */
@@ -87,8 +93,17 @@ export function Timeline({
   const ariaLabel = ariaLabelProp === undefined ? t.label : ariaLabelProp;
   const { phase } = useLoadingPhase(isLoading);
   const dayFormat = useDateFormatter({ month: "long", day: "numeric", weekday: "short", timeZone });
+  const shortDateFormat = useDateFormatter({ month: "2-digit", day: "2-digit", timeZone });
   const keyFormat = useDateFormatter({ year: "numeric", month: "2-digit", day: "2-digit", timeZone });
   const timeFormat = useDateFormatter({ hour: "2-digit", minute: "2-digit", timeZone });
+  /** 按所选时区取标准 ISO YYYY-MM-DD，供 dateOnly 条目写入 `<time datetime>`（不受当前 locale 月日顺序影响） */
+  const isoDate = (d: Date) => {
+    const parts = keyFormat.formatToParts(d);
+    const y = parts.find((p) => p.type === "year")?.value ?? "";
+    const m = parts.find((p) => p.type === "month")?.value ?? "";
+    const day = parts.find((p) => p.type === "day")?.value ?? "";
+    return y && m && day ? `${y}-${m}-${day}` : d.toISOString().slice(0, 10);
+  };
 
   // 相邻的、同一天的事件放一组（不重新排序）
   const groups: { day: string; label: string; items: TimelineItem[] }[] = [];
@@ -119,35 +134,48 @@ export function Timeline({
           </ol>
         </>
       ) : null}
-      {groups.map((group) => (
-        <section key={group.day || "all"} className="ui-timeline__group" aria-label={group.label || undefined}>
-          {group.label ? (
-            <div className="ui-timeline__day" aria-hidden="true">
-              {group.label}
-            </div>
-          ) : null}
-          <ol className="ui-timeline__list">
-            {group.items.map((item) => {
-              const tone = item.tone ?? "neutral";
-              return (
-                <li key={item.id} className="ui-timeline__item" data-tone={tone}>
-                  <time className="ui-timeline__time" dateTime={item.time.toISOString()}>
-                    {timeFormat.format(item.time)}
-                  </time>
-                  <span className="ui-timeline__marker" aria-hidden="true" />
-                  <div className="ui-timeline__body">
-                    <div className="ui-timeline__title">
-                      {t[tone] ? <span className="ui-timeline__tone-text">{t[tone]}</span> : null}
-                      {item.title}
+      {groups.map((group) => {
+        const hideTimeCol = groupByDay && group.items.every((it) => it.dateOnly === true);
+        return (
+          <section key={group.day || "all"} className="ui-timeline__group" aria-label={group.label || undefined}>
+            {group.label ? (
+              <div className="ui-timeline__day" aria-hidden="true">
+                {group.label}
+              </div>
+            ) : null}
+            <ol className="ui-timeline__list" data-date-only={hideTimeCol ? "" : undefined}>
+              {group.items.map((item) => {
+                const tone = item.tone ?? "neutral";
+                const dateOnly = item.dateOnly === true;
+                const dateTimeAttr = dateOnly ? isoDate(item.time) : item.time.toISOString();
+                const timeText = dateOnly ? (groupByDay ? "" : shortDateFormat.format(item.time)) : timeFormat.format(item.time);
+                return (
+                  <li key={item.id} className="ui-timeline__item" data-tone={tone}>
+                    {!hideTimeCol ? (
+                      <time className="ui-timeline__time" dateTime={dateTimeAttr} aria-label={dateOnly && groupByDay ? group.label : undefined}>
+                        {timeText}
+                      </time>
+                    ) : null}
+                    <span className="ui-timeline__marker" aria-hidden="true" />
+                    <div className="ui-timeline__body">
+                      <div className="ui-timeline__title">
+                        {hideTimeCol ? (
+                          <time className="ui-timeline__tone-text" dateTime={dateTimeAttr}>
+                            {group.label}
+                          </time>
+                        ) : null}
+                        {t[tone] ? <span className="ui-timeline__tone-text">{t[tone]}</span> : null}
+                        {item.title}
+                      </div>
+                      {item.description ? <div className="ui-timeline__description">{item.description}</div> : null}
                     </div>
-                    {item.description ? <div className="ui-timeline__description">{item.description}</div> : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      ))}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      })}
     </div>
   );
 }

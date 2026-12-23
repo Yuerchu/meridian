@@ -6,6 +6,10 @@ import { useBoardStore } from '@/stores/board-store'
 import { AppShell } from './app-shell'
 import type { ShellProps } from './shell-props'
 
+const viewportMocks = vi.hoisted(() => ({
+  isMobile: true,
+}))
+
 const apiMocks = vi.hoisted(() => ({
   listAdapters: vi.fn(),
   getAuthStatus: vi.fn(),
@@ -34,7 +38,7 @@ vi.mock('@/api', () => ({
   },
 }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }))
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => true }))
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => viewportMocks.isMobile }))
 vi.mock('@/hooks/use-platform', () => ({ usePlatform: () => 'windows' }))
 vi.mock('./approval-notifications', () => ({ ApprovalNotifications: () => null }))
 vi.mock('./notification-inbox', () => ({ NotificationInbox: () => null }))
@@ -45,11 +49,12 @@ vi.mock('@/components/chat/chat-view', () => ({ ChatView: () => null }))
 vi.mock('@/components/chat/empty-state', () => ({ EmptyState: () => null }))
 vi.mock('@/components/settings', () => ({ default: () => null }))
 
-function installNarrowViewport() {
+function installViewport(narrow: boolean) {
+  viewportMocks.isMobile = narrow
   return vi.spyOn(window, 'matchMedia').mockImplementation(
     (query: string) =>
       ({
-        matches: query.includes('width < 768px'),
+        matches: narrow && query.includes('width < 768px'),
         media: query,
         onchange: null,
         addEventListener: vi.fn(),
@@ -61,7 +66,7 @@ function installNarrowViewport() {
   )
 }
 
-function renderNarrowShell(overrides: Partial<ShellProps> = {}) {
+function renderShell(overrides: Partial<ShellProps> = {}) {
   const props: ShellProps = {
     conversations: [],
     activeId: null,
@@ -99,15 +104,15 @@ function renderNarrowShell(overrides: Partial<ShellProps> = {}) {
   return props
 }
 
-describe('AppShell mobile drawer dialogs', () => {
-  let matchMediaSpy: ReturnType<typeof installNarrowViewport>
+describe('AppShell session creation and import surfaces', () => {
+  let matchMediaSpy: ReturnType<typeof installViewport>
 
   beforeAll(async () => {
     await i18n.changeLanguage('zh-CN')
   })
 
   beforeEach(() => {
-    matchMediaSpy = installNarrowViewport()
+    matchMediaSpy = installViewport(true)
     useBoardStore.setState({ indexLoaded: true, tasks: [], reviews: [] })
     apiMocks.listAdapters.mockReset().mockResolvedValue([
       {
@@ -132,37 +137,35 @@ describe('AppShell mobile drawer dialogs', () => {
     matchMediaSpy.mockRestore()
   })
 
-  it('keeps RemoteSessionPicker open after dismissing the mobile sidebar drawer', async () => {
+  it('opens RemoteSessionPicker as a dedicated page on mobile after dismissing the sidebar drawer', async () => {
     const user = userEvent.setup()
-    const props = renderNarrowShell()
+    const props = renderShell()
 
-    // Open the narrow-viewport sidebar drawer.
     await user.click(screen.getByRole('button', { name: i18n.t('sidebar.toggle') }))
     const drawer = await screen.findByRole('dialog', { name: i18n.t('sidebar.label') })
 
-    // Open the "more" menu inside the drawer and choose "新建远端代理会话".
     await user.click(within(drawer).getByRole('button', { name: i18n.t('sidebar.newChatMore') }))
     await user.click(await screen.findByRole('menuitem', { name: i18n.t('sidebar.newRemoteAgentSession') }))
 
-    // The drawer unmounts once dismissed, while the picker stays mounted at the shell level.
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: i18n.t('sidebar.label') })).not.toBeInTheDocument()
     })
-    const picker = await screen.findByRole('dialog', { name: i18n.t('remotePicker.heading') })
-    expect(await within(picker).findByText(i18n.t('remotePicker.signInRequired'))).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: i18n.t('remotePicker.heading') })).not.toBeInTheDocument()
+    const page = await screen.findByRole('region', { name: i18n.t('remotePicker.heading') })
+    expect(await within(page).findByText(i18n.t('remotePicker.signInRequired'))).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: i18n.t('common.back') })).toBeInTheDocument()
 
-    // Tapping "前往远端代理设置" routes through AppShell's guarded tab opener.
-    await user.click(within(picker).getByRole('button', { name: i18n.t('remotePicker.openSettings') }))
+    await user.click(within(page).getByRole('button', { name: i18n.t('remotePicker.openSettings') }))
     expect(props.onSettingsTabChange).toHaveBeenCalledWith('remote_agents')
     expect(props.onOpenSettings).toHaveBeenCalledTimes(1)
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: i18n.t('remotePicker.heading') })).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: i18n.t('remotePicker.heading') })).not.toBeInTheDocument()
     })
   })
 
-  it('keeps ClaudeSessionPicker open after dismissing the mobile sidebar drawer', async () => {
+  it('opens ClaudeSessionPicker as a dedicated page on mobile and closes via the header back button', async () => {
     const user = userEvent.setup()
-    renderNarrowShell()
+    renderShell()
 
     await user.click(screen.getByRole('button', { name: i18n.t('sidebar.toggle') }))
     const drawer = await screen.findByRole('dialog', { name: i18n.t('sidebar.label') })
@@ -173,6 +176,48 @@ describe('AppShell mobile drawer dialogs', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: i18n.t('sidebar.label') })).not.toBeInTheDocument()
     })
-    expect(await screen.findByRole('dialog', { name: i18n.t('sessionPicker.importHeading') })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: i18n.t('sessionPicker.importHeading') })).not.toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: i18n.t('sessionPicker.importHeading') })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.back') }))
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: i18n.t('sessionPicker.importHeading') })).not.toBeInTheDocument()
+    })
+  })
+
+  it('opens NewHostedSessionPage on mobile and submits the chosen workspace path', async () => {
+    const user = userEvent.setup()
+    const props = renderShell()
+
+    await user.click(screen.getByRole('button', { name: i18n.t('sidebar.toggle') }))
+    const drawer = await screen.findByRole('dialog', { name: i18n.t('sidebar.label') })
+
+    await user.click(within(drawer).getByRole('button', { name: i18n.t('sidebar.newChatMore') }))
+    await user.click(await screen.findByRole('menuitem', { name: i18n.t('sidebar.newHostedSession') }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: i18n.t('sidebar.label') })).not.toBeInTheDocument()
+    })
+    const page = await screen.findByRole('region', { name: i18n.t('sidebar.newHostedSession') })
+    await user.type(within(page).getByRole('textbox', { name: i18n.t('sidebar.hostPath') }), '/code/demo')
+    await user.click(within(page).getByRole('button', { name: i18n.t('sidebar.startHostedSession') }))
+
+    expect(props.onCreateHostedSession).toHaveBeenCalledWith('/code/demo', null)
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: i18n.t('sidebar.newHostedSession') })).not.toBeInTheDocument()
+    })
+  })
+
+  it('keeps RemoteSessionPicker as a modal dialog on desktop viewports', async () => {
+    matchMediaSpy.mockRestore()
+    matchMediaSpy = installViewport(false)
+    const user = userEvent.setup()
+    renderShell()
+
+    await user.click(screen.getByRole('button', { name: i18n.t('sidebar.newChatMore') }))
+    await user.click(await screen.findByRole('menuitem', { name: i18n.t('sidebar.newRemoteAgentSession') }))
+
+    expect(await screen.findByRole('dialog', { name: i18n.t('remotePicker.heading') })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: i18n.t('remotePicker.heading') })).not.toBeInTheDocument()
   })
 })

@@ -135,7 +135,7 @@ export function useHotkey(combo: string, handler: (event: KeyboardEvent) => void
       // Somebody nearer the key has already answered it. This listener is on
       // `window`, so it sees everything that was not stopped — including an
       // Escape a dialog has handled and an arrow key a menu has consumed.
-      if (event.defaultPrevented || event.isComposing) return
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       if (!matchesHotkey(event, spec)) return
       if (ignoreInInput && isTyping(event.target)) return
       event.preventDefault()

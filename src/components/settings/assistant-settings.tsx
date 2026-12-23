@@ -293,7 +293,7 @@ function AssistantEditor({
             value={systemPrompt}
             onChange={setSystemPrompt}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault()
                 void handleSave()

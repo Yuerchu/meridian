@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useFilter, useFocusRing } from "react-aria";
 import { useStrings } from "../../lib/i18n";
+import { isImeComposing } from "../../lib/ime";
 import { loadPinyin, looksLikePinyin, pinyinMatches, usePinyinReady } from "../../lib/pinyin";
 import { Alert } from "../alert/alert";
 import { Button } from "../button/button";
@@ -142,7 +143,7 @@ export function CustomPackPanel({ pack, recent, onSelect }: PackPanelProps) {
       <TextField ref={searchRef} aria-label={t.search} placeholder={t.search} value={query} size="sm"
         onChange={setQuery}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (isImeComposing(e)) return;
           if (e.key === "ArrowDown") {
             e.preventDefault();
             viewport.current?.querySelector<HTMLButtonElement>("button[data-pack-item]")?.focus();

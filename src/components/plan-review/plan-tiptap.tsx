@@ -337,7 +337,7 @@ export function PlanTiptapLinkPopover({ label, urlLabel, removeLabel, applyLabel
                 value={url}
                 onChange={setUrl}
                 onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return
                   if (event.key === 'Enter') {
                     event.preventDefault()
                     apply()

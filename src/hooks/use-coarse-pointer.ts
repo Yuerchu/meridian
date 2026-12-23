@@ -19,5 +19,5 @@ export function isCoarsePointer(): boolean {
 }
 
 export function isSubmitKey(e: React.KeyboardEvent): boolean {
-  return e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !isCoarsePointer()
+  return e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 && !isCoarsePointer()
 }

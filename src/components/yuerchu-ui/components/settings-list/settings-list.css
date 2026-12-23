@@ -12,6 +12,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
+    padding-inline: var(--space-1);
+  }
+
+  .ui-settings-group[data-variant="plain"] .ui-settings-group__header {
+    padding-inline: 0;
   }
 
   .ui-settings-group__heading {
@@ -26,34 +31,85 @@
     font: var(--text-small);
   }
 
-  /* 一张卡片，行之间一条分隔线 */
+  /* 卡片形态：一张卡片，行之间内缩细分隔线 */
   .ui-settings-group__rows {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
+    width: 100%;
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);
     background: var(--surface);
   }
 
-  .ui-settings-row + .ui-settings-row {
-    border-block-start: 1px solid var(--border);
+  /* 无框形态：去掉外框与底色，适合嵌在 Card、Dialog 或移动整页内，避免卡片套卡片 */
+  .ui-settings-group[data-variant="plain"] .ui-settings-group__rows {
+    border: 1px solid transparent;
+    border-radius: 0;
+    background: transparent;
   }
 
-  /* 名称与控件保持在首行左右对齐，补充说明跨满整行折于下方，避免长说明把紧凑控件挤到底部 */
+  /* 行分隔线：卡片内左右内缩 --space-4，与内容文字对齐；无框形态贴边铺满 */
   .ui-settings-row {
-    container-type: inline-size;
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-1) var(--space-4);
+    gap: var(--space-2) var(--space-4);
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
     padding: var(--space-3) var(--space-4);
+    transition: background-color var(--dur-fast) var(--ease-standard);
   }
 
-  .ui-settings-row:not(.ui-settings-nav-row) > .ui-settings-row__text {
-    display: contents;
+  .ui-settings-group[data-variant="plain"] .ui-settings-row {
+    padding-inline: 0;
+  }
+
+  .ui-settings-row + .ui-settings-row::before {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--space-4);
+    border-block-start: 1px solid var(--border);
+    pointer-events: none;
+    content: "";
+  }
+
+  .ui-settings-group[data-variant="plain"] .ui-settings-row + .ui-settings-row::before {
+    inset-inline: 0;
+  }
+
+  .ui-settings-group[data-variant="card"] .ui-settings-row:first-child {
+    border-start-start-radius: calc(var(--radius-panel) - 1px);
+    border-start-end-radius: calc(var(--radius-panel) - 1px);
+  }
+
+  .ui-settings-group[data-variant="card"] .ui-settings-row:last-child {
+    border-end-start-radius: calc(var(--radius-panel) - 1px);
+    border-end-end-radius: calc(var(--radius-panel) - 1px);
+  }
+
+  .ui-settings-row__lead {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .ui-settings-row__icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1lh;
+    color: var(--text-secondary);
+    font: var(--text-body);
+  }
+
+  .ui-settings-row__icon svg {
+    width: var(--icon-md);
+    height: var(--icon-md);
   }
 
   .ui-settings-row__text {
@@ -68,51 +124,156 @@
     font: var(--text-body);
   }
 
-  .ui-settings-row:not(.ui-settings-nav-row) .ui-settings-row__label {
-    grid-column: 1;
-    grid-row: 1;
-    min-width: 0;
-    align-self: center;
-  }
-
   .ui-settings-row__description {
     color: var(--text-secondary);
     font: var(--text-small);
   }
 
-  .ui-settings-row:not(.ui-settings-nav-row) .ui-settings-row__description {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    min-width: 0;
-  }
-
   .ui-settings-row__control {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
     min-width: 0;
+    max-width: 100%;
   }
 
-  .ui-settings-row:not(.ui-settings-nav-row) > .ui-settings-row__control {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: center;
+  /* ---------- 行内无框 Select：整行可点、整行高亮，弹层仍贴靠右侧触发器 ---------- */
+  .ui-settings-row[data-layout="inline"]:has(> .ui-settings-row__control > .ui-select[data-variant="inline"]) {
+    cursor: pointer;
   }
 
+  .ui-settings-row[data-layout="inline"]:has(
+      > .ui-settings-row__control > .ui-select[data-variant="inline"][data-disabled]
+    ) {
+    cursor: not-allowed;
+  }
+
+  .ui-settings-row[data-layout="inline"]
+    > .ui-settings-row__control
+    > .ui-select[data-variant="inline"]
+    .ui-select__control:not(:has(.ui-select__clear)) {
+    position: static;
+  }
+
+  .ui-settings-row[data-layout="inline"]
+    > .ui-settings-row__control
+    > .ui-select[data-variant="inline"]
+    .ui-select__trigger {
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  .ui-settings-row[data-layout="inline"]
+    > .ui-settings-row__control
+    > .ui-select[data-variant="inline"]
+    .ui-select__trigger::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    content: "";
+  }
+
+  .ui-settings-row[data-layout="inline"]
+    > .ui-settings-row__control
+    > .ui-select[data-variant="inline"]
+    .ui-select__clear {
+    position: relative;
+    z-index: 1;
+  }
+
+  .ui-settings-row[data-layout="inline"]:has(
+      > .ui-settings-row__control > .ui-select[data-variant="inline"] .ui-select__trigger[data-hovered]:not([data-disabled])
+    ),
+  .ui-settings-row[data-layout="inline"]:has(> .ui-settings-row__control > .ui-select[data-variant="inline"][data-open]) {
+    background: var(--surface-muted);
+  }
+
+  .ui-settings-row[data-layout="inline"]:has(
+      > .ui-settings-row__control > .ui-select[data-variant="inline"] .ui-select__trigger[data-pressed]:not([data-disabled])
+    ) {
+    background: var(--surface-inset);
+  }
+
+  .ui-settings-row[data-layout="inline"]
+    > .ui-settings-row__control
+    > .ui-select[data-variant="inline"]
+    .ui-select__trigger[data-focus-visible] {
+    outline-color: transparent;
+  }
+
+  .ui-settings-row[data-layout="inline"]:has(
+      > .ui-settings-row__control > .ui-select[data-variant="inline"] .ui-select__trigger[data-focus-visible]
+    ) {
+    outline: var(--focus-ring);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+
+  /* ---------- 行内 mobile="sheet" TextField：窄屏转为无外框摘要触发行，整行可点弹出编辑面板 ---------- */
+  .ui-settings-row:has(> .ui-settings-row__control > .ui-text-field[data-mobile-sheet]) {
+    cursor: pointer;
+  }
+
+  .ui-settings-row:has(> .ui-settings-row__control > .ui-text-field[data-mobile-sheet][data-disabled]) {
+    cursor: not-allowed;
+  }
+
+  .ui-settings-row > .ui-settings-row__control > .ui-text-field[data-mobile-sheet] .ui-text-field__sheet-trigger {
+    width: auto;
+    max-width: 100%;
+    min-height: 0;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-secondary);
+  }
+
+  .ui-settings-row[data-layout="stacked"]
+    > .ui-settings-row__control
+    > .ui-text-field[data-mobile-sheet]
+    .ui-text-field__sheet-trigger {
+    width: 100%;
+  }
+
+  .ui-settings-row > .ui-settings-row__control > .ui-text-field[data-mobile-sheet] .ui-text-field__sheet-trigger::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    content: "";
+  }
+
+  .ui-settings-row:has(
+      > .ui-settings-row__control > .ui-text-field[data-mobile-sheet] .ui-text-field__sheet-trigger[data-hovered]:not([data-disabled])
+    ) {
+    background: var(--surface-muted);
+  }
+
+  .ui-settings-row:has(
+      > .ui-settings-row__control > .ui-text-field[data-mobile-sheet] .ui-text-field__sheet-trigger[data-pressed]:not([data-disabled])
+    ) {
+    background: var(--surface-inset);
+  }
+
+  .ui-settings-row > .ui-settings-row__control > .ui-text-field[data-mobile-sheet] .ui-text-field__sheet-trigger[data-focus-visible] {
+    outline-color: transparent;
+  }
+
+  .ui-settings-row:has(
+      > .ui-settings-row__control > .ui-text-field[data-mobile-sheet] .ui-text-field__sheet-trigger[data-focus-visible]
+    ) {
+    outline: var(--focus-ring);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+
+  /* ---------- 堆叠行与多行输入框 ---------- */
   .ui-settings-row[data-layout="stacked"],
   .ui-settings-row:not(.ui-settings-nav-row):has(> .ui-settings-row__control > .ui-text-area) {
-    gap: var(--space-2) var(--space-4);
-  }
-
-  .ui-settings-row[data-layout="stacked"] .ui-settings-row__label,
-  .ui-settings-row:not(.ui-settings-nav-row):has(> .ui-settings-row__control > .ui-text-area)
-    .ui-settings-row__label {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
   }
 
   .ui-settings-row[data-layout="stacked"] > .ui-settings-row__control,
   .ui-settings-row:not(.ui-settings-nav-row) > .ui-settings-row__control:has(> .ui-text-area) {
-    grid-column: 1 / -1;
-    grid-row: 3;
     justify-content: flex-start;
     width: 100%;
   }
@@ -128,35 +289,55 @@
       .ui-combobox,
       .ui-slider,
       .ui-radio-group,
-      .ui-checkbox-group
+      .ui-checkbox-group,
+      .ui-segmented-control
     ),
   .ui-settings-row:not(.ui-settings-nav-row) > .ui-settings-row__control > .ui-text-area {
     width: 100%;
     flex: 1 1 auto;
   }
 
+  /* ---------- 整行导航 / 动作行 ---------- */
   .ui-settings-nav-row {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-secondary);
     text-align: start;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  .ui-settings-nav-row:first-child {
-    border-start-start-radius: calc(var(--radius-panel) - 1px);
-    border-start-end-radius: calc(var(--radius-panel) - 1px);
+  .ui-settings-nav-row__end {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 50%;
+    min-width: 0;
+    color: var(--text-secondary);
+    font: var(--text-body);
   }
 
-  .ui-settings-nav-row:last-child {
-    border-end-start-radius: calc(var(--radius-panel) - 1px);
-    border-end-end-radius: calc(var(--radius-panel) - 1px);
+  .ui-settings-nav-row__value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .ui-settings-nav-row__chevron {
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--icon-md);
+    height: var(--icon-md);
+  }
+
+  .ui-settings-nav-row__chevron svg {
     width: var(--icon-md);
     height: var(--icon-md);
   }
@@ -183,7 +364,8 @@
     cursor: not-allowed;
   }
 
-  .ui-settings-nav-row[data-disabled] :is(.ui-settings-row__label, .ui-settings-row__description) {
+  .ui-settings-nav-row[data-disabled]
+    :is(.ui-settings-row__label, .ui-settings-row__description, .ui-settings-row__icon, .ui-settings-nav-row__end) {
     color: inherit;
   }
 
@@ -193,53 +375,42 @@
     }
   }
 
-  /* 窄屏下开关、下拉选择、分段控件与数字步进框仍与名称同行，仅宽输入类控件自动折到说明下方 */
+  /* 窄屏下开关、无框行内选择器、摘要弹出文本项和数字步进框保持同行，其余宽控件折到下一行并铺满 */
   @container (width < 440px) {
     .ui-settings-row:not(.ui-settings-nav-row):has(
         > .ui-settings-row__control
           > :is(
-            .ui-text-field:not(.ui-number-field),
+            .ui-text-field:not(.ui-number-field, [data-mobile-sheet]),
             .ui-password-field,
             .ui-search-field,
             .ui-text-area,
+            .ui-select[data-variant="outline"],
+            .ui-combobox,
+            .ui-segmented-control,
             .ui-radio-group,
             .ui-checkbox-group,
             .ui-slider
           )
       ) {
-      gap: var(--space-2) var(--space-4);
-    }
-
-    .ui-settings-row:not(.ui-settings-nav-row):has(
-        > .ui-settings-row__control
-          > :is(
-            .ui-text-field:not(.ui-number-field),
-            .ui-password-field,
-            .ui-search-field,
-            .ui-text-area,
-            .ui-radio-group,
-            .ui-checkbox-group,
-            .ui-slider
-          )
-      )
-      .ui-settings-row__label {
-      grid-column: 1 / -1;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: stretch;
     }
 
     .ui-settings-row:not(.ui-settings-nav-row)
       > .ui-settings-row__control:has(
         > :is(
-          .ui-text-field:not(.ui-number-field),
+          .ui-text-field:not(.ui-number-field, [data-mobile-sheet]),
           .ui-password-field,
           .ui-search-field,
           .ui-text-area,
+          .ui-select[data-variant="outline"],
+          .ui-combobox,
+          .ui-segmented-control,
           .ui-radio-group,
           .ui-checkbox-group,
           .ui-slider
         )
       ) {
-      grid-column: 1 / -1;
-      grid-row: 3;
       justify-content: flex-start;
       width: 100%;
     }
@@ -247,10 +418,13 @@
     .ui-settings-row:not(.ui-settings-nav-row)
       > .ui-settings-row__control
       > :is(
-        .ui-text-field:not(.ui-number-field),
+        .ui-text-field:not(.ui-number-field, [data-mobile-sheet]),
         .ui-password-field,
         .ui-search-field,
         .ui-text-area,
+        .ui-select[data-variant="outline"],
+        .ui-combobox,
+        .ui-segmented-control,
         .ui-radio-group,
         .ui-checkbox-group,
         .ui-slider

@@ -5,6 +5,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { useKeyboard, useNumberFormatter, VisuallyHidden } from "react-aria";
 import { Button as AriaButton, TableStateContext } from "react-aria-components";
 import { useStrings } from "../../lib/i18n";
+import { isImeComposing } from "../../lib/ime";
 import { announce } from "../../lib/announce";
 import { PenIcon } from "../../lib/icons";
 import { ListBoxItem } from "../listbox/listbox";
@@ -226,7 +227,7 @@ export function InlineEdit({
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
-        !e.nativeEvent.isComposing &&
+        !isImeComposing(e) &&
         (type === "text" || (type === "number" && /[\d.,+-]/.test(e.key)))
       ) {
         e.preventDefault();
@@ -240,7 +241,7 @@ export function InlineEdit({
 
   const { keyboardProps: inputKeys } = useKeyboard({
     onKeyDown(e) {
-      if (e.nativeEvent.isComposing) return e.continuePropagation();
+      if (isImeComposing(e)) return e.continuePropagation();
       if (e.key === "Enter") {
         e.preventDefault();
         // 数字输入框在同一个按键事件里才解析文字：等它处理完再保存

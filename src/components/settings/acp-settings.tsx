@@ -399,7 +399,7 @@ export function AcpSettings() {
             value={draft.argsText}
             onChange={(value) => setDraft({ ...draft, argsText: value })}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) void save()
             }}
           />

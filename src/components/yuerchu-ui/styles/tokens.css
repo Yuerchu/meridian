@@ -145,6 +145,7 @@
     --content-prose: 680px; /* 正文、常见问题这类长文字的最大宽度（一行约 40 个汉字） */
     --content-default: 1120px; /* 大多数区块的内容宽度 */
     --content-wide: 1280px; /* 功能网格、定价对比这类需要更宽的区块 */
+    --content-shell: 1440px; /* 三栏文档站、知识库这类同时容纳导航、正文与目录的整页容器 */
 
     /* ---------- 字体与字号 ---------- */
     --font-sans: "Noto Sans SC Variable", system-ui, sans-serif;

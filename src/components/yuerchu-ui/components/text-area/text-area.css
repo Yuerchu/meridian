@@ -111,10 +111,14 @@
     color: var(--warning-fg);
   }
 
-  /* 触屏：字号不小于 16px，避免 iOS 聚焦时放大页面 */
+  /* 触屏：字号不小于 16px，避免 iOS 聚焦时放大页面；隐藏桌面拖拽把手 */
   @media (pointer: coarse) {
     .ui-text-area__input {
       font: var(--text-body-lg);
+    }
+
+    .ui-text-area__grip {
+      display: none;
     }
   }
 }

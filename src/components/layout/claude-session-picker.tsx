@@ -5,7 +5,6 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { Checkbox } from '@/components/yuerchu-ui/components/checkbox/checkbox'
 import { Spinner } from '@/components/yuerchu-ui/components/spinner/spinner'
 import { SearchField } from '@/components/yuerchu-ui/components/search-field/search-field'
-import { Dialog, DialogFooter } from '@/components/yuerchu-ui/components/dialog/dialog'
 import { Select } from '@/components/yuerchu-ui/components/select/select'
 import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
 import { Tooltip, TooltipTrigger } from '@/components/yuerchu-ui/components/tooltip/tooltip'
@@ -15,8 +14,8 @@ import { FolderOpen, X } from '@keyline-icons/react/two-tone'
 import { api } from '@/api'
 import { can } from '@/lib/capabilities'
 import { HostedAgentGlyph } from '@/components/ui/agent-icon'
-import { useHistoryLevel } from '@/hooks/use-history-level'
 import { useRelativeTime } from '@/hooks/use-relative-time'
+import { SessionFlowSurface, type SessionFlowPresentation } from './session-flow-surface'
 import type { AcpAgentInfoResponse, AcpDiscoveredSessionInfoResponse, ProjectInfoResponse } from '@/types'
 import { titleIfTruncated } from '@/lib/truncation'
 
@@ -36,6 +35,7 @@ export function ClaudeSessionPicker({
   initialFolder,
   projects,
   onOpenConversation,
+  presentation = 'dialog',
 }: {
   isOpen: boolean
   onOpenChange: (open: boolean) => void
@@ -49,11 +49,10 @@ export function ClaudeSessionPicker({
   /** Local projects offered as quick directory filters in `import` mode. */
   projects?: ProjectInfoResponse[]
   onOpenConversation?: (conversationId: string) => void
+  presentation?: SessionFlowPresentation
 }) {
   const { t } = useTranslation()
   const relative = useRelativeTime()
-
-  useHistoryLevel(isOpen, () => onOpenChange(false))
 
   const [agents, setAgents] = useState<AcpAgentInfoResponse[]>([])
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null)
@@ -299,18 +298,26 @@ export function ClaudeSessionPicker({
     }
   }
 
+  const title = t(mode === 'attach' ? 'sessionPicker.attachHeading' : 'sessionPicker.importHeading')
+
   return (
-    <Dialog
+    <SessionFlowSurface
+      presentation={presentation}
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      size="lg"
+      title={title}
       heading={
         <span className="m-session-picker__heading">
           <HostedAgentGlyph size={18} builtinKind={selectedAgent?.builtin_kind ?? null} />
-          {t(mode === 'attach' ? 'sessionPicker.attachHeading' : 'sessionPicker.importHeading')}
+          {title}
         </span>
       }
       description={t(mode === 'attach' ? 'sessionPicker.attachHint' : 'sessionPicker.importHint')}
+      dialogFooter={
+        <Button slot="close" variant="secondary">
+          {t('common.close')}
+        </Button>
+      }
     >
       <div data-slot="claude-session-picker" className="m-session-picker">
         <div data-slot="session-picker-toolbar" className="m-session-picker__toolbar">
@@ -501,13 +508,7 @@ export function ClaudeSessionPicker({
           )}
         </div>
       </div>
-
-      <DialogFooter>
-        <Button slot="close" variant="secondary">
-          {t('common.close')}
-        </Button>
-      </DialogFooter>
-    </Dialog>
+    </SessionFlowSurface>
   )
 }
 

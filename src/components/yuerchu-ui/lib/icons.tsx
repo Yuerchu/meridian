@@ -60,6 +60,14 @@ export function ChevronRightIcon(props: IconProps) {
   );
 }
 
+export function ChevronsUpDownIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M7 15L12 20L17 15M7 9L12 4L17 9" />
+    </Svg>
+  );
+}
+
 export function CalendarIcon(props: IconProps) {
   return (
     <Svg {...props}>
@@ -515,6 +523,15 @@ export function CircleDotIcon(props: IconProps) {
     <Svg {...props}>
       <circle cx="12" cy="12" r="10" />
       <circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}
+
+/** 列表 / 本页目录大纲（三条左对齐、层级递增的横线） */
+export function ListIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 6H20M4 12H16M4 18H12" />
     </Svg>
   );
 }
