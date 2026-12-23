@@ -314,6 +314,11 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # `tauri android build` already compiles and symlinks libmeridian_lib.so
+          # before invoking Gradle; skip Gradle's `rustBuild*` hook so Cargo does
+          # not recompile the entire dependency graph a second time via
+          # `tauri android android-studio-script` (~8.5 min saved per release).
+          TAURI_SKIP_GRADLE_RUST_BUILD: '1'
         run: |
           NDK=$ANDROID_NDK_LATEST_HOME
           TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin

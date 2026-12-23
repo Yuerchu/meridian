@@ -16,6 +16,34 @@ open class BuildTask : DefaultTask() {
 
     @TaskAction
     fun assemble() {
+        // `tauri android build` compiles the Rust cdylib and symlinks it into
+        // `src/main/jniLibs/<abi>/libmeridian_lib.so` before invoking Gradle.
+        // Without this guard, Gradle's `rustBuild*` task re-invokes
+        // `tauri android android-studio-script`, whose different Cargo env
+        // fingerprint forces a second full release compile from `libc`.
+        if (System.getenv("TAURI_SKIP_GRADLE_RUST_BUILD") == "1") {
+            val targetName = target ?: throw GradleException("target cannot be null")
+            val abi = when (targetName) {
+                "aarch64" -> "arm64-v8a"
+                "armv7" -> "armeabi-v7a"
+                "i686" -> "x86"
+                "x86_64" -> "x86_64"
+                else -> throw GradleException("Unsupported target for TAURI_SKIP_GRADLE_RUST_BUILD: $targetName")
+            }
+            val prebuiltLib = File(project.projectDir, "src/main/jniLibs/$abi/libmeridian_lib.so")
+            if (!prebuiltLib.isFile || prebuiltLib.length() <= 0L) {
+                throw GradleException(
+                    "TAURI_SKIP_GRADLE_RUST_BUILD=1 is set, but expected prebuilt library is missing or empty: ${prebuiltLib.absolutePath}"
+                )
+            }
+            logger.lifecycle(
+                "Skipping Gradle Rust build for target={} (TAURI_SKIP_GRADLE_RUST_BUILD=1; using prebuilt {})",
+                targetName,
+                prebuiltLib.absolutePath,
+            )
+            return
+        }
+
         val executable = """pnpm""";
         try {
             runTauriCli(executable)
