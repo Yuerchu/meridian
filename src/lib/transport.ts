@@ -160,7 +160,7 @@ export function writeRemoteConfig(config: RemoteConfig | null): void {
  * ignore. Kept here rather than in the settings panel because it is a fact
  * about this file's protocol.
  */
-export const CLIENT_API_REV = 8
+export const CLIENT_API_REV = 9
 
 /**
  * What `/healthz` said, reduced to the decision the user is waiting on.

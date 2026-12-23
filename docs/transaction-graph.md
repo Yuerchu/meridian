@@ -206,7 +206,7 @@
 | `src-tauri/src/commands/board.rs` › `delete` | sea-write | board_task |
 | `src-tauri/src/commands/board.rs` › `detach_attached_card_on_conversation_delete` | sea-write | board_task |
 | `src-tauri/src/commands/board.rs` › `remove_worktree` | sea-write | board_task |
-| `src-tauri/src/commands/board.rs` › `set_board_review_config` | sea-write | board_task_review, project |
+| `src-tauri/src/commands/board.rs` › `set_review_config` | sea-write | board_task_review, project, provider |
 | `src-tauri/src/commands/board.rs` › `start` | sea-write | assistant, board_task, conversation |
 | `src-tauri/src/commands/board.rs` › `start` | sea-write | board_task |
 | `src-tauri/src/commands/board.rs` › `start` | sea-write | conversation |

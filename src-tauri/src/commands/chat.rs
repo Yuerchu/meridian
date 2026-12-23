@@ -1132,7 +1132,7 @@ async fn chat_inner(
     }
 
     // Load conversation + assistant + active path + project path
-    let (assistant, ctx, conv_title, project_path, project_id, conv_prefs, branch_parent) = services
+    let (assistant, pinned_pair, ctx, conv_title, project_path, project_id, conv_prefs, branch_parent) = services
         .db
         .read(async |tx| {
             let Some(conv) = db::sea::ops::conversation::get(tx, &conversation_id).await? else {
@@ -1150,6 +1150,7 @@ async fn chat_inner(
                 Some(aid) => db::sea::ops::assistant::get(tx, aid).await.ok().flatten(),
                 None => None,
             };
+            let pinned_pair = conv.pinned_model().map(|(p, m)| (p.to_owned(), m.to_owned()));
             let assistant = conv.pin_model(assistant);
             let history = db::sea::ops::message::list(tx, &conversation_id).await?;
             let project = match conv.project_id.as_deref() {
@@ -1215,6 +1216,7 @@ async fn chat_inner(
             };
             Ok::<_, db::sea::DbErr>(Ok((
                 assistant,
+                pinned_pair,
                 ctx,
                 conv.title,
                 project_path,
@@ -1231,13 +1233,26 @@ async fn chat_inner(
     // touches the conversation.
     services.cache_lifecycle.cancel(&conversation_id);
 
-    // Resolve provider config (with optional overrides).
+    // Resolve provider config (with optional overrides). When the conversation
+    // has no assistant row (for example a native Kanban reviewer started in a
+    // database with no default assistant), `conv.pin_model(None)` had nothing
+    // to rewrite, so fall back to the conversation's pinned `(provider, model)`
+    // pair whenever the caller did not supply explicit overrides.
+    let (effective_provider_override, effective_model_override) = match (
+        provider_override.as_deref(),
+        model_override.as_deref(),
+        assistant.as_ref(),
+        pinned_pair.as_ref(),
+    ) {
+        (None, None, None, Some((p, m))) => (Some(p.as_str()), Some(m.clone())),
+        _ => (provider_override.as_deref(), model_override.clone()),
+    };
     let resolved = meridian_core::agent::resolve_with_overrides(
         secrets,
         &services.db,
         assistant.as_ref(),
-        model_override.clone(),
-        provider_override.as_deref(),
+        effective_model_override,
+        effective_provider_override,
     )
     .await?;
     // Filled in now rather than declared at entry: which model a turn actually

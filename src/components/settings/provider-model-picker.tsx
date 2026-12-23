@@ -37,6 +37,7 @@ interface ProviderModelPickerProps {
   /** Visible labels, or names only a screen reader sees. */
   labelMode?: 'label' | 'aria'
   isModelDisabledWithoutProvider?: boolean
+  size?: 'sm' | 'md' | 'lg'
 }
 
 /**
@@ -65,6 +66,7 @@ export function ProviderModelPicker({
   emptyProviderLabel,
   labelMode = 'label',
   isModelDisabledWithoutProvider,
+  size,
 }: ProviderModelPickerProps) {
   const { t } = useTranslation()
 
@@ -74,8 +76,10 @@ export function ProviderModelPicker({
     { value: NO_PROVIDER, label: emptyProviderLabel },
     ...providers.map((p) => ({ value: p.id, label: p.name })),
   ]
+  const hasSavedModel = modelId !== '' && models.some((m) => m.id === modelId)
   const modelOptions = [
     { value: NO_MODEL, label: t('settings.assistant.selectModel') },
+    ...(modelId !== '' && !hasSavedModel ? [{ value: modelId, label: modelId }] : []),
     ...models.map((m) => ({ value: m.id, label: m.name })),
   ]
 
@@ -95,6 +99,7 @@ export function ProviderModelPicker({
     <div data-slot="provider-model-picker" className="m-provider-model-picker">
       <SettingsSelect
         {...name(t('settings.assistant.provider'))}
+        size={size}
         value={providerId || NO_PROVIDER}
         options={providerOptions}
         onChange={pickProvider}
@@ -102,6 +107,7 @@ export function ProviderModelPicker({
       {models.length > 0 ? (
         <SettingsSelect
           {...name(t('settings.assistant.model'))}
+          size={size}
           value={modelId || NO_MODEL}
           options={modelOptions}
           onChange={pickModel}
@@ -113,6 +119,7 @@ export function ProviderModelPicker({
           {...(labelMode === 'aria'
             ? { 'aria-label': t('settings.assistant.model') }
             : { label: t('settings.assistant.model') })}
+          size={size}
           isDisabled={isModelDisabledWithoutProvider && !providerId}
           value={modelId}
           onChange={(value) => onChange(providerId, value)}

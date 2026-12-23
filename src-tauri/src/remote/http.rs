@@ -49,13 +49,15 @@ use super::SharedState;
 /// Revision 8 generalizes ACP to multi-agent profiles (`list_acp_agents`,
 /// `create/update/delete/test_acp_agent`, `acp` conversation/board/runner/origin
 /// kind) and adds ACP v1 agent & terminal authentication commands.
-pub(crate) const API_REV: u32 = 8;
+/// Revision 9 adds explicit provider IDs to Kanban review configs and review
+/// track snapshots (`provider_id`, `pair_provider_id`, `final_provider_id`).
+pub(crate) const API_REV: u32 = 9;
 
 /// The oldest client this server will talk to.
 ///
-/// Revision 8 replaces the single-adapter `claude_code` ACP contract with
-/// generalized multi-agent ACP profiles and authentication commands.
-pub(crate) const MIN_CLIENT_REV: u32 = 8;
+/// Revision 9 extends `BoardTaskReviewInfoResponse` with `provider_id`, which
+/// older strict-schema remote clients would reject.
+pub(crate) const MIN_CLIENT_REV: u32 = 9;
 
 pub(crate) fn router(state: Arc<SharedState>) -> Router {
     Router::new()

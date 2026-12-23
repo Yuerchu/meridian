@@ -880,6 +880,7 @@ pub struct BoardTaskReviewInfoResponse {
     pub status: meridian_core::db::entity::board_task_review::BoardReviewStatus,
     pub agent_kind: meridian_core::db::entity::board_task::BoardAgentKind,
     pub acp_agent_id: Option<String>,
+    pub provider_id: Option<String>,
     pub model_id: Option<String>,
     pub worktree_path: String,
     pub mutation_worktree_path: Option<String>,
@@ -899,6 +900,7 @@ impl From<meridian_core::db::entity::board_task_review::Model> for BoardTaskRevi
             status: row.status,
             agent_kind: row.agent_kind,
             acp_agent_id: row.acp_agent_id,
+            provider_id: row.provider_id,
             model_id: row.model_id,
             worktree_path: row.worktree_path,
             mutation_worktree_path: row.mutation_worktree_path,
@@ -916,6 +918,7 @@ pub type BoardTaskReviewListResponse = Vec<BoardTaskReviewInfoResponse>;
 pub struct BoardReviewRunnerInfoResponse {
     pub agent_kind: meridian_core::db::entity::board_task::BoardAgentKind,
     pub acp_agent_id: Option<String>,
+    pub provider_id: Option<String>,
     pub model: Option<String>,
 }
 
@@ -924,6 +927,7 @@ impl From<meridian_core::db::sea::ops::board_task_review::EffectiveReviewRunner>
         Self {
             agent_kind: runner.agent_kind,
             acp_agent_id: runner.acp_agent_id,
+            provider_id: runner.provider_id,
             model: runner.model,
         }
     }
@@ -937,9 +941,11 @@ pub struct BoardReviewConfigRowInfoResponse {
     pub project_id: Option<String>,
     pub pair_agent_kind: Option<meridian_core::db::entity::board_task::BoardAgentKind>,
     pub pair_acp_agent_id: Option<String>,
+    pub pair_provider_id: Option<String>,
     pub pair_model: Option<String>,
     pub final_agent_kind: Option<meridian_core::db::entity::board_task::BoardAgentKind>,
     pub final_acp_agent_id: Option<String>,
+    pub final_provider_id: Option<String>,
     pub final_model: Option<String>,
     pub lark_notify_enabled: bool,
     pub lark_notify_receive_id: Option<String>,
@@ -954,9 +960,11 @@ impl From<meridian_core::db::entity::board_review_config::Model> for BoardReview
             project_id: row.project_id,
             pair_agent_kind: row.pair_agent_kind,
             pair_acp_agent_id: row.pair_acp_agent_id,
+            pair_provider_id: row.pair_provider_id,
             pair_model: row.pair_model,
             final_agent_kind: row.final_agent_kind,
             final_acp_agent_id: row.final_acp_agent_id,
+            final_provider_id: row.final_provider_id,
             final_model: row.final_model,
             lark_notify_enabled: row.lark_notify_enabled.get(),
             lark_notify_receive_id: row.lark_notify_receive_id,
