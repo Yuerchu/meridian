@@ -21,19 +21,26 @@ import {
   entityTypeAliases,
   forbiddenJsonFallbacks,
   hasCanonicalDecimalCheck,
+  hasForbiddenChannelIdentifier,
   isBooleanField,
   isMoneyLeafField,
+  rustEnumDeclarations,
+  rustIpcTypeToExpectedTs,
   rustProductionText,
   rustStringLiterals,
   rustStructDeclarations,
   rustStructFields,
   rustTauriCommandDeclarations,
   rustTestOnlyFiles,
+  rustTypeAliasDeclarations,
   seaEntityProblems,
   sqlBoolProblems,
   sqlCreateTableBody,
+  tsTypeMatchesExpected,
   typescriptInterfaceFieldDeclarations,
   typescriptInterfaceFields,
+  typescriptStringUnionValues,
+  typescriptTypeAliases,
 } from './model-contract-rules.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -280,7 +287,7 @@ for (const file of modelFiles) {
   if (source == null) continue
 
   for (const match of source.matchAll(
-    /^(?:pub(?:\([^)]*\))?\s+)?type\s+(\w+)(?:<[^>]+>)?\s*=\s*(?:[\w:]+::)?(\w+(?:Row|Insert|Changeset))(?:<[^>]+>)?;/gm,
+    /^(?:pub(?:\([^)]*\))?\s+)?type\s+(\w+)(?:<[^>]+>)?\s*=\s*(?:\w+::)*(\w+(?:Row|Insert|Changeset))(?:<[^>]+>)?;/gm,
   )) {
     add(file, `禁止 persistence 兼容别名 ${match[1]} = ${match[2]}`)
   }
@@ -411,39 +418,39 @@ requireRustFields(entityResponseFile, 'AssistantInfoResponse', {
   enabled_tools: /^Option<Vec<String>>$/,
 })
 requireRustFields(entityResponseFile, 'ConversationInfoResponse', {
-  thinking_level: /^Option<(?:[\w:]+::)*StoredThinkingLevel>$/,
-  mode: /^Option<(?:[\w:]+::)*ChatMode>$/,
+  thinking_level: /^Option<(?:\w+::)*StoredThinkingLevel>$/,
+  mode: /^Option<(?:\w+::)*ChatMode>$/,
 })
 requireRustFields(entityResponseFile, 'JournalVersionInfoResponse', {
   op: /^JournalOperation$/,
   source: /^JournalSource$/,
-  origin: /^Option<(?:[\w:]+::)*TurnOrigin>$/,
+  origin: /^Option<(?:\w+::)*TurnOrigin>$/,
 })
 requireRustFields(entityResponseFile, 'MemoryInfoResponse', {
-  scope_type: /^(?:[\w:]+::)*MemoryScope$/,
-  memory_type: /^(?:[\w:]+::)*MemoryType$/,
-  origin: /^(?:[\w:]+::)*Origin$/,
-  visibility: /^(?:[\w:]+::)*Visibility$/,
-  deleted_by: /^Option<(?:[\w:]+::)*DeletedBy>$/,
+  scope_type: /^(?:\w+::)*MemoryScope$/,
+  memory_type: /^(?:\w+::)*MemoryType$/,
+  origin: /^(?:\w+::)*Origin$/,
+  visibility: /^(?:\w+::)*Visibility$/,
+  deleted_by: /^Option<(?:\w+::)*DeletedBy>$/,
 })
 requireRustFields(entityResponseFile, 'ProjectInfoResponse', {
-  source_type: /^(?:[\w:]+::)*ProjectSource$/,
+  source_type: /^(?:\w+::)*ProjectSource$/,
 })
 requireRustFields(entityResponseFile, 'QueuedPromptInfoResponse', {
-  delivery: /^(?:[\w:]+::)*Delivery$/,
+  delivery: /^(?:\w+::)*Delivery$/,
 })
 requireRustFields(entityResponseFile, 'SkillInfoResponse', {
   source: /^SkillSource$/,
 })
 requireRustFields(entityResponseFile, 'TodoListInfoResponse', {
-  status: /^(?:[\w:]+::)*ListStatus$/,
+  status: /^(?:\w+::)*ListStatus$/,
 })
 requireRustFields(entityResponseFile, 'TodoItemInfoResponse', {
-  status: /^(?:[\w:]+::)*ItemStatus$/,
+  status: /^(?:\w+::)*ItemStatus$/,
 })
 requireRustFields(entityResponseFile, 'CustomToolInfoResponse', {
   parameters_schema: /^(?:serde_json::)?Map<String, (?:serde_json::)?Value>$/,
-  permission: /^(?:[\w:]+::)*Permission$/,
+  permission: /^(?:\w+::)*Permission$/,
 })
 requireRustFields('src-tauri/src/commands/assistant.rs', 'AssistantUpdateRequest', {
   id: /^String$/,
@@ -487,50 +494,50 @@ requireRustFields('src-tauri/src/commands/tool_system.rs', 'CustomToolCreateRequ
 requireRustFields(entityResponseFile, 'ModelConfigInfoResponse', {
   profile: /^ModelProfileInfoResponse$/,
   overrides_pricing: /^bool$/,
-  pricing_tiers: /^Vec<(?:[\w:]+::)*PriceTier>$/,
-  server_tools: /^Option<Vec<(?:[\w:]+::)*ServerToolKind>>$/,
+  pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
+  server_tools: /^Option<Vec<(?:\w+::)*ServerToolKind>>$/,
   effective_pricing: /^ModelPricingInfoResponse$/,
 })
 // The model's own description, shared by every provider that reaches it.
 requireRustFields(entityResponseFile, 'ModelProfileInfoResponse', {
-  capability_overrides: /^Option<(?:[\w:]+::)*ProviderCapabilityOverrides>$/,
-  pricing_tiers: /^Vec<(?:[\w:]+::)*PriceTier>$/,
+  capability_overrides: /^Option<(?:\w+::)*ProviderCapabilityOverrides>$/,
+  pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
   model_count: /^i64$/,
 })
 requireRustFields(entityResponseFile, 'ModelPricingInfoResponse', {
-  pricing_tiers: /^Vec<(?:[\w:]+::)*PriceTier>$/,
+  pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
 })
 requireRustFields('src-tauri/crates/provider-sdk/src/chat.rs', 'ProviderCapabilities', {
   server_tools: /^Vec<ServerToolKind>$/,
 })
 requireRustFields(entityResponseFile, 'ProviderCapabilityOverrides', {
-  server_tools: /^OverrideField<Vec<(?:[\w:]+::)*ServerToolKind>>$/,
+  server_tools: /^OverrideField<Vec<(?:\w+::)*ServerToolKind>>$/,
 })
 requireRustFields('src-tauri/src/commands/model_config.rs', 'ModelConfigUpsertRequest', {
   provider_id: /^String$/,
   model_id: /^String$/,
   profile: /^ModelProfileUpsertRequest$/,
   overrides_pricing: /^bool$/,
-  pricing_tiers: /^Vec<(?:[\w:]+::)*PriceTier>$/,
-  server_tools: /^RequiredNullable<Vec<(?:[\w:]+::)*ServerToolKind>>$/,
+  pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
+  server_tools: /^RequiredNullable<Vec<(?:\w+::)*ServerToolKind>>$/,
 })
 requireRustFields('src-tauri/src/commands/model_config.rs', 'ModelProfileUpsertRequest', {
   id: /^RequiredNullable<String>$/,
   name: /^String$/,
   max_output_tokens: /^RequiredNullable<i32>$/,
-  capability_overrides: /^RequiredNullable<(?:[\w:]+::)*ProviderCapabilityOverrides>$/,
-  pricing_tiers: /^Vec<(?:[\w:]+::)*PriceTier>$/,
+  capability_overrides: /^RequiredNullable<(?:\w+::)*ProviderCapabilityOverrides>$/,
+  pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
 })
 requireRustFields('src-tauri/src/commands/model_config.rs', 'ModelConfigReadRequest', {
   provider_id: /^String$/,
   model_id: /^String$/,
 })
 requireRustFields('src-tauri/src/commands/model_config.rs', 'PriceTierRequest', {
-  input_price: /^(?:[\w:]+::)*Decimal$/,
-  output_price: /^(?:[\w:]+::)*Decimal$/,
-  cache_read_price: /^RequiredNullable<(?:[\w:]+::)*Decimal>$/,
-  cache_write_price: /^RequiredNullable<(?:[\w:]+::)*Decimal>$/,
-  cache_write_1h_price: /^RequiredNullable<(?:[\w:]+::)*Decimal>$/,
+  input_price: /^(?:\w+::)*Decimal$/,
+  output_price: /^(?:\w+::)*Decimal$/,
+  cache_read_price: /^RequiredNullable<(?:\w+::)*Decimal>$/,
+  cache_write_price: /^RequiredNullable<(?:\w+::)*Decimal>$/,
+  cache_write_1h_price: /^RequiredNullable<(?:\w+::)*Decimal>$/,
 })
 requireRustFields('src-tauri/src/commands/provider.rs', 'ProviderCreateRequest', {
   name: /^String$/,
@@ -675,7 +682,7 @@ const typescriptContracts = readAt('src/types.ts')
 const namedWriteApiSource = readAt('src/api.ts')
 const commandTableSource = readAt('src-tauri/src/command_table.rs')
 for (const [file, command, requestType] of rustNamedCommandRequests) {
-  requireRustFunctionArgument(file, command, 'request', new RegExp(`^(?:[\\w:]+::)*${requestType}$`))
+  requireRustFunctionArgument(file, command, 'request', new RegExp(`^(?:\\w+::)*${requestType}$`))
   const commandTablePattern = new RegExp(`\\b${command}\\s*\\(\\s*request\\s*:\\s*[^,()]+,?\\s*\\)`)
   if (!commandTablePattern.test(commandTableSource ?? '')) {
     add('src-tauri/src/command_table.rs', `${command} 必须且只能注册 request 参数`)
@@ -2772,23 +2779,50 @@ if (eventContractSource != null) {
   }
 }
 
-// Shared `meridian_core::ipc` contracts (1.3a+): enforce the same strict naming,
-// snake_case, bool, Decimal money, zero-OneBot, and Rust <-> TypeScript field
-// parity guarantees as shell `commands/`.
+// Shared `meridian_core::ipc` contracts (1.3a+): enforce strict naming,
+// snake_case, bool, exact Decimal money (including non-obvious monetary fields
+// like `signed_delta`), identifier-tokenized zero-OneBot, and exact Rust <-> TS
+// parity across structs, enums, and type aliases.
+const EXPLICIT_CORE_IPC_MONEY_FIELDS = new Set([
+  'CreditAdjustRequest.signed_delta',
+  'CreditBalanceInfoResponse.recharged_total',
+  'CreditBalanceInfoResponse.granted_total',
+  'CreditBalanceInfoResponse.consumed_total',
+  'CreditTransactionInfoResponse.sale_before',
+  'CreditTransactionInfoResponse.sale_after',
+  'AdminCreditTransactionInfoResponse.sale_before',
+  'AdminCreditTransactionInfoResponse.sale_after',
+])
+const seenExplicitCoreIpcMoneyFields = new Set()
+const isCoreIpcMoneyField = (structName, fieldName) =>
+  isMoneyLeafField(fieldName) ||
+  fieldName === 'signed_delta' ||
+  EXPLICIT_CORE_IPC_MONEY_FIELDS.has(`${structName}.${fieldName}`)
+const EXACT_RUST_DECIMAL_TYPE = /^(?:(?:Option|RequiredNullable)<(?:\w+::)*Decimal>|(?:\w+::)*Decimal)$/
+const EXACT_RUST_BOOL_TYPE = /^(?:(?:Option|RequiredNullable)<bool>|bool)$/
+
 const coreIpcPublicTypes = readAt('src/types.ts')
+const coreIpcTsTypeAliases = coreIpcPublicTypes == null ? new Map() : typescriptTypeAliases(coreIpcPublicTypes)
 for (const file of coreIpcFiles) {
   const source = readAt(file)
   if (source == null) continue
   const prod = rustProductionText(source)
   const prodWithLiterals = rustProductionWithLiterals(source)
 
-  if (/\b(?:onebot|allow_onebot|voice_corpus|qq_)\b/i.test(prod)) {
-    add(file, '开源 meridian_core::ipc 禁止包含 OneBot / QQ / voice_corpus 等闭源渠道字段或类型')
+  const forbiddenProdIdentifiers = new Set()
+  for (const match of prod.matchAll(/\b[A-Za-z_][A-Za-z0-9_]*\b/g)) {
+    if (hasForbiddenChannelIdentifier(match[0])) forbiddenProdIdentifiers.add(match[0])
+  }
+  for (const ident of forbiddenProdIdentifiers) {
+    add(file, `开源 meridian_core::ipc 禁止包含闭源渠道标识符 ${ident}（OneBot / QQ / voice_corpus）`)
   }
 
   for (const decl of rustStructDeclarations(prodWithLiterals)) {
     const { attributes, isPublic, name } = decl
     if (!isPublic) continue
+    if (hasForbiddenChannelIdentifier(name)) {
+      add(file, `开源 meridian_core::ipc 禁止声明闭源渠道类型 ${name}`)
+    }
     if (/(?:Input|Dto|DTO|Patch)$/.test(name)) {
       add(file, `${name} 必须使用具体的 *Request / *InfoResponse / *ListResponse 后缀`)
     }
@@ -2806,23 +2840,36 @@ for (const file of coreIpcFiles) {
     const fields = rustStructFields(prodWithLiterals, name)
     if (fields == null) continue
     for (const [field, type] of fields) {
-      if (isBooleanField(field) && !/\bbool\b/.test(type)) {
-        add(file, `公开 IPC 布尔字段 ${name}.${field} 必须使用 bool，当前为 ${type}`)
+      const qualified = `${name}.${field}`
+      if (EXPLICIT_CORE_IPC_MONEY_FIELDS.has(qualified)) seenExplicitCoreIpcMoneyFields.add(qualified)
+      if (hasForbiddenChannelIdentifier(field)) {
+        add(file, `开源 meridian_core::ipc 禁止包含闭源渠道字段 ${qualified}`)
       }
-      if (isMoneyLeafField(field) && !/\bDecimal\b/.test(type)) {
-        add(file, `公开 IPC 金额字段 ${name}.${field} 必须使用 Decimal，当前为 ${type}`)
+      if (isBooleanField(field) && !EXACT_RUST_BOOL_TYPE.test(type)) {
+        add(file, `公开 IPC 布尔字段 ${qualified} 必须使用 bool，当前为 ${type}`)
       }
-      if (/\b(?:f32|f64)\b/.test(type) && isMoneyLeafField(field)) {
-        add(file, `公开 IPC 金额字段 ${name}.${field} 禁止二进制浮点，当前为 ${type}`)
+      if (isCoreIpcMoneyField(name, field) && !EXACT_RUST_DECIMAL_TYPE.test(type)) {
+        add(
+          file,
+          `公开 IPC 金额字段 ${qualified} 必须使用 Decimal（或 Option/RequiredNullable<Decimal>），当前为 ${type}`,
+        )
+      }
+      if (/\b(?:f32|f64)\b/.test(type) && isCoreIpcMoneyField(name, field)) {
+        add(file, `公开 IPC 金额字段 ${qualified} 禁止二进制浮点，当前为 ${type}`)
       }
     }
     if (name !== 'RequiredNullable' && coreIpcPublicTypes != null) {
-      const tsFields = typescriptInterfaceFields(coreIpcPublicTypes, name)
-      if (tsFields == null) {
+      const tsDecls = typescriptInterfaceFieldDeclarations(coreIpcPublicTypes, name)
+      if (tsDecls == null) {
         add('src/types.ts', `缺少与 meridian_core::ipc::${name} 对应的 TypeScript interface ${name}`)
       } else {
+        for (const tsField of tsDecls.keys()) {
+          if (hasForbiddenChannelIdentifier(tsField)) {
+            add('src/types.ts', `开源共享 IPC 接口 ${name} 禁止包含闭源渠道字段 ${tsField}`)
+          }
+        }
         const rustKeys = [...fields.keys()].sort()
-        const tsKeys = [...tsFields.keys()].sort()
+        const tsKeys = [...tsDecls.keys()].sort()
         if (rustKeys.join(',') !== tsKeys.join(',')) {
           add(
             'src/types.ts',
@@ -2830,24 +2877,161 @@ for (const file of coreIpcFiles) {
           )
         }
         for (const [field, rustType] of fields) {
-          const tsType = tsFields.get(field)
-          if (tsType == null) continue
-          if (/\bDecimal\b/.test(rustType) && !/\bDecimalString\b/.test(tsType)) {
-            add('src/types.ts', `${name}.${field} 必须使用 DecimalString（匹配 Rust Decimal），当前为 ${tsType}`)
+          const tsDecl = tsDecls.get(field)
+          if (tsDecl == null) continue
+          const isPatchNullable = /^Option<\s*RequiredNullable</.test(rustType)
+          if (!isPatchNullable && tsDecl.optional) {
+            add('src/types.ts', `${name}.${field} 必须是 required key；nullable 只能用显式 null 表达`)
+          } else if (isPatchNullable && !tsDecl.optional) {
+            add('src/types.ts', `${name}.${field} 对应 patch_nullable，必须是 optional`)
+          }
+          const expectedTs = rustIpcTypeToExpectedTs(rustType)
+          if (expectedTs == null) {
+            add(file, `无法将共享 IPC 字段 ${name}.${field} 的 Rust 类型 ${rustType} 映射到精确 TS 类型`)
+          } else if (!tsTypeMatchesExpected(tsDecl.type, expectedTs)) {
+            add(
+              'src/types.ts',
+              `${name}.${field} 类型与 Rust ${rustType} 不一致：期望 ${expectedTs}，当前为 ${tsDecl.type}`,
+            )
+          }
+          if (isCoreIpcMoneyField(name, field)) {
+            const expectedMoneyTs = /^(?:Option|RequiredNullable)</.test(rustType)
+              ? 'DecimalString | null'
+              : 'DecimalString'
+            if (!tsTypeMatchesExpected(tsDecl.type, expectedMoneyTs)) {
+              add('src/types.ts', `${name}.${field} 是金额字段，必须正好为 ${expectedMoneyTs}，当前为 ${tsDecl.type}`)
+            }
           }
         }
       }
     }
   }
+
+  for (const enumDecl of rustEnumDeclarations(prodWithLiterals)) {
+    if (!enumDecl.isPublic) continue
+    if (hasForbiddenChannelIdentifier(enumDecl.name)) {
+      add(file, `开源 meridian_core::ipc 禁止声明闭源渠道枚举 ${enumDecl.name}`)
+    }
+    for (const variant of enumDecl.variants) {
+      if (hasForbiddenChannelIdentifier(variant.name) || hasForbiddenChannelIdentifier(variant.wireName)) {
+        add(file, `开源 meridian_core::ipc 枚举 ${enumDecl.name} 禁止包含闭源渠道变体 ${variant.name}`)
+      }
+    }
+    if (coreIpcPublicTypes != null) {
+      const tsExpr = coreIpcTsTypeAliases.get(enumDecl.name)
+      if (tsExpr == null) {
+        add('src/types.ts', `缺少与 meridian_core::ipc::${enumDecl.name} 对应的 TypeScript type ${enumDecl.name}`)
+        continue
+      }
+      const tsVals = typescriptStringUnionValues(tsExpr)
+      const rustVals = enumDecl.variants.map((variant) => variant.wireName)
+      if (tsVals == null) {
+        add('src/types.ts', `共享 IPC 枚举 ${enumDecl.name} 必须是精确字符串字面量联合，当前为 ${tsExpr}`)
+      } else {
+        const extra = tsVals.filter((v) => !rustVals.includes(v))
+        const missing = rustVals.filter((v) => !tsVals.includes(v))
+        if (extra.length > 0 || missing.length > 0 || new Set(tsVals).size !== tsVals.length) {
+          add(
+            'src/types.ts',
+            `共享 IPC 枚举 ${enumDecl.name} 与 Rust wire 值不一致：Rust=[${rustVals.join(', ')}] vs TS=[${tsVals.join(', ')}]`,
+          )
+        }
+      }
+    }
+  }
+
+  for (const aliasDecl of rustTypeAliasDeclarations(prodWithLiterals)) {
+    if (!aliasDecl.isPublic) continue
+    if (hasForbiddenChannelIdentifier(aliasDecl.name)) {
+      add(file, `开源 meridian_core::ipc 禁止声明闭源渠道类型别名 ${aliasDecl.name}`)
+    }
+    if (coreIpcPublicTypes != null) {
+      const tsExpr = coreIpcTsTypeAliases.get(aliasDecl.name)
+      const expectedTs = rustIpcTypeToExpectedTs(aliasDecl.target)
+      if (tsExpr == null) {
+        add('src/types.ts', `缺少与 meridian_core::ipc::${aliasDecl.name} 对应的 TypeScript type ${aliasDecl.name}`)
+      } else if (expectedTs == null) {
+        add(file, `无法将共享 IPC 类型别名 ${aliasDecl.name} = ${aliasDecl.target} 映射到精确 TS 类型`)
+      } else if (!tsTypeMatchesExpected(tsExpr, expectedTs)) {
+        add(
+          'src/types.ts',
+          `共享 IPC 类型别名 ${aliasDecl.name} 与 Rust ${aliasDecl.target} 不一致：期望 ${expectedTs}，当前为 ${tsExpr}`,
+        )
+      }
+    }
+  }
+}
+for (const expectedMoneyField of EXPLICIT_CORE_IPC_MONEY_FIELDS) {
+  if (!seenExplicitCoreIpcMoneyFields.has(expectedMoneyField)) {
+    add('scripts/check-model-contracts.mjs', `显式金额字段清单中的 ${expectedMoneyField} 在 core/src/ipc/ 中未找到`)
+  }
 }
 
-requireRustFields(eventContractFile, 'CreditsUpdatedEvent', {
+const creditsUpdatedExpectedRust = {
   user_id: /^String$/,
   currency: /^String$/,
-  sale_balance: /^(?:[\w:]+::)*Decimal$/,
+  sale_balance: /^(?:\w+::)*Decimal$/,
   transaction_id: /^Option<String>$/,
   updated_at: /^i64$/,
-})
+}
+requireRustFields(eventContractFile, 'CreditsUpdatedEvent', creditsUpdatedExpectedRust)
+const creditsUpdatedRustFields =
+  eventContractSource == null
+    ? null
+    : rustStructFields(rustProductionWithLiterals(eventContractSource), 'CreditsUpdatedEvent')
+const creditsUpdatedTsDecls =
+  appEvents == null ? null : typescriptInterfaceFieldDeclarations(appEvents, 'CreditsUpdatedEvent')
+if (creditsUpdatedRustFields != null) {
+  const expectedKeys = Object.keys(creditsUpdatedExpectedRust).sort()
+  const actualRustKeys = [...creditsUpdatedRustFields.keys()].sort()
+  if (actualRustKeys.join(',') !== expectedKeys.join(',')) {
+    add(
+      eventContractFile,
+      `CreditsUpdatedEvent 字段集与硬契约不一致：Rust=[${actualRustKeys.join(', ')}] vs 期望=[${expectedKeys.join(', ')}]`,
+    )
+  }
+  if (creditsUpdatedTsDecls == null) {
+    add(appEventFile, '缺少与 Rust CreditsUpdatedEvent 对应的 TypeScript interface CreditsUpdatedEvent')
+  } else {
+    const actualTsKeys = [...creditsUpdatedTsDecls.keys()].sort()
+    if (actualRustKeys.join(',') !== actualTsKeys.join(',')) {
+      add(
+        appEventFile,
+        `CreditsUpdatedEvent 字段与 ${eventContractFile} 不一致：Rust=[${actualRustKeys.join(', ')}] vs TS=[${actualTsKeys.join(', ')}]`,
+      )
+    }
+    for (const [field, rustType] of creditsUpdatedRustFields) {
+      const tsDecl = creditsUpdatedTsDecls.get(field)
+      if (tsDecl == null) continue
+      if (tsDecl.optional) {
+        add(appEventFile, `CreditsUpdatedEvent.${field} 必须是 required key`)
+      }
+      const expectedTs = rustIpcTypeToExpectedTs(rustType)
+      if (expectedTs == null) {
+        add(eventContractFile, `无法将 CreditsUpdatedEvent.${field} 的 Rust 类型 ${rustType} 映射到精确 TS 类型`)
+      } else if (!tsTypeMatchesExpected(tsDecl.type, expectedTs)) {
+        add(
+          appEventFile,
+          `CreditsUpdatedEvent.${field} 类型与 Rust ${rustType} 不一致：期望 ${expectedTs}，当前为 ${tsDecl.type}`,
+        )
+      }
+    }
+  }
+  const parseCreditsMatch = appEvents?.match(
+    /export\s+function\s+parseCreditsUpdatedEvent\b[\s\S]{0,400}?exactObject\s*\(\s*\w+\s*,\s*\[([\s\S]*?)\]/,
+  )
+  if (!parseCreditsMatch) {
+    add(appEventFile, 'parseCreditsUpdatedEvent 必须使用 exactObject 校验精确字段集')
+  } else {
+    const parserKeys = [...parseCreditsMatch[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]).sort()
+    if (parserKeys.join(',') !== actualRustKeys.join(',')) {
+      add(
+        appEventFile,
+        `parseCreditsUpdatedEvent exactObject 字段集与 Rust CreditsUpdatedEvent 不一致：Rust=[${actualRustKeys.join(', ')}] vs parser=[${parserKeys.join(', ')}]`,
+      )
+    }
+  }
+}
 for (const file of ['src/lib/app-event.ts', 'src/lib/chat-stream-event.ts']) {
   const source = readAt(file)
   if (source == null) continue
