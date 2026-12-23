@@ -647,6 +647,7 @@ export interface BoardTaskReviewInfoResponse {
   status: BoardReviewStatus
   agent_kind: BoardAgentKind
   acp_agent_id: string | null
+  provider_id: string | null
   model_id: string | null
   worktree_path: string
   mutation_worktree_path: string | null
@@ -691,6 +692,7 @@ export interface BoardLockDeleteRequest {
 export interface BoardReviewRunnerInfoResponse {
   agent_kind: BoardAgentKind
   acp_agent_id: string | null
+  provider_id: string | null
   model: string | null
 }
 
@@ -699,9 +701,11 @@ export interface BoardReviewConfigRowInfoResponse {
   project_id: string | null
   pair_agent_kind: BoardAgentKind | null
   pair_acp_agent_id: string | null
+  pair_provider_id: string | null
   pair_model: string | null
   final_agent_kind: BoardAgentKind | null
   final_acp_agent_id: string | null
+  final_provider_id: string | null
   final_model: string | null
   lark_notify_enabled: boolean
   lark_notify_receive_id: string | null
@@ -728,9 +732,11 @@ export interface BoardReviewConfigUpdateRequest {
   project_id: string | null
   pair_agent_kind: BoardAgentKind | null
   pair_acp_agent_id: string | null
+  pair_provider_id: string | null
   pair_model: string | null
   final_agent_kind: BoardAgentKind | null
   final_acp_agent_id: string | null
+  final_provider_id: string | null
   final_model: string | null
   lark_notify_enabled: boolean
   lark_notify_receive_id: string | null

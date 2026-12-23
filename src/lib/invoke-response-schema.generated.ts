@@ -6104,6 +6104,13 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
             "kind": "ref",
             "id": 2
           }
+        },
+        "provider_id": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 2
+          }
         }
       },
       "additional": null
@@ -6157,6 +6164,13 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
             "id": 2
           }
         },
+        "final_provider_id": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 2
+          }
+        },
         "id": {
           "optional": false,
           "schema": {
@@ -6197,6 +6211,13 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           }
         },
         "pair_model": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 2
+          }
+        },
+        "pair_provider_id": {
           "optional": false,
           "schema": {
             "kind": "ref",
@@ -11159,6 +11180,13 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           }
         },
         "mutation_worktree_path": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 2
+          }
+        },
+        "provider_id": {
           "optional": false,
           "schema": {
             "kind": "ref",

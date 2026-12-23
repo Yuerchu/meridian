@@ -3,14 +3,22 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api'
+import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
 import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
 import { Select } from '@/components/yuerchu-ui/components/select/select'
 import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
 import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
+import { ProviderModelPicker } from '@/components/settings/provider-model-picker'
 import { useConversationStore } from '@/stores/conversation-store'
-import type { AcpAgentInfoResponse, BoardAgentKind, BoardReviewConfigInfoResponse } from '@/types'
+import type {
+  AcpAgentInfoResponse,
+  BoardAgentKind,
+  BoardReviewConfigInfoResponse,
+  ProviderInfoResponse,
+  ProviderModelInfoResponse,
+} from '@/types'
 
 const GLOBAL_SCOPE = '__global__'
 const INHERIT_RUNNER = '__inherit__'
@@ -18,21 +26,55 @@ const DEFAULT_ACP = '__default__'
 
 type RunnerChoice = BoardAgentKind | typeof INHERIT_RUNNER
 
+function isIncompleteNativePair(kind: RunnerChoice, providerId: string, model: string): boolean {
+  return kind === 'native' && (providerId !== '') !== (model.trim() !== '')
+}
+
+function useProviderModels(providerId: string): ProviderModelInfoResponse[] {
+  const [models, setModels] = useState<ProviderModelInfoResponse[]>([])
+
+  useEffect(() => {
+    if (!providerId) {
+      setModels([])
+      return
+    }
+    let cancelled = false
+    api.providers
+      .listModels({ provider_id: providerId, fetch_policy: 'cache_first' })
+      .then((list) => {
+        if (!cancelled) setModels(list)
+      })
+      .catch(() => {
+        // eslint-disable-next-line meridian-ui/no-default-on-load-failure -- model list feeds the picker only; the saved pair is form state
+        if (!cancelled) setModels([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [providerId])
+
+  return models
+}
+
 export function BoardReviewSettings({ onClose, onError }: { onClose: () => void; onError: (error: string) => void }) {
   const { t } = useTranslation()
   const projects = useConversationStore((s) => s.projects)
   const [scope, setScope] = useState<string>(GLOBAL_SCOPE)
   const [agents, setAgents] = useState<AcpAgentInfoResponse[]>([])
   const [agentsError, setAgentsError] = useState<string | null>(null)
+  const [providers, setProviders] = useState<ProviderInfoResponse[]>([])
+  const [providersError, setProvidersError] = useState<string | null>(null)
   const [configError, setConfigError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState<BoardReviewConfigInfoResponse | null>(null)
 
   const [pairKind, setPairKind] = useState<RunnerChoice>('native')
   const [pairAcpId, setPairAcpId] = useState<string>(DEFAULT_ACP)
+  const [pairProviderId, setPairProviderId] = useState('')
   const [pairModel, setPairModel] = useState('')
 
   const [finalKind, setFinalKind] = useState<RunnerChoice>('native')
   const [finalAcpId, setFinalAcpId] = useState<string>(DEFAULT_ACP)
+  const [finalProviderId, setFinalProviderId] = useState('')
   const [finalModel, setFinalModel] = useState('')
 
   const [larkEnabled, setLarkEnabled] = useState(false)
@@ -43,6 +85,8 @@ export function BoardReviewSettings({ onClose, onError }: { onClose: () => void;
   const [savedNotice, setSavedNotice] = useState(false)
 
   const projectId = scope === GLOBAL_SCOPE ? null : scope
+  const pairModels = useProviderModels(pairKind === 'native' ? pairProviderId : '')
+  const finalModels = useProviderModels(finalKind === 'native' ? finalProviderId : '')
 
   useEffect(() => {
     let cancelled = false
@@ -57,6 +101,21 @@ export function BoardReviewSettings({ onClose, onError }: { onClose: () => void;
         if (!cancelled) {
           const message = t('board.review.error', { error: String(err) })
           setAgentsError(message)
+          onError(message)
+        }
+      },
+    )
+    api.providers.list().then(
+      (list) => {
+        if (!cancelled) {
+          setProviders(list)
+          setProvidersError(null)
+        }
+      },
+      (err) => {
+        if (!cancelled) {
+          const message = t('board.review.error', { error: String(err) })
+          setProvidersError(message)
           onError(message)
         }
       },
@@ -79,16 +138,20 @@ export function BoardReviewSettings({ onClose, onError }: { onClose: () => void;
         if (projectId === null) {
           setPairKind(own?.pair_agent_kind ?? cfg.pair.agent_kind)
           setPairAcpId(own?.pair_acp_agent_id ?? cfg.pair.acp_agent_id ?? DEFAULT_ACP)
+          setPairProviderId(own?.pair_provider_id ?? cfg.pair.provider_id ?? '')
           setPairModel(own?.pair_model ?? cfg.pair.model ?? '')
           setFinalKind(own?.final_agent_kind ?? cfg.final_gate.agent_kind)
           setFinalAcpId(own?.final_acp_agent_id ?? cfg.final_gate.acp_agent_id ?? DEFAULT_ACP)
+          setFinalProviderId(own?.final_provider_id ?? cfg.final_gate.provider_id ?? '')
           setFinalModel(own?.final_model ?? cfg.final_gate.model ?? '')
         } else {
           setPairKind(own?.pair_agent_kind ?? INHERIT_RUNNER)
           setPairAcpId(own?.pair_acp_agent_id ?? DEFAULT_ACP)
+          setPairProviderId(own?.pair_provider_id ?? '')
           setPairModel(own?.pair_model ?? '')
           setFinalKind(own?.final_agent_kind ?? INHERIT_RUNNER)
           setFinalAcpId(own?.final_acp_agent_id ?? DEFAULT_ACP)
+          setFinalProviderId(own?.final_provider_id ?? '')
           setFinalModel(own?.final_model ?? '')
         }
         setLarkEnabled(own ? own.lark_notify_enabled : cfg.lark_notify_enabled)
@@ -108,21 +171,27 @@ export function BoardReviewSettings({ onClose, onError }: { onClose: () => void;
     }
   }, [projectId, onError, t])
 
-  const loadFailed = agentsError !== null || configError !== null
+  const loadFailed = agentsError !== null || providersError !== null || configError !== null
+  const pairIncomplete = isIncompleteNativePair(pairKind, pairProviderId, pairModel)
+  const finalIncomplete = isIncompleteNativePair(finalKind, finalProviderId, finalModel)
 
   const save = async () => {
     setSaving(true)
     setSavedNotice(false)
     try {
       const parsedDelay = Number.parseInt(larkDelaySecs, 10)
+      const hasPairModel = pairKind === 'native' && pairProviderId !== '' && pairModel.trim() !== ''
+      const hasFinalModel = finalKind === 'native' && finalProviderId !== '' && finalModel.trim() !== ''
       const next = await api.board.setReviewConfig({
         project_id: projectId,
         pair_agent_kind: pairKind === INHERIT_RUNNER ? null : pairKind,
         pair_acp_agent_id: pairKind === 'acp' && pairAcpId !== DEFAULT_ACP ? pairAcpId : null,
-        pair_model: pairKind === 'native' && pairModel.trim() !== '' ? pairModel.trim() : null,
+        pair_provider_id: hasPairModel ? pairProviderId : null,
+        pair_model: hasPairModel ? pairModel.trim() : null,
         final_agent_kind: finalKind === INHERIT_RUNNER ? null : finalKind,
         final_acp_agent_id: finalKind === 'acp' && finalAcpId !== DEFAULT_ACP ? finalAcpId : null,
-        final_model: finalKind === 'native' && finalModel.trim() !== '' ? finalModel.trim() : null,
+        final_provider_id: hasFinalModel ? finalProviderId : null,
+        final_model: hasFinalModel ? finalModel.trim() : null,
         lark_notify_enabled: larkEnabled,
         lark_notify_receive_id: larkReceiveId.trim() === '' ? null : larkReceiveId.trim(),
         lark_notify_after_secs: Number.isFinite(parsedDelay) ? Math.max(0, parsedDelay) : 180,
@@ -146,9 +215,11 @@ export function BoardReviewSettings({ onClose, onError }: { onClose: () => void;
       setLoaded(cfg)
       setPairKind(INHERIT_RUNNER)
       setPairAcpId(DEFAULT_ACP)
+      setPairProviderId('')
       setPairModel('')
       setFinalKind(INHERIT_RUNNER)
       setFinalAcpId(DEFAULT_ACP)
+      setFinalProviderId('')
       setFinalModel('')
       setLarkEnabled(cfg.lark_notify_enabled)
       setLarkReceiveId(cfg.lark_notify_receive_id ?? '')
@@ -236,13 +307,41 @@ export function BoardReviewSettings({ onClose, onError }: { onClose: () => void;
             </Select>
           )}
           {pairKind === 'native' && (
-            <TextField
-              size="sm"
-              label={t('board.review.model')}
-              value={pairModel}
-              onChange={setPairModel}
-              placeholder="e.g. claude-sonnet-4-6"
-            />
+            <>
+              <ProviderModelPicker
+                size="sm"
+                providers={providers}
+                models={pairModels}
+                providerId={pairProviderId}
+                modelId={pairModel}
+                onChange={(provider, model) => {
+                  setPairProviderId(provider)
+                  setPairModel(model)
+                }}
+                emptyProviderLabel={t('board.review.defaultAssistantModel')}
+                isModelDisabledWithoutProvider
+              />
+              {pairIncomplete && (
+                <Alert
+                  data-slot="board-review-pair-incomplete"
+                  tone="warning"
+                  actions={
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onPress={() => {
+                        setPairProviderId('')
+                        setPairModel('')
+                      }}
+                    >
+                      {t('board.review.clearModelOverride')}
+                    </Button>
+                  }
+                >
+                  {t('board.review.incompleteModelPair')}
+                </Alert>
+              )}
+            </>
           )}
         </div>
 
@@ -278,13 +377,41 @@ export function BoardReviewSettings({ onClose, onError }: { onClose: () => void;
             </Select>
           )}
           {finalKind === 'native' && (
-            <TextField
-              size="sm"
-              label={t('board.review.model')}
-              value={finalModel}
-              onChange={setFinalModel}
-              placeholder="e.g. gpt-5.4"
-            />
+            <>
+              <ProviderModelPicker
+                size="sm"
+                providers={providers}
+                models={finalModels}
+                providerId={finalProviderId}
+                modelId={finalModel}
+                onChange={(provider, model) => {
+                  setFinalProviderId(provider)
+                  setFinalModel(model)
+                }}
+                emptyProviderLabel={t('board.review.defaultAssistantModel')}
+                isModelDisabledWithoutProvider
+              />
+              {finalIncomplete && (
+                <Alert
+                  data-slot="board-review-final-incomplete"
+                  tone="warning"
+                  actions={
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onPress={() => {
+                        setFinalProviderId('')
+                        setFinalModel('')
+                      }}
+                    >
+                      {t('board.review.clearModelOverride')}
+                    </Button>
+                  }
+                >
+                  {t('board.review.incompleteModelPair')}
+                </Alert>
+              )}
+            </>
           )}
         </div>
 
@@ -315,7 +442,7 @@ export function BoardReviewSettings({ onClose, onError }: { onClose: () => void;
         <Button
           size="sm"
           variant="primary"
-          isDisabled={saving || loadFailed || loaded === null}
+          isDisabled={saving || loadFailed || loaded === null || pairIncomplete || finalIncomplete}
           onPress={() => void save()}
         >
           {t('board.review.save')}

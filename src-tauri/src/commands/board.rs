@@ -28,7 +28,7 @@ use meridian_core::db::entity::project::ProjectSource;
 use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::ops::{
     acp_session as acp_session_ops, assistant as assistant_ops, board_task, board_task_review as review_ops,
-    conversation as conversation_ops, message as message_ops, project as project_ops,
+    conversation as conversation_ops, message as message_ops, project as project_ops, provider as provider_ops,
 };
 use meridian_core::services::Services;
 use meridian_core::util::{double_option, now_ms};
@@ -157,9 +157,11 @@ pub struct BoardReviewConfigUpdateRequest {
     project_id: RequiredNullable<String>,
     pair_agent_kind: RequiredNullable<BoardAgentKind>,
     pair_acp_agent_id: RequiredNullable<String>,
+    pair_provider_id: RequiredNullable<String>,
     pair_model: RequiredNullable<String>,
     final_agent_kind: RequiredNullable<BoardAgentKind>,
     final_acp_agent_id: RequiredNullable<String>,
+    final_provider_id: RequiredNullable<String>,
     final_model: RequiredNullable<String>,
     lark_notify_enabled: bool,
     lark_notify_receive_id: RequiredNullable<String>,
@@ -889,33 +891,7 @@ async fn build_review_config_response(
         Some(pid) => review_ops::resolve_effective_config(&services.db, pid)
             .await
             .map_err(|e| e.to_string())?,
-        None => {
-            let global = own.as_ref();
-            let pair_kind = global.and_then(|g| g.pair_agent_kind).unwrap_or(BoardAgentKind::Native);
-            let final_kind = global
-                .and_then(|g| g.final_agent_kind)
-                .or_else(|| global.and_then(|g| g.pair_agent_kind))
-                .unwrap_or(BoardAgentKind::Native);
-            review_ops::EffectiveBoardReviewConfig {
-                pair: review_ops::EffectiveReviewRunner {
-                    agent_kind: pair_kind,
-                    acp_agent_id: global.and_then(|g| g.pair_acp_agent_id.clone()),
-                    model: global.and_then(|g| g.pair_model.clone()),
-                },
-                final_gate: review_ops::EffectiveReviewRunner {
-                    agent_kind: final_kind,
-                    acp_agent_id: global
-                        .and_then(|g| g.final_acp_agent_id.clone())
-                        .or_else(|| global.and_then(|g| g.pair_acp_agent_id.clone())),
-                    model: global
-                        .and_then(|g| g.final_model.clone())
-                        .or_else(|| global.and_then(|g| g.pair_model.clone())),
-                },
-                lark_notify_enabled: global.is_some_and(|g| bool::from(g.lark_notify_enabled)),
-                lark_notify_receive_id: global.and_then(|g| g.lark_notify_receive_id.clone()),
-                lark_notify_after_secs: global.map_or(180, |g| g.lark_notify_after_secs),
-            }
-        }
+        None => review_ops::resolve_global_config(own.as_ref()),
     };
     Ok(BoardReviewConfigInfoResponse {
         project_id: project_id.map(str::to_owned),
@@ -927,6 +903,26 @@ async fn build_review_config_response(
         lark_notify_receive_id: effective.lark_notify_receive_id,
         lark_notify_after_secs: effective.lark_notify_after_secs,
     })
+}
+
+fn normalize_native_model_pair(
+    role: &str,
+    kind: Option<BoardAgentKind>,
+    provider_id: Option<&str>,
+    model: Option<&str>,
+) -> Result<(Option<String>, Option<String>), String> {
+    if kind != Some(BoardAgentKind::Native) {
+        return Ok((None, None));
+    }
+    let provider = provider_id.map(str::trim).filter(|s| !s.is_empty());
+    let model = model.map(str::trim).filter(|s| !s.is_empty());
+    match (provider, model) {
+        (None, None) => Ok((None, None)),
+        (Some(p), Some(m)) => Ok((Some(p.to_owned()), Some(m.to_owned()))),
+        (Some(_), None) | (None, Some(_)) => Err(format!(
+            "{role} reviewer model override requires both a provider and a model"
+        )),
+    }
 }
 
 #[tauri::command]
@@ -942,8 +938,26 @@ pub async fn set_board_review_config(
     app: tauri::AppHandle,
     request: BoardReviewConfigUpdateRequest,
 ) -> Result<BoardReviewConfigInfoResponse, String> {
-    let services = app.services();
+    set_review_config(&app.services(), request).await
+}
+
+async fn set_review_config(
+    services: &Services,
+    request: BoardReviewConfigUpdateRequest,
+) -> Result<BoardReviewConfigInfoResponse, String> {
     let project_id = request.project_id.0.clone();
+    let (pair_provider_id, pair_model) = normalize_native_model_pair(
+        "pair",
+        request.pair_agent_kind.0,
+        request.pair_provider_id.0.as_deref(),
+        request.pair_model.0.as_deref(),
+    )?;
+    let (final_provider_id, final_model) = normalize_native_model_pair(
+        "final gate",
+        request.final_agent_kind.0,
+        request.final_provider_id.0.as_deref(),
+        request.final_model.0.as_deref(),
+    )?;
     let delay = request.lark_notify_after_secs.clamp(0, 86_400);
     let receive_id = request
         .lark_notify_receive_id
@@ -960,16 +974,26 @@ pub async fn set_board_review_config(
             {
                 return Ok::<_, DbErr>(Err(format!("project `{pid}` not found")));
             }
+            for provider_id in [pair_provider_id.as_deref(), final_provider_id.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                if provider_ops::get(tx, provider_id).await?.is_none() {
+                    return Ok(Err(format!("provider `{provider_id}` not found")));
+                }
+            }
             review_ops::upsert_config(
                 tx,
                 &review_ops::BoardReviewConfigUpsert {
                     project_id: project_id.as_deref(),
                     pair_agent_kind: request.pair_agent_kind.0,
                     pair_acp_agent_id: request.pair_acp_agent_id.0.as_deref(),
-                    pair_model: request.pair_model.0.as_deref(),
+                    pair_provider_id: pair_provider_id.as_deref(),
+                    pair_model: pair_model.as_deref(),
                     final_agent_kind: request.final_agent_kind.0,
                     final_acp_agent_id: request.final_acp_agent_id.0.as_deref(),
-                    final_model: request.final_model.0.as_deref(),
+                    final_provider_id: final_provider_id.as_deref(),
+                    final_model: final_model.as_deref(),
                     lark_notify_enabled: request.lark_notify_enabled,
                     lark_notify_receive_id: receive_id.as_deref(),
                     lark_notify_after_secs: delay,
@@ -981,8 +1005,8 @@ pub async fn set_board_review_config(
         })
         .await
         .map_err(|e| e.to_string())??;
-    announce(&services, None);
-    build_review_config_response(&services, project_id.as_deref()).await
+    announce(services, None);
+    build_review_config_response(services, project_id.as_deref()).await
 }
 
 #[tauri::command]
@@ -1295,5 +1319,117 @@ mod tests {
         assert_eq!(busy_msgs.len(), 1);
         assert_eq!(busy_msgs[0].role, "context");
         assert_eq!(busy_msgs[0].source.as_deref(), Some(ATTACH_CONTEXT_SOURCE));
+    }
+
+    #[tokio::test]
+    async fn set_review_config_requires_complete_provider_model_pair_and_valid_provider() {
+        let dir = tempfile::tempdir().unwrap();
+        let services = meridian_core::services::bare_services(dir.path()).await;
+
+        services
+            .db
+            .write(async |tx| {
+                provider_ops::create(
+                    tx,
+                    meridian_core::db::entity::provider::Model {
+                        id: "prov-1".into(),
+                        name: "OpenAI".into(),
+                        provider_type: meridian_core::provider::registry::ProviderType::Openai,
+                        base_url: "https://api.openai.com/v1".into(),
+                        is_enabled: meridian_core::db::types::SqlBool::TRUE,
+                        sort_order: 0,
+                        created_at: 1,
+                        updated_at: 1,
+                        api_format: meridian_core::provider::registry::ApiFormat::Responses,
+                        catalog_id: Some("openai".into()),
+                        credential_kind: meridian_core::provider::registry::CredentialKind::ApiKey,
+                        transport_profile: meridian_core::provider::registry::TransportProfile::Standard,
+                        icon: None,
+                        codex_request_shape: meridian_core::db::types::SqlBool::FALSE,
+                        local_backend: None,
+                        capability_domain: meridian_core::provider::CapabilityDomain::Chat,
+                        config_json: None,
+                    },
+                )
+                .await?;
+                Ok::<_, DbErr>(())
+            })
+            .await
+            .unwrap();
+
+        // Bare model without provider is rejected.
+        let bare_model = set_review_config(
+            &services,
+            BoardReviewConfigUpdateRequest {
+                project_id: RequiredNullable(None),
+                pair_agent_kind: RequiredNullable(Some(BoardAgentKind::Native)),
+                pair_acp_agent_id: RequiredNullable(None),
+                pair_provider_id: RequiredNullable(None),
+                pair_model: RequiredNullable(Some("gpt-6.3-astra".into())),
+                final_agent_kind: RequiredNullable(Some(BoardAgentKind::Native)),
+                final_acp_agent_id: RequiredNullable(None),
+                final_provider_id: RequiredNullable(None),
+                final_model: RequiredNullable(None),
+                lark_notify_enabled: false,
+                lark_notify_receive_id: RequiredNullable(None),
+                lark_notify_after_secs: 180,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            bare_model.contains("requires both a provider and a model"),
+            "{bare_model}"
+        );
+
+        // Unknown provider is rejected.
+        let unknown_provider = set_review_config(
+            &services,
+            BoardReviewConfigUpdateRequest {
+                project_id: RequiredNullable(None),
+                pair_agent_kind: RequiredNullable(Some(BoardAgentKind::Native)),
+                pair_acp_agent_id: RequiredNullable(None),
+                pair_provider_id: RequiredNullable(Some("prov-missing".into())),
+                pair_model: RequiredNullable(Some("gpt-6.3-astra".into())),
+                final_agent_kind: RequiredNullable(Some(BoardAgentKind::Native)),
+                final_acp_agent_id: RequiredNullable(None),
+                final_provider_id: RequiredNullable(None),
+                final_model: RequiredNullable(None),
+                lark_notify_enabled: false,
+                lark_notify_receive_id: RequiredNullable(None),
+                lark_notify_after_secs: 180,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            unknown_provider.contains("provider `prov-missing` not found"),
+            "{unknown_provider}"
+        );
+
+        // Complete valid pair succeeds and round-trips through get_review_config.
+        let saved = set_review_config(
+            &services,
+            BoardReviewConfigUpdateRequest {
+                project_id: RequiredNullable(None),
+                pair_agent_kind: RequiredNullable(Some(BoardAgentKind::Native)),
+                pair_acp_agent_id: RequiredNullable(None),
+                pair_provider_id: RequiredNullable(Some("prov-1".into())),
+                pair_model: RequiredNullable(Some("gpt-6.3-astra".into())),
+                final_agent_kind: RequiredNullable(Some(BoardAgentKind::Native)),
+                final_acp_agent_id: RequiredNullable(None),
+                final_provider_id: RequiredNullable(None),
+                final_model: RequiredNullable(None),
+                lark_notify_enabled: false,
+                lark_notify_receive_id: RequiredNullable(None),
+                lark_notify_after_secs: 180,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.pair.provider_id.as_deref(), Some("prov-1"));
+        assert_eq!(saved.pair.model.as_deref(), Some("gpt-6.3-astra"));
+        assert_eq!(saved.final_gate.provider_id, None);
+        assert_eq!(saved.final_gate.model, None);
     }
 }
