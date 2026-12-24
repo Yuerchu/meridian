@@ -629,11 +629,6 @@ mod tests {
             "select_camera_photo",
             "select_gallery_image",
             "resolve_file_name",
-            // This machine's windows. A remote client has its own launch to
-            // worry about, and the splash it would be dismissing is one it
-            // cannot see.
-            "complete_splash_animation",
-            "complete_splash_app_ready",
             // Runs the user's configured editor command template — a program
             // launch on this machine, which a socket must not be able to ask
             // for.

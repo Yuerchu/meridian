@@ -1,6 +1,5 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { invoke } from '@tauri-apps/api/core'
 import { MotionConfig } from 'motion/react'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import App from './App'
@@ -14,22 +13,6 @@ import './index.css'
 import './main.css'
 
 const root = createRoot(document.getElementById('root')!)
-
-/**
- * Tell the shell the window is worth showing.
- *
- * Not `@/lib/transport`: this is about *this* machine's windows, and a remote
- * session has its own launch to worry about — the command is marked `local` and
- * would be refused anyway. It throws outside Tauri, which is the browser dev
- * server, and there is no splash there to close.
- *
- * Two frames deep because `render` returns before React has committed anything:
- * signalling from inside it would hand over to a window that is still blank.
- * The shell's deadline covers this call never arriving at all.
- */
-function announceReady() {
-  requestAnimationFrame(() => requestAnimationFrame(() => void invoke('complete_splash_app_ready').catch(() => {})))
-}
 
 const isDev = import.meta.env.DEV
 const isBrowserDev = isDev && !('__TAURI_INTERNALS__' in window)
@@ -93,7 +76,6 @@ if (isDev && window.location.hash.startsWith('#playground')) {
         </AriaLocaleProvider>
       </StrictMode>,
     )
-    announceReady()
   })
 } else {
   root.render(
@@ -111,7 +93,6 @@ if (isDev && window.location.hash.startsWith('#playground')) {
       </AriaLocaleProvider>
     </StrictMode>,
   )
-  announceReady()
   // Answered by fixtures rather than a backend — say so on screen. `DEV` first
   // so a release build folds this away with the fixtures themselves.
   if (isDev && isDemo) void import('./dev/demo/mount-badge').then(({ mountDemoBadge }) => mountDemoBadge())

@@ -4,7 +4,6 @@ paths:
   - "src-tauri/src/commands/**"
   - "src-tauri/src/platform.rs"
   - "src-tauri/src/fonts.rs"
-  - "src-tauri/src/splash.rs"
   - "src-tauri/src/remote/**"
   - "src/api.ts"
   - "src/types.ts"

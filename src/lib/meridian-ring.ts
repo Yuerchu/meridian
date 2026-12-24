@@ -8,8 +8,8 @@
  * exactly this arc. The intro is therefore not a shape morphing into the logo
  * — it is a ring turning, and the logo is where it stops.
  *
- * Framework-free on purpose: the React component and the splash window's plain
- * script both draw from here, and the splash cannot import React.
+ * Framework-free on purpose: the geometry is plain numbers and functions, so
+ * any renderer of the mark can import it without pulling in React.
  */
 
 export const CX = 50
