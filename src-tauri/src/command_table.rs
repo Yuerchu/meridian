@@ -841,12 +841,6 @@ macro_rules! with_all_commands {
             // question About answers.
             sync commands::app_info => get_app_info(),
 
-            // `local` because they move this machine's windows. A remote client
-            // has its own launch to worry about and no business closing a
-            // splash it cannot see.
-            local splash => complete_splash_animation(),
-            local splash => complete_splash_app_ready(),
-
             async commands::logs => read_logs(
                 request: $crate::commands::logs::LogQueryRequest,
             ),

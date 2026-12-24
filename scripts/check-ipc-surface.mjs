@@ -10,7 +10,7 @@
  *    `desktop_only` | `android_only`).
  * 2. Frontend -> Backend:
  *    - Raw `invoke('...')` calls only live in `src/api.ts`, `src/main.tsx`,
- *      `src/splash.ts`, `src/lib/transport.ts`, dev fixtures, or tests.
+ *      `src/lib/transport.ts`, dev fixtures, or tests.
  *    - Every command invoked by the frontend MUST be registered in `command_table.rs`.
  * 3. Backend -> Frontend (strict ratchet):
  *    - Every command registered in `command_table.rs` MUST be invoked by the
@@ -33,7 +33,7 @@ import { stagedSnapshot } from './staged-snapshot.mjs'
 const GENERATED_FILE = 'src/lib/ipc-surface.generated.ts'
 const COMMAND_TABLE_FILE = 'src-tauri/src/command_table.rs'
 const API_FILE = 'src/api.ts'
-const DIRECT_INVOKE_FILES = new Set(['src/api.ts', 'src/main.tsx', 'src/splash.ts'])
+const DIRECT_INVOKE_FILES = new Set(['src/api.ts', 'src/main.tsx'])
 
 /**
  * Desktop-only commands whose backend implementation exists ahead of their UI.

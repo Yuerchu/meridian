@@ -16,8 +16,8 @@ import {
 /**
  * The Meridian mark, optionally arriving as the ring it is a pose of.
  *
- * The geometry lives in `lib/meridian-ring` rather than here because the splash
- * window draws the same animation from a plain script, with no React to import.
+ * The geometry lives in `lib/meridian-ring` rather than here so it stays a
+ * framework-free module with no React import.
  */
 export function MeridianMark({
   intro,
