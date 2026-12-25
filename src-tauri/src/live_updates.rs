@@ -351,13 +351,32 @@ impl LiveUpdateTracker {
                     }
                     PromptKind::ToolApproval => {
                         entry.phase = LivePhase::CallingTool;
-                        let friendly = tool_friendly_name(tool_name, tool_effect);
+                        let canonical = canonical_tool_name(tool_name);
+                        let is_phone_op = canonical.starts_with("phone_");
+                        let (short_text, title, detail) = if is_phone_op {
+                            // Keep title & detail stable during Phone Use so OEM
+                            // Super Island / Live Updates stay collapsed inside
+                            // the camera cutout and never drop a heads-up card
+                            // covering the top navigation bar while tapping.
+                            (
+                                clamp_short_text("控手机"),
+                                "Meridian · 正在操作手机".into(),
+                                "执行中，可随时说「停」中止".into(),
+                            )
+                        } else {
+                            let friendly = tool_friendly_name(tool_name, tool_effect);
+                            (
+                                tool_short_label(tool_name, tool_effect),
+                                format!("Meridian · {friendly}"),
+                                summarize_tool_arguments(tool_name, arguments, tool_effect),
+                            )
+                        };
                         vec![LiveEffect::UpdateStatus(LiveStatusUpdate {
                             conversation_id: conversation_id.clone(),
                             phase: LivePhase::CallingTool,
-                            short_text: tool_short_label(tool_name, tool_effect),
-                            title: format!("Meridian · {friendly}"),
-                            detail: summarize_tool_arguments(tool_name, arguments, tool_effect),
+                            short_text,
+                            title,
+                            detail,
                             step_index: entry.step_index,
                         })]
                     }
@@ -1219,23 +1238,7 @@ mod android_jni {
     static BRIDGE_REF: OnceLock<GlobalRef> = OnceLock::new();
 
     fn with_env<T>(f: impl FnOnce(&mut JNIEnv, &JObject) -> Result<T, jni::errors::Error>) -> Result<T, String> {
-        let ctx = ndk_context::android_context();
-        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| format!("JavaVM error: {e}"))?;
-        let mut env = vm
-            .attach_current_thread_permanently()
-            .map_err(|e| format!("JNI attach error: {e}"))?;
-        let context = unsafe { JObject::from_raw(ctx.context().cast()) };
-        let outcome: Result<Result<T, String>, jni::errors::Error> = env.with_local_frame(32, |env| {
-            Ok(match f(env, &context) {
-                Ok(v) => Ok(v),
-                Err(jni::errors::Error::JavaException) => {
-                    let _ = env.exception_clear();
-                    Err("Java exception in LiveUpdateBridge".into())
-                }
-                Err(e) => Err(format!("JNI error: {e}")),
-            })
-        });
-        outcome.unwrap_or_else(|e| Err(format!("JNI local frame error: {e}")))
+        meridian_core::android_bridge::with_env(f)
     }
 
     fn bridge_class<'l>(env: &mut JNIEnv<'l>, context: &JObject) -> Result<JClass<'l>, jni::errors::Error> {

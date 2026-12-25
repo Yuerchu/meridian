@@ -144,42 +144,7 @@ pub(crate) fn set_phone_use_config(
 pub(crate) struct AndroidPhoneDriver;
 
 fn with_env<T>(f: impl FnOnce(&mut JNIEnv, &JObject) -> Result<T, jni::errors::Error>) -> Result<T, String> {
-    let ctx = ndk_context::android_context();
-    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| format!("failed to get JavaVM: {e}"))?;
-    let mut env = vm
-        .attach_current_thread_permanently()
-        .map_err(|e| format!("failed to attach JNI thread: {e}"))?;
-    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
-    let outcome: Result<Result<T, String>, jni::errors::Error> = env.with_local_frame(32, |env| {
-        Ok(match f(env, &context) {
-            Ok(v) => Ok(v),
-            Err(jni::errors::Error::JavaException) => Err(describe_exception(env)),
-            Err(e) => Err(format!("JNI error: {e}")),
-        })
-    });
-    outcome.unwrap_or_else(|e| Err(format!("JNI local frame error: {e}")))
-}
-
-fn describe_exception(env: &mut JNIEnv) -> String {
-    let Ok(throwable) = env.exception_occurred() else {
-        return "Java exception in PhoneUseBridge".into();
-    };
-    let _ = env.exception_clear();
-    if let Ok(msg) = env.call_method(&throwable, "getMessage", "()Ljava/lang/String;", &[])
-        && let Ok(obj) = msg.l()
-        && !obj.is_null()
-        && let Ok(s) = env.get_string(&JString::from(obj))
-    {
-        return s.into();
-    }
-    if let Ok(msg) = env.call_method(&throwable, "toString", "()Ljava/lang/String;", &[])
-        && let Ok(obj) = msg.l()
-        && !obj.is_null()
-        && let Ok(s) = env.get_string(&JString::from(obj))
-    {
-        return s.into();
-    }
-    "Java exception in PhoneUseBridge".into()
+    meridian_core::android_bridge::with_env(f)
 }
 
 fn bridge_class<'l>(env: &mut JNIEnv<'l>, context: &JObject) -> Result<JClass<'l>, jni::errors::Error> {

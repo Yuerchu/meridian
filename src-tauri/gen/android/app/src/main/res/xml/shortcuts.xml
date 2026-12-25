@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="voice_assist"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_meridian"
+        android:shortcutShortLabel="@string/voice_assist_shortcut_short"
+        android:shortcutLongLabel="@string/voice_assist_shortcut_long">
+        <intent
+            android:action="cn.yuxiaoqiu.meridian.action.VOICE_ASSIST"
+            android:targetPackage="cn.yuxiaoqiu.meridian"
+            android:targetClass="cn.yuxiaoqiu.meridian.assist.VoiceAssistTriggerActivity" />
+    </shortcut>
+</shortcuts>

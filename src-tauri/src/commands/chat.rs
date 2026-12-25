@@ -930,6 +930,57 @@ struct ClearContextFollowUp {
 pub async fn run_turn(
     services: Services,
     conversation_id: String,
+    message: Option<String>,
+    turn_id: String,
+    replaces: Option<String>,
+    model_override: Option<String>,
+    provider_override: Option<String>,
+    thinking_level: Option<String>,
+    assistant_id: Option<String>,
+    fast: Option<bool>,
+    mode: Option<String>,
+    voice: Option<bool>,
+    context_refs: Option<Vec<meridian_core::workspace::reference::WorkspaceReferenceRequest>>,
+    conversation_refs: Option<Vec<String>>,
+    queued_context: Option<Vec<meridian_core::workspace::reference::PreparedContextItem>>,
+    queued: Option<String>,
+    accept_edits_override: Option<bool>,
+    origin: TurnOrigin,
+    wake: bool,
+    clear_context: bool,
+) -> Result<(), String> {
+    Box::pin(run_turn_with_review_override(
+        services,
+        conversation_id,
+        message,
+        turn_id,
+        replaces,
+        model_override,
+        provider_override,
+        thinking_level,
+        assistant_id,
+        fast,
+        mode,
+        voice,
+        context_refs,
+        conversation_refs,
+        queued_context,
+        queued,
+        accept_edits_override,
+        origin,
+        wake,
+        clear_context,
+        None,
+    ))
+    .await
+}
+
+/// Same as [`run_turn`], with optional per-turn Auto-Review overrides (used by
+/// Android system default Voice Assist turns).
+#[allow(clippy::too_many_arguments)]
+pub async fn run_turn_with_review_override(
+    services: Services,
+    conversation_id: String,
     mut message: Option<String>,
     mut turn_id: String,
     mut replaces: Option<String>,
@@ -948,6 +999,7 @@ pub async fn run_turn(
     mut origin: TurnOrigin,
     mut wake: bool,
     mut clear_context: bool,
+    auto_review_override: Option<crate::voice_assist::AutoReviewTurnOverride>,
 ) -> Result<(), String> {
     loop {
         let lease = services
@@ -980,6 +1032,7 @@ pub async fn run_turn(
             origin,
             wake,
             clear_context,
+            auto_review_override.clone(),
         ))
         .await
         .inspect_err(|e| tracing::error!(error = %e, "turn failed"));
@@ -1040,6 +1093,7 @@ async fn chat_inner(
     origin: TurnOrigin,
     wake: bool,
     clear_context: bool,
+    auto_review_override: Option<crate::voice_assist::AutoReviewTurnOverride>,
 ) -> Result<Option<ClearContextFollowUp>, String> {
     let secrets = &services.secrets;
     // Every stream event this turn sends goes through here. The bus is an `Arc`
@@ -2061,9 +2115,24 @@ async fn chat_inner(
         // The user started this turn themselves; its cards belong here.
         bubble: None,
     };
-    // Inert unless the user turned automatic review on and named a model.
-    // `unattended` is false: there is a window, so a review that cannot answer
-    // falls back to drawing the card rather than refusing.
+    // Inert unless the user turned automatic review on and named a model, or
+    // this turn carries an explicit Voice Assist Auto-Review override.
+    // `unattended` is false: there is an interactive surface (window or
+    // Android Live Update / QuickInteractActivity), so an unreadable review
+    // falls back to asking rather than silently refusing.
+    let (force_review, review_model_fallback, force_ask_scopes, combined_addenda) = match auto_review_override {
+        Some(ov) => {
+            let mut addenda = review_policy_addenda;
+            addenda.extend(ov.policy_addenda);
+            (
+                ov.force_review,
+                Some(format!("{}:{}", resolved.provider_id, resolved.model)),
+                ov.force_ask_user_on_deny_scopes,
+                addenda,
+            )
+        }
+        None => (false, None, Vec::new(), review_policy_addenda),
+    };
     let approvals = meridian_core::agent::auto_review::AutoReviewed::wrap(
         &asker,
         meridian_core::agent::auto_review::Context {
@@ -2078,11 +2147,12 @@ async fn chat_inner(
             // One person, and they own the machine.
             party: meridian_core::agent::auto_review::ReviewParty::Single,
             unattended: false,
-            force_review: false,
-            review_model_fallback: None,
+            force_review,
+            review_model_fallback,
             fail_closed: std::collections::HashSet::new(),
             request_approve: request_approve_tools,
-            policy_addenda: review_policy_addenda,
+            force_ask_user_on_deny_scopes: force_ask_scopes,
+            policy_addenda: combined_addenda,
         },
     )
     .await?;

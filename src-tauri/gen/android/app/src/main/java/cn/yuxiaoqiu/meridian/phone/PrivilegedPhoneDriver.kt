@@ -59,7 +59,7 @@ object PrivilegedPhoneDriver {
     when (backend) {
       BACKEND_ACCESSIBILITY -> {
         if (virtualDisplayEnabled) {
-          throw IllegalArgumentException("Hidden VirtualDisplay requires the Shizuku backend.")
+          throw IllegalArgumentException("Hidden VirtualDisplay requires the Shizuku or Root backend.")
         }
       }
       BACKEND_SHIZUKU -> {
@@ -68,11 +68,8 @@ object PrivilegedPhoneDriver {
         }
       }
       BACKEND_ROOT -> {
-        if (RootShellChannel.lastKnownGrant() != true) {
+        if (RootShellChannel.ensureProbedIfOptedIn(context) != true) {
           throw IllegalStateException("Authorize Root (`su`) before selecting the Root backend.")
-        }
-        if (virtualDisplayEnabled) {
-          throw IllegalArgumentException("Hidden VirtualDisplay is currently supported under the Shizuku backend.")
         }
       }
       else -> throw IllegalArgumentException("Unsupported phone_use_backend `$backend`.")
@@ -80,30 +77,36 @@ object PrivilegedPhoneDriver {
 
     if (backend != BACKEND_SHIZUKU || !virtualDisplayEnabled) {
       ShizukuManager.releaseVirtualDisplayIfBound()
+    }
+    if (backend != BACKEND_ROOT || !virtualDisplayEnabled) {
+      RootDaemonClient.releaseVirtualDisplayIfRunning()
+    }
+    if (!virtualDisplayEnabled || backend == BACKEND_ACCESSIBILITY) {
       lastVirtualPackage = ""
     }
 
+    val allowVirtual = (backend == BACKEND_SHIZUKU || backend == BACKEND_ROOT) && virtualDisplayEnabled
     context.applicationContext
       .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       .edit()
       .putString(KEY_BACKEND, backend)
-      .putBoolean(KEY_VIRTUAL_DISPLAY, backend == BACKEND_SHIZUKU && virtualDisplayEnabled)
+      .putBoolean(KEY_VIRTUAL_DISPLAY, allowVirtual)
       .apply()
   }
 
   fun getStatusJson(context: Context, backend: String): String {
     val (w, h) = MeridianA11yService.screenSize(context)
-    val useVirtual = backend == BACKEND_SHIZUKU && isVirtualDisplayEnabled(context)
+    val useVirtual = (backend == BACKEND_SHIZUKU || backend == BACKEND_ROOT) && isVirtualDisplayEnabled(context)
     val ready = when (backend) {
       BACKEND_SHIZUKU -> ShizukuManager.isGranted()
-      BACKEND_ROOT -> RootShellChannel.lastKnownGrant() == true
+      BACKEND_ROOT -> RootShellChannel.ensureProbedIfOptedIn(context) == true
       else -> false
     }
     val fgPkg = if (ready) {
       if (useVirtual) {
-        queryVirtualDisplayForeground(context, w, h)
+        queryVirtualDisplayForeground(context, backend, w, h)
       } else {
-        queryPrimaryForeground(backend)
+        queryPrimaryForeground(context, backend)
       }
     } else {
       ""
@@ -123,10 +126,29 @@ object PrivilegedPhoneDriver {
   fun captureScreenJson(context: Context, backend: String, maxWidth: Int): String {
     val (w, h) = MeridianA11yService.screenSize(context)
     val displayId = resolveDisplayId(context, backend, w, h)
+
+    // Root persistent app_process daemon fast path: direct ImageReader (virtual
+    // display) or UiAutomation.takeScreenshot (~35ms) -> 540px JPEG Q80.
+    if (backend == BACKEND_ROOT) {
+      try {
+        val rawJson = RootDaemonClient.captureScreenJson(context, displayId, maxWidth)
+        val obj = JSONObject(rawJson)
+        val fg = obj.optString("foreground_package", "")
+        if (displayId > 0 && fg.isNotEmpty()) {
+          lastVirtualPackage = fg
+        } else if (displayId > 0 && lastVirtualPackage.isNotEmpty()) {
+          obj.put("foreground_package", lastVirtualPackage)
+        }
+        return obj.toString()
+      } catch (_: Throwable) {
+        // Fall back to direct su screencap below if daemon could not run.
+      }
+    }
+
     val fgPkg = if (displayId > 0) {
-      queryVirtualDisplayForeground(context, w, h)
+      queryVirtualDisplayForeground(context, backend, w, h)
     } else {
-      queryPrimaryForeground(backend)
+      queryPrimaryForeground(context, backend)
     }
     val pngBytes = when (backend) {
       BACKEND_SHIZUKU -> ShizukuManager.requireService().captureDisplayPng(displayId)
@@ -143,14 +165,59 @@ object PrivilegedPhoneDriver {
   fun inspectUiTreeJson(context: Context, backend: String, maxNodes: Int, clickableOnly: Boolean): String {
     val (w, h) = MeridianA11yService.screenSize(context)
     val displayId = resolveDisplayId(context, backend, w, h)
-    val dumpPath = "/data/local/tmp/meridian_ui_${displayId}.xml"
-    // Android 12+ supports `uiautomator dump --display-id`; fall back cleanly on older ROMs.
-    val dumpCmd = if (displayId > 0) {
-      "(uiautomator dump --display-id $displayId $dumpPath 2>/dev/null || uiautomator dump $dumpPath) && cat $dumpPath && rm -f $dumpPath"
-    } else {
-      "uiautomator dump $dumpPath >/dev/null && cat $dumpPath && rm -f $dumpPath"
+
+    // 1. Root persistent app_process daemon fast path (~15ms): reads live
+    //    UiAutomation windows directly (ZERO waitForIdle, works on 60fps video
+    //    apps AND hidden VirtualDisplay without enabling Accessibility!).
+    if (backend == BACKEND_ROOT) {
+      try {
+        val (nodes, xml) = RootDaemonClient.inspectUiTree(context, displayId, maxNodes, clickableOnly)
+        if (nodes != null && nodes.length() > 0) {
+          return nodes.toString()
+        }
+        if (xml != null && xml.contains("<hierarchy")) {
+          return parseUiAutomatorXml(xml, maxNodes, clickableOnly).toString()
+        }
+      } catch (_: Throwable) {
+        // Fall through to fallbacks below.
+      }
     }
-    val out = execShell(backend, dumpCmd)
+
+    // 2. AccessibilityService fast path (~15ms on primary display when enabled).
+    if (displayId == 0) {
+      val a11y = MeridianA11yService.instance
+      if (a11y != null) {
+        try {
+          val nodes = a11y.dumpUiTree(maxNodes, clickableOnly)
+          if (nodes.length() > 0) {
+            return nodes.toString()
+          }
+        } catch (_: Throwable) {
+          // Fall through to uiautomator dump below.
+        }
+      }
+    }
+
+    val dumpPath = "/data/local/tmp/meridian_ui_${displayId}.xml"
+    // Bound `uiautomator dump` to 2.5s and pass `--compressed` so actively
+    // animating apps fail fast instead of stalling 10+ seconds on waitForIdle.
+    val dumpCmd = if (displayId > 0) {
+      "(timeout 2.5 uiautomator dump --compressed --display-id $displayId $dumpPath 2>&1 || timeout 2.5 uiautomator dump --compressed $dumpPath 2>&1) >/dev/null && cat $dumpPath && rm -f $dumpPath"
+    } else {
+      "timeout 2.5 uiautomator dump --compressed $dumpPath >/dev/null && cat $dumpPath && rm -f $dumpPath"
+    }
+    val out = try {
+      execShell(context, backend, dumpCmd)
+    } catch (e: Throwable) {
+      val msg = e.message.orEmpty()
+      if (msg.contains("could not get idle state", ignoreCase = true) || msg.contains("exit=124")) {
+        throw IllegalStateException(
+          "Current screen is continuously animating (uiautomator could not reach idle state); " +
+            "use coordinates directly from the screenshot."
+        )
+      }
+      throw e
+    }
     val xmlStart = out.indexOf("<?xml")
     val xml = if (xmlStart >= 0) out.substring(xmlStart) else out
     if (!xml.contains("<hierarchy")) {
@@ -172,7 +239,7 @@ object PrivilegedPhoneDriver {
     } else {
       "am start -n $componentArg"
     }
-    execShell(backend, cmd)
+    execShell(context, backend, cmd)
     if (displayId > 0) {
       lastVirtualPackage = packageName
     }
@@ -188,7 +255,7 @@ object PrivilegedPhoneDriver {
     } else {
       "input ${dFlag}tap $x $y"
     }
-    execShell(backend, cmd)
+    execShell(context, backend, cmd)
   }
 
   fun swipe(context: Context, backend: String, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) {
@@ -196,7 +263,7 @@ object PrivilegedPhoneDriver {
     val displayId = resolveDisplayId(context, backend, w, h)
     val dFlag = if (displayId > 0) "-d $displayId " else ""
     val dur = durationMs.coerceIn(80L, 2000L)
-    execShell(backend, "input ${dFlag}swipe $x1 $y1 $x2 $y2 $dur")
+    execShell(context, backend, "input ${dFlag}swipe $x1 $y1 $x2 $y2 $dur")
   }
 
   fun typeText(context: Context, backend: String, text: String, submit: Boolean) {
@@ -208,14 +275,14 @@ object PrivilegedPhoneDriver {
     }
     if (isPureAsciiSimple) {
       val escaped = text.replace(" ", "%s")
-      execShell(backend, "input ${dFlag}text ${shellQuote(escaped)}")
+      execShell(context, backend, "input ${dFlag}text ${shellQuote(escaped)}")
     } else {
       // Unicode / CJK: write clipboard on main looper and dispatch KEYCODE_PASTE (279).
       setClipboardBlocking(context, text)
-      execShell(backend, "input ${dFlag}keyevent 279")
+      execShell(context, backend, "input ${dFlag}keyevent 279")
     }
     if (submit) {
-      execShell(backend, "input ${dFlag}keyevent 66")
+      execShell(context, backend, "input ${dFlag}keyevent 66")
     }
   }
 
@@ -231,22 +298,26 @@ object PrivilegedPhoneDriver {
       "enter" -> "input ${dFlag}keyevent 66"
       else -> throw IllegalArgumentException("Unsupported phone key `$key`.")
     }
-    execShell(backend, cmd)
+    execShell(context, backend, cmd)
   }
 
   private fun resolveDisplayId(context: Context, backend: String, width: Int, height: Int): Int {
-    if (backend != BACKEND_SHIZUKU || !isVirtualDisplayEnabled(context)) {
+    if (!isVirtualDisplayEnabled(context)) {
       return 0
     }
     val dpi = context.resources.displayMetrics.densityDpi.coerceAtLeast(160)
-    return ShizukuManager.requireService().ensureVirtualDisplay(width, height, dpi)
+    return when (backend) {
+      BACKEND_SHIZUKU -> ShizukuManager.requireService().ensureVirtualDisplay(width, height, dpi)
+      BACKEND_ROOT -> RootDaemonClient.ensureVirtualDisplay(context, width, height, dpi)
+      else -> 0
+    }
   }
 
-  private fun queryPrimaryForeground(backend: String): String {
+  private fun queryPrimaryForeground(context: Context, backend: String): String {
     return try {
-      val out = execShell(backend, "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -n 3")
+      val out = execShell(context, backend, "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -n 3")
       focusPkgRegex.find(out)?.groupValues?.getOrNull(1).orEmpty().ifEmpty {
-        val win = execShell(backend, "dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' | head -n 3")
+        val win = execShell(context, backend, "dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' | head -n 3")
         focusPkgRegex.find(win)?.groupValues?.getOrNull(1).orEmpty()
       }
     } catch (_: Throwable) {
@@ -254,11 +325,12 @@ object PrivilegedPhoneDriver {
     }
   }
 
-  private fun queryVirtualDisplayForeground(context: Context, w: Int, h: Int): String {
+  private fun queryVirtualDisplayForeground(context: Context, backend: String, w: Int, h: Int): String {
     return try {
-      val displayId = resolveDisplayId(context, BACKEND_SHIZUKU, w, h)
+      val displayId = resolveDisplayId(context, backend, w, h)
       val out = execShell(
-        BACKEND_SHIZUKU,
+        context,
+        backend,
         "dumpsys activity activities | grep -A 6 'Display #$displayId' | grep -E 'topResumedActivity|mResumedActivity' | head -n 2"
       )
       val detected = focusPkgRegex.find(out)?.groupValues?.getOrNull(1).orEmpty()
@@ -273,7 +345,7 @@ object PrivilegedPhoneDriver {
     }
   }
 
-  private fun execShell(backend: String, command: String): String {
+  private fun execShell(context: Context, backend: String, command: String): String {
     return when (backend) {
       BACKEND_SHIZUKU -> {
         val raw = ShizukuManager.requireService().execShell(command)
@@ -287,7 +359,11 @@ object PrivilegedPhoneDriver {
         stdout
       }
       BACKEND_ROOT -> {
-        val res = RootShellChannel.exec(command)
+        val res = try {
+          RootDaemonClient.execShell(context, command)
+        } catch (_: Throwable) {
+          RootShellChannel.exec(command)
+        }
         if (res.exitCode != 0) {
           throw IllegalStateException("Root shell command failed (exit=${res.exitCode}): ${res.stderr.ifBlank { res.stdout }}")
         }

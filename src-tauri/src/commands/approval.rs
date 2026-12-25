@@ -43,13 +43,12 @@ fn decide(app: &tauri::AppHandle, approval_id: &str, decision: ApprovalDecision)
 /// atomic `ApprovalWaiters` ownership rule as `submit_approval_decision`.
 #[cfg(target_os = "android")]
 pub(crate) fn resolve_live_approval(
-    app: &tauri::AppHandle,
+    services: &meridian_core::services::Services,
     approval_id: &str,
     action: crate::live_updates::LiveApprovalAction,
 ) -> Result<(), String> {
     use crate::live_updates::LiveApprovalAction;
 
-    let services = app.services();
     let entry = {
         let mut map = services.approvals.lock();
         if let Some(existing) = map.get(approval_id)
@@ -80,7 +79,7 @@ pub(crate) fn resolve_live_approval(
         }
         LiveApprovalAction::EnableAutoReview => {
             let services_clone = services.clone();
-            tauri::async_runtime::spawn(async move {
+            crate::android_runtime::spawn_background(async move {
                 let can_enable = services_clone
                     .db
                     .read(async |tx| meridian_core::db::sea::ops::preference::get(tx, "autoreview.model").await)
@@ -119,11 +118,10 @@ pub(crate) fn resolve_live_approval(
 /// `QuickInteractActivity`).
 #[cfg(target_os = "android")]
 pub(crate) fn resolve_live_response(
-    app: &tauri::AppHandle,
+    services: &meridian_core::services::Services,
     approval_id: &str,
     response_json: String,
 ) -> Result<(), String> {
-    let services = app.services();
     let entry = services.approvals.claim(approval_id);
     crate::live_updates::notify_approval_resolved(approval_id);
     let Some(pending) = entry else {

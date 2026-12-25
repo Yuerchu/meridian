@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：294
+- 事务根（非测试）：296
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -322,3 +322,5 @@
 | `src-tauri/src/platform.rs` › `save_saf_roots` | sea-write | preference |
 | `src-tauri/src/remote/mod.rs` › `migrate_legacy_token` | sea-write | preference |
 | `src-tauri/src/remote/mod.rs` › `save_config` | sea-write | preference |
+| `src-tauri/src/voice_assist.rs` › `resolve_or_create_assist_conversation` | sea-write | assistant, conversation, preference |
+| `src-tauri/src/voice_assist.rs` › `route_utterance` | sea-write | queue, queued_prompt_context_item |

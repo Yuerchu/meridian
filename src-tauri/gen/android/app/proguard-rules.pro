@@ -31,8 +31,14 @@
 -keep class cn.yuxiaoqiu.meridian.PhoneUseBridge {
   public static <methods>;
 }
+-keep class cn.yuxiaoqiu.meridian.voice.VoiceAssistBridge {
+  public static <methods>;
+}
+-keep class cn.yuxiaoqiu.meridian.MeridianApplication { *; }
+-keep class cn.yuxiaoqiu.meridian.assist.** { *; }
 
-# Shizuku UserService reflection entry point and Binder stubs under R8.
+# Shizuku UserService & Root app_process daemon entry points under R8.
 -keep class cn.yuxiaoqiu.meridian.phone.ShizukuShellService { *; }
+-keep class cn.yuxiaoqiu.meridian.phone.RootDaemonMain { *; }
 -keep interface cn.yuxiaoqiu.meridian.phone.IPhoneShellService { *; }
 -keep class cn.yuxiaoqiu.meridian.phone.IPhoneShellService$* { *; }

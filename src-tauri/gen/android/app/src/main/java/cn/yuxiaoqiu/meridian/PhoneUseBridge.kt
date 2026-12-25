@@ -1,6 +1,7 @@
 package cn.yuxiaoqiu.meridian
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,6 +16,7 @@ import cn.yuxiaoqiu.meridian.phone.PrivilegedPhoneDriver
 import cn.yuxiaoqiu.meridian.phone.RootShellChannel
 import cn.yuxiaoqiu.meridian.phone.ScreenCaptureManager
 import cn.yuxiaoqiu.meridian.phone.ShizukuManager
+import cn.yuxiaoqiu.meridian.phone.TouchFeedbackOverlay
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -65,7 +67,8 @@ object PhoneUseBridge {
     val shizukuRunning = ShizukuManager.isRunning()
     val shizukuGranted = ShizukuManager.isGranted()
     val shizukuUid = ShizukuManager.getUid()
-    val rootGranted = RootShellChannel.lastKnownGrant()
+    val rootGranted = RootShellChannel.ensureProbedIfOptedIn(context)
+    val defaultAssistantGranted = isDefaultAssistant(context)
 
     return JSONObject().apply {
       put("accessibility_enabled", MeridianA11yService.instance != null)
@@ -83,7 +86,26 @@ object PhoneUseBridge {
       put("root_granted", rootGranted ?: JSONObject.NULL)
       put("phone_use_backend", PrivilegedPhoneDriver.getSelectedBackend(context))
       put("virtual_display_enabled", PrivilegedPhoneDriver.isVirtualDisplayEnabled(context))
+      put("default_assistant_granted", defaultAssistantGranted)
     }.toString()
+  }
+
+  private fun isDefaultAssistant(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      try {
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+          return roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+        }
+      } catch (_: Throwable) {
+      }
+    }
+    return try {
+      val assistant = Settings.Secure.getString(context.contentResolver, "assistant").orEmpty()
+      assistant.startsWith("${context.packageName}/")
+    } catch (_: Throwable) {
+      false
+    }
   }
 
   @JvmStatic
@@ -126,6 +148,7 @@ object PhoneUseBridge {
       "app_details" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
         data = Uri.parse("package:${context.packageName}")
       }
+      "default_assistant" -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
       else -> throw IllegalArgumentException("Unsupported permission settings target `$target`")
     }
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -154,12 +177,12 @@ object PhoneUseBridge {
 
   @JvmStatic
   fun requestShizukuAuthorization(): Boolean {
-    return ShizukuManager.requestPermissionBlocking()
+    return ShizukuManager.requestPermissionBlocking(MainActivity.instance?.applicationContext)
   }
 
   @JvmStatic
   fun testRootAccess(): Boolean {
-    return RootShellChannel.probeAndRequestRoot()
+    return RootShellChannel.probeAndRequestRoot(MainActivity.instance?.applicationContext)
   }
 
   @JvmStatic
@@ -232,6 +255,11 @@ object PhoneUseBridge {
   @JvmStatic
   fun tap(context: Context, x: Int, y: Int, longPressMs: Long) {
     val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    val isHiddenVirtual = backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY &&
+      PrivilegedPhoneDriver.isVirtualDisplayEnabled(context)
+    if (!isHiddenVirtual) {
+      TouchFeedbackOverlay.showTap(context, x, y, longPressMs)
+    }
     if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
       PrivilegedPhoneDriver.tap(context, backend, x, y, longPressMs)
       return
@@ -242,6 +270,11 @@ object PhoneUseBridge {
   @JvmStatic
   fun swipe(context: Context, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) {
     val backend = PrivilegedPhoneDriver.getSelectedBackend(context)
+    val isHiddenVirtual = backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY &&
+      PrivilegedPhoneDriver.isVirtualDisplayEnabled(context)
+    if (!isHiddenVirtual) {
+      TouchFeedbackOverlay.showSwipe(context, x1, y1, x2, y2, durationMs)
+    }
     if (backend != PrivilegedPhoneDriver.BACKEND_ACCESSIBILITY) {
       PrivilegedPhoneDriver.swipe(context, backend, x1, y1, x2, y2, durationMs)
       return

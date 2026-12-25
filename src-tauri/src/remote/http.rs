@@ -51,13 +51,17 @@ use super::SharedState;
 /// kind) and adds ACP v1 agent & terminal authentication commands.
 /// Revision 9 adds explicit provider IDs to Kanban review configs and review
 /// track snapshots (`provider_id`, `pair_provider_id`, `final_provider_id`).
-pub(crate) const API_REV: u32 = 9;
+/// Revision 10 unifies voice recording lifecycle commands across desktop and
+/// Android (retiring `invoke_voice_transcription`) and adds Android default
+/// voice assistant status (`default_assistant_granted` / `default_assistant`).
+pub(crate) const API_REV: u32 = 10;
 
 /// The oldest client this server will talk to.
 ///
-/// Revision 9 extends `BoardTaskReviewInfoResponse` with `provider_id`, which
-/// older strict-schema remote clients would reject.
-pub(crate) const MIN_CLIENT_REV: u32 = 9;
+/// Revision 10 adds `default_assistant_granted` to `AndroidPermissionsInfoResponse`
+/// and retires `invoke_voice_transcription`, which older strict-schema clients
+/// would reject.
+pub(crate) const MIN_CLIENT_REV: u32 = 10;
 
 pub(crate) fn router(state: Arc<SharedState>) -> Router {
     Router::new()

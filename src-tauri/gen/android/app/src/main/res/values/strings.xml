@@ -3,4 +3,7 @@
     <string name="main_activity_title">Meridian</string>
     <string name="accessibility_service_label">Meridian Phone Use</string>
     <string name="accessibility_service_description">Allow Meridian Phone Use to inspect on-screen UI elements and perform user-approved taps, swipes, and text input.</string>
+    <string name="voice_assist_tile_label">Meridian 语音助手</string>
+    <string name="voice_assist_shortcut_short">语音助手</string>
+    <string name="voice_assist_shortcut_long">唤起 Meridian 语音助手</string>
 </resources>

@@ -1,12 +1,10 @@
 //! Voice input commands: recording session lifecycle, transcription, and
 //! model management.
 //!
-//! Model management and transcription are shared. Capture is not: the desktop
-//! records here through cpal, while Android records in the WebView and posts
-//! the finished samples over, so the four session commands below are
-//! desktop-only and Android calls `voice_transcribe_pcm` instead. Both ends
-//! meet again at `transcribe_samples`, which is what keeps the duration floor,
-//! the filter level and the status vocabulary from drifting apart.
+//! Both desktop (`cpal`) and Android (`NativeAudioCapture` via JNI) share the
+//! exact same recording lifecycle commands (`start_voice_prewarm`,
+//! `stop_voice_prewarm`, `start_voice_recording`, `stop_voice_recording`,
+//! `cancel_voice_recording`) and meet at `transcribe_samples`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -34,14 +32,6 @@ pub struct VoiceTranscriptResponse {
     pub status: VoiceTranscriptStatus,
     pub text: String,
     pub duration_ms: u64,
-}
-
-#[cfg(any(target_os = "android", test))]
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VoicePcmTranscriptionRequest {
-    pub sample_rate: u32,
-    pub pcm: String,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -185,6 +175,22 @@ pub async fn start_voice_prewarm(app: tauri::AppHandle) -> Result<(), String> {
         }
     }
 
+    #[cfg(target_os = "android")]
+    {
+        if !crate::voice_assist::android_ptt::is_open() {
+            crate::voice_assist::android_ptt::open(false);
+            if let Err(err) =
+                tokio::task::spawn_blocking(|| crate::voice_assist::android_callbacks::start_native_ptt(false))
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| r)
+            {
+                tracing::debug!(error = %err, "Android native microphone prewarm skipped");
+                crate::voice_assist::android_ptt::cancel();
+            }
+        }
+    }
+
     // Load the model too, so the pause after release is not the first one.
     let warm = VoiceState {
         inner: state.inner.clone(),
@@ -196,66 +202,32 @@ pub async fn start_voice_prewarm(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Transcribe PCM captured outside Rust. Android's entry point.
-///
-/// The payload is base64 rather than a raw body because Android has no raw IPC:
-/// `InvokeBody::Raw` is unsupported there and an `ArrayBuffer` would arrive
-/// expanded into a JSON number array, an order of magnitude worse. i16 rather
-/// than f32 halves it again, at no cost the recogniser can hear.
-#[cfg(target_os = "android")]
-#[tauri::command]
-pub async fn invoke_voice_transcription(
-    app: tauri::AppHandle,
-    request: VoicePcmTranscriptionRequest,
-) -> Result<VoiceTranscriptResponse, String> {
-    use base64::Engine as _;
-
-    let VoicePcmTranscriptionRequest { sample_rate, pcm } = request;
-
-    if !(8_000..=192_000).contains(&sample_rate) {
-        return Err(format!("implausible sample rate: {sample_rate}"));
-    }
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(pcm.as_bytes())
-        .map_err(|e| format!("payload is not valid base64: {e}"))?;
-    if bytes.len() % 2 != 0 {
-        return Err("payload is not 16-bit PCM: odd byte count".to_string());
-    }
-
-    // Well past the 60s recording cap, so only a bug on the other side can
-    // reach it — but decoding is where an unbounded payload would land.
-    let max_samples = sample_rate as usize * 90;
-    let sample_count = bytes.len() / 2;
-    if sample_count > max_samples {
-        return Err(format!("recording too long: {sample_count} samples"));
-    }
-
-    let samples: Vec<f32> = bytes
-        .chunks_exact(2)
-        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
-        .collect();
-    let duration_ms = (sample_count as u64 * 1000) / sample_rate as u64;
-
-    transcribe_samples(&app, samples, sample_rate, duration_ms).await
-}
-
 /// Release a prewarmed device. Only ever drops an idle session — if recording
 /// has begun, the pointer leaving the button is not a reason to stop.
-#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn stop_voice_prewarm(app: tauri::AppHandle) -> Result<(), String> {
-    let services = app.services();
-    let state = &services.voice;
-    let mut inner = state.inner.lock().await;
-    if inner.session.as_ref().is_some_and(|s| s.is_idle())
-        && let Some(session) = inner.session.take()
+    #[cfg(not(target_os = "android"))]
     {
-        session.cancel();
+        let services = app.services();
+        let state = &services.voice;
+        let mut inner = state.inner.lock().await;
+        if inner.session.as_ref().is_some_and(|s| s.is_idle())
+            && let Some(session) = inner.session.take()
+        {
+            session.cancel();
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        if crate::voice_assist::android_ptt::is_idle() {
+            crate::voice_assist::android_ptt::cancel();
+            let _ = tokio::task::spawn_blocking(crate::voice_assist::android_callbacks::stop_native_ptt).await;
+        }
     }
     Ok(())
 }
 
-#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn start_voice_recording(app: tauri::AppHandle) -> Result<(), String> {
     let dir = data_dir(&app)?;
@@ -265,23 +237,42 @@ pub async fn start_voice_recording(app: tauri::AppHandle) -> Result<(), String> 
 
     let services = app.services();
     let state = &services.voice;
-    let mut inner = state.inner.lock().await;
-    match inner.session.as_mut() {
-        // Prewarmed: the device is already running, so this is instant and the
-        // first syllable survives.
-        Some(session) if session.is_idle() => session.begin_collecting()?,
-        Some(_) => return Err("Already recording".into()),
-        None => {
-            // No hover happened (touch, or a very fast click). Open now and
-            // accept the latency rather than refusing to record.
-            let mut session = tokio::task::spawn_blocking(voice::capture::RecordingSession::open)
-                .await
-                .map_err(|e| e.to_string())??;
-            session.begin_collecting()?;
-            inner.session = Some(session);
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut inner = state.inner.lock().await;
+        match inner.session.as_mut() {
+            // Prewarmed: the device is already running, so this is instant and the
+            // first syllable survives.
+            Some(session) if session.is_idle() => session.begin_collecting()?,
+            Some(_) => return Err("Already recording".into()),
+            None => {
+                // No hover happened (touch, or a very fast click). Open now and
+                // accept the latency rather than refusing to record.
+                let mut session = tokio::task::spawn_blocking(voice::capture::RecordingSession::open)
+                    .await
+                    .map_err(|e| e.to_string())??;
+                session.begin_collecting()?;
+                inner.session = Some(session);
+            }
         }
     }
-    drop(inner);
+    #[cfg(target_os = "android")]
+    {
+        if crate::voice_assist::android_ptt::is_idle() {
+            crate::voice_assist::android_ptt::begin_collecting()?;
+        } else if crate::voice_assist::android_ptt::is_open() {
+            return Err("Already recording".into());
+        } else {
+            crate::voice_assist::android_ptt::open(true);
+            let res = tokio::task::spawn_blocking(|| crate::voice_assist::android_callbacks::start_native_ptt(true))
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Err(err) = res {
+                crate::voice_assist::android_ptt::cancel();
+                return Err(err);
+            }
+        }
+    }
 
     // Warm the model while the user is talking so the stop feels instant.
     // Failures are ignored here; stop reports them properly.
@@ -295,25 +286,41 @@ pub async fn start_voice_recording(app: tauri::AppHandle) -> Result<(), String> 
     Ok(())
 }
 
-#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn stop_voice_recording(app: tauri::AppHandle) -> Result<VoiceTranscriptResponse, String> {
-    let services = app.services();
-    let state = &services.voice;
-    let session = state.inner.lock().await.session.take().ok_or("Not recording")?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let services = app.services();
+        let state = &services.voice;
+        let session = state.inner.lock().await.session.take().ok_or("Not recording")?;
 
-    let duration_ms = session.started_at.elapsed().as_millis() as u64;
-    let captured = session.stop().await?;
-    transcribe_samples(&app, captured.samples, captured.sample_rate, duration_ms).await
+        let duration_ms = session.started_at.elapsed().as_millis() as u64;
+        let captured = session.stop().await?;
+        transcribe_samples(&app, captured.samples, captured.sample_rate, duration_ms).await
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = tokio::task::spawn_blocking(crate::voice_assist::android_callbacks::stop_native_ptt).await;
+        let (samples, sample_rate, duration_ms) = crate::voice_assist::android_ptt::stop_and_take()?;
+        transcribe_samples(&app, samples, sample_rate, duration_ms).await
+    }
 }
 
-#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn cancel_voice_recording(app: tauri::AppHandle) -> Result<(), String> {
-    let services = app.services();
-    let state = &services.voice;
-    if let Some(session) = state.inner.lock().await.session.take() {
-        session.cancel();
+    #[cfg(not(target_os = "android"))]
+    {
+        let services = app.services();
+        let state = &services.voice;
+        if let Some(session) = state.inner.lock().await.session.take() {
+            session.cancel();
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        crate::voice_assist::android_ptt::cancel();
+        let _ = tokio::task::spawn_blocking(crate::voice_assist::android_callbacks::stop_native_ptt).await;
     }
     Ok(())
 }
@@ -406,8 +413,7 @@ pub async fn delete_voice_model(app: tauri::AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        VoiceModelDownloadRequest, VoiceModelImportRequest, VoiceModelStatusInfoResponse, VoicePcmTranscriptionRequest,
-        VoiceTranscriptStatus,
+        VoiceModelDownloadRequest, VoiceModelImportRequest, VoiceModelStatusInfoResponse, VoiceTranscriptStatus,
     };
 
     #[test]
@@ -433,22 +439,6 @@ mod tests {
             }))
             .is_err()
         );
-        assert!(
-            serde_json::from_value::<VoicePcmTranscriptionRequest>(serde_json::json!({
-                "sample_rate": 16_000,
-                "pcm": "AA==",
-                "format": "pcm16",
-            }))
-            .is_err()
-        );
-
-        let pcm: VoicePcmTranscriptionRequest = serde_json::from_value(serde_json::json!({
-            "sample_rate": 16_000,
-            "pcm": "AA==",
-        }))
-        .expect("valid PCM request");
-        assert_eq!(pcm.sample_rate, 16_000);
-        assert_eq!(pcm.pcm, "AA==");
     }
 
     #[test]

@@ -57,6 +57,7 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            versionNameSuffix = "-dev"
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
@@ -95,6 +96,16 @@ android {
     buildFeatures {
         buildConfig = true
         compose = true
+    }
+}
+
+// Keep debug APKs side-by-side installable alongside production release builds
+// (`cn.yuxiaoqiu.meridian`) without mutating `namespace` (which JNI symbols
+// depend on). Configured via `androidComponents` because `tauri android build`
+// strips `applicationIdSuffix` from `buildTypes.debug`.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.applicationId.set("cn.yuxiaoqiu.meridian.dev")
     }
 }
 

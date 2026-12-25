@@ -1690,6 +1690,7 @@ const system: Record<string, DemoHandler> = {
     root_granted: null,
     phone_use_backend: 'accessibility',
     virtual_display_enabled: false,
+    default_assistant_granted: false,
   }),
   list_system_fonts: () => [
     'Cascadia Code',

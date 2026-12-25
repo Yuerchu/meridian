@@ -497,7 +497,13 @@ export interface QueuedPromptReleaseRequest {
 export type PhoneUseBackend = 'accessibility' | 'shizuku' | 'root'
 
 export type AndroidPermissionTarget =
-  'accessibility' | 'notifications' | 'promoted_notifications' | 'manage_storage' | 'app_details' | 'shizuku_app'
+  | 'accessibility'
+  | 'notifications'
+  | 'promoted_notifications'
+  | 'manage_storage'
+  | 'app_details'
+  | 'shizuku_app'
+  | 'default_assistant'
 
 export interface AndroidPermissionSettingsOpenRequest {
   target: AndroidPermissionTarget
@@ -2300,11 +2306,6 @@ export interface VoiceModelImportRequest {
   archive_path: string
 }
 
-export interface VoicePcmTranscriptionRequest {
-  sample_rate: number
-  pcm: string
-}
-
 export interface VoiceProbeEchoRequest {
   sample_rate: number
   pcm: string
@@ -2786,6 +2787,7 @@ export interface AndroidPermissionsInfoResponse {
   root_granted: boolean | null
   phone_use_backend: PhoneUseBackend
   virtual_display_enabled: boolean
+  default_assistant_granted: boolean
 }
 
 export interface SafRootInfoResponse {

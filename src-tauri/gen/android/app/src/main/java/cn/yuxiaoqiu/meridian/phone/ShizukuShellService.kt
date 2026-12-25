@@ -98,23 +98,21 @@ class ShizukuShellService @Keep constructor(private val serviceContext: Context?
         }
       }, handler)
 
-      val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+      val baseFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
         DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
         DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+      val trustedFlags = baseFlags or (1 shl 10) // VIRTUAL_DISPLAY_FLAG_TRUSTED
 
       val vd = try {
-        dm.createVirtualDisplay(
-          "MeridianHiddenPhoneUse",
-          w,
-          h,
-          dpi,
-          reader.surface,
-          flags,
-        )
-      } catch (t: Throwable) {
-        reader.close()
-        thread.quitSafely()
-        throw IllegalStateException("Failed to create hidden VirtualDisplay: ${t.message}", t)
+        dm.createVirtualDisplay("MeridianHiddenPhoneUse", w, h, dpi, reader.surface, trustedFlags)
+      } catch (_: Throwable) {
+        try {
+          dm.createVirtualDisplay("MeridianHiddenPhoneUse", w, h, dpi, reader.surface, baseFlags)
+        } catch (t: Throwable) {
+          reader.close()
+          thread.quitSafely()
+          throw IllegalStateException("Failed to create hidden VirtualDisplay: ${t.message}", t)
+        }
       } ?: run {
         reader.close()
         thread.quitSafely()

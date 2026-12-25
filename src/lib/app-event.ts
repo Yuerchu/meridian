@@ -115,6 +115,10 @@ export interface CreditsUpdatedEvent {
   updated_at: number
 }
 
+export interface VoicePeakEvent {
+  peak: number
+}
+
 export interface AppEventPayloadMap {
   'chat-stream': ChatStreamEvent
   'conversation-updated': ConversationUpdatedEvent
@@ -126,6 +130,7 @@ export interface AppEventPayloadMap {
   'user-command': UserCommandEvent
   'voice-model-download': VoiceModelDownloadEvent
   'voice-model-download-done': VoiceModelDownloadDoneEvent
+  'voice-peak': VoicePeakEvent
   'insets-changed': WindowInsetsEvent
   'remote-resync': RemoteResyncEvent
   'plan-review-requested': PlanReviewEvent
@@ -566,6 +571,10 @@ export function parseAppEventPayload(channel: string, value: unknown): unknown {
       return parseVoiceModelDownloadEvent(value)
     case 'voice-model-download-done':
       return parseVoiceModelDownloadDoneEvent(value)
+    case 'voice-peak': {
+      const event = exactObject(value, ['peak'], 'voice-peak payload')
+      return { peak: nonnegativeFiniteNumber(event.peak, 'voice-peak payload.peak') }
+    }
     case 'insets-changed':
       return parseWindowInsetsEvent(value)
     case 'remote-resync':

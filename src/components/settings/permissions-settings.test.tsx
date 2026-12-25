@@ -40,6 +40,7 @@ function makeStatus(overrides: Partial<AndroidPermissionsInfoResponse> = {}): An
     root_granted: null,
     phone_use_backend: 'accessibility',
     virtual_display_enabled: false,
+    default_assistant_granted: false,
     ...overrides,
   }
 }
@@ -184,5 +185,27 @@ describe('PermissionsSettings', () => {
     const confirmBtn = await screen.findByRole('button', { name: i18n.t('settings.permissions.root.confirmAction') })
     await user.click(confirmBtn)
     await waitFor(() => expect(mockApi.platform.testRootAccess).toHaveBeenCalledTimes(1))
+  })
+
+  it('enables hidden VirtualDisplay under the Root backend once Root is granted and selected', async () => {
+    const user = userEvent.setup()
+    mockApi.platform.getAndroidPermissions.mockResolvedValueOnce(
+      makeStatus({ root_granted: true, phone_use_backend: 'root', virtual_display_enabled: false }),
+    )
+    mockApi.platform.setPhoneUseConfig.mockResolvedValueOnce(
+      makeStatus({ root_granted: true, phone_use_backend: 'root', virtual_display_enabled: true }),
+    )
+
+    render(<PermissionsSettings />)
+
+    const vdSwitch = await screen.findByRole('switch', {
+      name: i18n.t('settings.permissions.virtualDisplay.label'),
+    })
+    expect(vdSwitch).not.toBeDisabled()
+    await user.click(vdSwitch)
+    expect(mockApi.platform.setPhoneUseConfig).toHaveBeenCalledWith({
+      backend: 'root',
+      virtual_display_enabled: true,
+    })
   })
 })

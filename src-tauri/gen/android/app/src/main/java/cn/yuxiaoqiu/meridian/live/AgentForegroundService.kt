@@ -36,7 +36,15 @@ class AgentForegroundService : Service() {
       ACTION_ENABLE_MEDIA_PROJECTION -> mediaProjectionHeld = true
       ACTION_DISABLE_MEDIA_PROJECTION -> {
         mediaProjectionHeld = false
-        if (!turnActive) {
+        if (!turnActive && !microphoneHeld) {
+          stopSelf()
+          return START_NOT_STICKY
+        }
+      }
+      ACTION_ENABLE_MICROPHONE -> microphoneHeld = true
+      ACTION_DISABLE_MICROPHONE -> {
+        microphoneHeld = false
+        if (!turnActive && !mediaProjectionHeld) {
           stopSelf()
           return START_NOT_STICKY
         }
@@ -47,9 +55,11 @@ class AgentForegroundService : Service() {
       context = this,
       conversationId = "",
       phase = if (mediaProjectionHeld && !turnActive) "running_tool" else "starting",
-      shortText = if (mediaProjectionHeld && !turnActive) "截屏兜底" else "运行中",
+      shortText = if (microphoneHeld && !turnActive) "语音聆听" else if (mediaProjectionHeld && !turnActive) "截屏兜底" else "运行中",
       title = "Meridian",
-      detail = if (mediaProjectionHeld && !turnActive) {
+      detail = if (microphoneHeld && !turnActive) {
+        "语音助手正在聆听（可随时喊“停”中止）"
+      } else if (mediaProjectionHeld && !turnActive) {
         "屏幕投影截屏兜底已就绪（可在权限管理中随时停止）"
       } else {
         "正在后台运行…"
@@ -59,11 +69,12 @@ class AgentForegroundService : Service() {
 
     val startedOk = try {
       if (Build.VERSION.SDK_INT >= 34) {
-        val types = if (mediaProjectionHeld) {
-          ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-        } else {
-          ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        if (mediaProjectionHeld) {
+          types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        }
+        if (microphoneHeld) {
+          types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         }
         startForeground(LiveUpdateManager.ID_AGENT_LIVE, notification, types)
       } else {
@@ -88,6 +99,7 @@ class AgentForegroundService : Service() {
     isRunning = false
     turnActive = false
     mediaProjectionHeld = false
+    microphoneHeld = false
     latestNotification = null
     drainProjectionReadyCallbacks(false)
     releaseWakeLock()
@@ -121,15 +133,21 @@ class AgentForegroundService : Service() {
   companion object {
     private const val ACTION_ENABLE_MEDIA_PROJECTION = "cn.yuxiaoqiu.meridian.action.ENABLE_MEDIA_PROJECTION"
     private const val ACTION_DISABLE_MEDIA_PROJECTION = "cn.yuxiaoqiu.meridian.action.DISABLE_MEDIA_PROJECTION"
+    private const val ACTION_ENABLE_MICROPHONE = "cn.yuxiaoqiu.meridian.action.ENABLE_MICROPHONE"
+    private const val ACTION_DISABLE_MICROPHONE = "cn.yuxiaoqiu.meridian.action.DISABLE_MICROPHONE"
 
     @Volatile
-    private var isRunning: Boolean = false
+    internal var isRunning: Boolean = false
+      private set
 
     @Volatile
     private var turnActive: Boolean = false
 
     @Volatile
     private var mediaProjectionHeld: Boolean = false
+
+    @Volatile
+    private var microphoneHeld: Boolean = false
 
     @Volatile
     private var latestNotification: Notification? = null
@@ -203,15 +221,40 @@ class AgentForegroundService : Service() {
       }
     }
 
+    fun ensureMicrophoneForeground(context: Context) {
+      val intent = Intent(context, AgentForegroundService::class.java).apply {
+        action = ACTION_ENABLE_MICROPHONE
+      }
+      try {
+        ContextCompat.startForegroundService(context, intent)
+      } catch (_: Throwable) {
+      }
+    }
+
+    fun onMicrophoneStopped(context: Context) {
+      microphoneHeld = false
+      if (!isRunning) return
+      if (!turnActive && !mediaProjectionHeld) {
+        latestNotification = null
+        context.stopService(Intent(context, AgentForegroundService::class.java))
+        return
+      }
+      val intent = Intent(context, AgentForegroundService::class.java).apply {
+        action = ACTION_DISABLE_MICROPHONE
+      }
+      try {
+        context.startService(intent)
+      } catch (_: Throwable) {
+      }
+    }
+
     fun stop(context: Context): Boolean {
       turnActive = false
       latestNotification = null
       if (!isRunning) return true
-      if (mediaProjectionHeld) {
-        // Keep the foreground service alive for the user's active MediaProjection
-        // grant, updating the notification to reflect projection-only standby.
+      if (mediaProjectionHeld || microphoneHeld) {
         val intent = Intent(context, AgentForegroundService::class.java).apply {
-          action = ACTION_ENABLE_MEDIA_PROJECTION
+          action = if (mediaProjectionHeld) ACTION_ENABLE_MEDIA_PROJECTION else ACTION_ENABLE_MICROPHONE
         }
         try {
           context.startService(intent)

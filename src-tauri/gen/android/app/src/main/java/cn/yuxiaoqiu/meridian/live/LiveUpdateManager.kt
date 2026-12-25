@@ -230,6 +230,13 @@ object LiveUpdateManager {
     detail: String,
     stepIndex: Int,
   ) {
+    val prev = LiveInteractionStore.liveStatus.value
+    val unchangedVisual = prev != null &&
+      prev.conversationId == conversationId &&
+      prev.phase == phase &&
+      prev.shortText == shortText &&
+      prev.title == title &&
+      prev.detail == detail
     LiveInteractionStore.updateLiveStatus(
       LiveStatusSnapshot(
         conversationId = conversationId,
@@ -240,6 +247,9 @@ object LiveUpdateManager {
         stepIndex = stepIndex,
       ),
     )
+    if (unchangedVisual && AgentForegroundService.isRunning) {
+      return
+    }
     ensureChannels(context)
     val notification = buildLiveNotification(
       context = context,
