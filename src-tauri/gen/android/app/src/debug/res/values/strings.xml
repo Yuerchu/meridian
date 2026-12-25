@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Meridian Dev</string>
+    <string name="main_activity_title">Meridian Dev</string>
+    <string name="accessibility_service_label">Meridian Dev Phone Use</string>
+    <string name="voice_assist_tile_label">Meridian Dev 语音</string>
+    <string name="voice_assist_shortcut_short">语音助手</string>
+    <string name="voice_assist_shortcut_long">唤起 Meridian Dev 语音助手</string>
+</resources>

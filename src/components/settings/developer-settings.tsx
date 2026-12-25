@@ -6,8 +6,9 @@ import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { Meter } from '@/components/yuerchu-ui/components/meter/meter'
 import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/settings-list/settings-list'
 import { api } from '@/api'
+import { listen } from '@/lib/transport'
+import { encodePcm16Base64 } from '@/lib/web-audio-capture'
 import { usePlatform } from '@/hooks/use-platform'
-import { encodePcm16Base64, openCapture } from '@/lib/web-audio-capture'
 import { SettingsHeader, SettingsPane } from './primitives'
 
 /**
@@ -113,26 +114,25 @@ export function DeveloperSettings() {
     )
   }, [say, t])
 
-  /** The real path, end to end: capture through the shared module, then the
-   *  same command the composer will call. Proves recognition works before any
-   *  gesture code exists to reach it. */
+  /** The real path, end to end: native AudioRecord capture through the unified
+   *  `api.voice` session commands that the composer calls. */
   const transcribe = useCallback(async () => {
     setBusy(true)
     setLines([])
-    let handle: Awaited<ReturnType<typeof openCapture>> | null = null
+    const unlistenPeak = await listen('voice-peak', (e) => setPeak(e.payload.peak))
+    let started = false
     try {
       const t0 = performance.now()
-      handle = await openCapture({ onPeak: setPeak })
+      await api.voice.startRecording()
+      started = true
       say('open', t('settings.developer.probe.open'), 'pass', `${Math.round(performance.now() - t0)} ms`)
-      handle.beginCollecting()
       setRecording(true)
       await new Promise((r) => setTimeout(r, 5000))
-      const { samples, sampleRate } = handle.stop()
-      handle = null
       setRecording(false)
 
       const t1 = performance.now()
-      const result = await api.voice.transcribePcm({ sample_rate: sampleRate, pcm: encodePcm16Base64(samples) })
+      const result = await api.voice.stopRecording()
+      started = false
       const ms = Math.round(performance.now() - t1)
       say(
         'transcribe',
@@ -143,7 +143,10 @@ export function DeveloperSettings() {
     } catch (e) {
       say('error', t('settings.developer.probe.failed'), 'fail', String(e))
     } finally {
-      handle?.cancel()
+      unlistenPeak()
+      if (started) {
+        await api.voice.cancelRecording().catch(() => {})
+      }
       setRecording(false)
       setPeak(0)
       setBusy(false)

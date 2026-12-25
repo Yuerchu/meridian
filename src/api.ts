@@ -301,7 +301,6 @@ import type {
   VoiceModelDownloadRequest,
   VoiceModelImportRequest,
   VoiceModelStatusInfoResponse,
-  VoicePcmTranscriptionRequest,
   VoiceProbeEchoRequest,
   VoiceTranscriptResponse,
   WindowInsetsInfoResponse,
@@ -732,8 +731,6 @@ export const api = {
     startRecording: () => invoke<void>('start_voice_recording'),
     stopRecording: () => invoke<VoiceTranscriptResponse>('stop_voice_recording'),
     cancelRecording: () => invoke<void>('cancel_voice_recording'),
-    transcribePcm: (request: VoicePcmTranscriptionRequest) =>
-      invoke<VoiceTranscriptResponse>('invoke_voice_transcription', { request }),
   },
 
   skills: {

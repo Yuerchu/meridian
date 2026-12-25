@@ -802,18 +802,10 @@ macro_rules! with_all_commands {
                 request: $crate::commands::voice::VoiceModelImportRequest,
             ),
             async commands::voice => delete_voice_model(),
-            #[cfg(not(target_os = "android"))]
             local commands::voice => stop_voice_prewarm(),
-            #[cfg(not(target_os = "android"))]
             local commands::voice => start_voice_recording(),
-            #[cfg(not(target_os = "android"))]
             local commands::voice => stop_voice_recording(),
-            #[cfg(not(target_os = "android"))]
             local commands::voice => cancel_voice_recording(),
-            #[cfg(target_os = "android")]
-            async commands::voice => invoke_voice_transcription(
-                request: $crate::commands::voice::VoicePcmTranscriptionRequest,
-            ),
 
             async commands::skill => list_skills(),
             async commands::skill => invoke_skill_rescan(),

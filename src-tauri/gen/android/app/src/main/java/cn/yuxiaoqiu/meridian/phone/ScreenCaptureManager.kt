@@ -272,7 +272,9 @@ object ScreenCaptureManager {
     val imgW = finalBmp.width
     val imgH = finalBmp.height
     val baos = ByteArrayOutputStream()
-    finalBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+    // JPEG Q80 is ~25x smaller and ~15x faster to encode than lossless PNG on
+    // mobile while keeping text and UI edges sharp for Vision LLMs + SoM.
+    finalBmp.compress(Bitmap.CompressFormat.JPEG, 80, baos)
     finalBmp.recycle()
 
     return JSONObject().apply {

@@ -1,5 +1,6 @@
 package cn.yuxiaoqiu.meridian.phone
 
+import android.content.Context
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -8,14 +9,22 @@ import java.util.concurrent.atomic.AtomicReference
  * Explicit-opt-in `su` execution channel for Rooted devices (Magisk / KernelSU
  * / APatch).
  *
- * Single source of truth & zero silent popups:
- * - Never invokes `su` during startup or passive status polling; [cachedGrant]
+ * Single source of truth & zero unexpected popups:
+ * - Never invokes `su` for users who have not opted into Root; [cachedGrant]
  *   stays `null` until the user explicitly triggers [probeAndRequestRoot].
- * - Once active, every command runs through `su -c` so revoking Root in the
- *   user's Root manager takes effect immediately and fails closed.
+ * - Once the user has opted in and been granted Root once, `root_opted_in` is
+ *   remembered so subsequent process launches silently verify the live `su`
+ *   grant instead of forcing the user to click "Detect & Request Root" every
+ *   time Meridian restarts.
+ * - Revoking Root in Magisk / KernelSU / APatch still takes effect immediately
+ *   and fails closed.
  */
 object RootShellChannel {
+  private const val PREFS_NAME = "meridian_phone_use"
+  private const val KEY_ROOT_OPTED_IN = "root_opted_in"
+
   private val cachedGrant = AtomicReference<Boolean?>(null)
+  private val probeLock = Any()
 
   data class ShellResult(
     val exitCode: Int,
@@ -25,15 +34,48 @@ object RootShellChannel {
 
   fun lastKnownGrant(): Boolean? = cachedGrant.get()
 
+  fun isOptedIn(context: Context): Boolean {
+    val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    return prefs.getBoolean(KEY_ROOT_OPTED_IN, false) ||
+      prefs.getString("backend", "") == PrivilegedPhoneDriver.BACKEND_ROOT
+  }
+
+  /**
+   * If the user previously opted into Root (or selected the Root backend),
+   * verify the live `su` grant once per process so cold starts do not force
+   * manual re-detection. Never calls `su` for non-opted-in users.
+   */
+  fun ensureProbedIfOptedIn(context: Context): Boolean? {
+    cachedGrant.get()?.let { return it }
+    if (!isOptedIn(context)) return null
+    synchronized(probeLock) {
+      cachedGrant.get()?.let { return it }
+      return probeInternal(context, persistOnSuccess = false)
+    }
+  }
+
   /**
    * Explicitly probe `su -c id` (triggers Magisk/KernelSU/APatch authorization
    * prompt if undecided). Only called from user-initiated button press.
    */
-  fun probeAndRequestRoot(): Boolean {
+  fun probeAndRequestRoot(context: Context? = null): Boolean {
+    synchronized(probeLock) {
+      return probeInternal(context, persistOnSuccess = true)
+    }
+  }
+
+  private fun probeInternal(context: Context?, persistOnSuccess: Boolean): Boolean {
     return try {
       val res = execRaw("id", timeoutSec = 30)
       val ok = res.exitCode == 0 && res.stdout.contains("uid=0")
       cachedGrant.set(ok)
+      if (ok && persistOnSuccess && context != null) {
+        context.applicationContext
+          .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          .edit()
+          .putBoolean(KEY_ROOT_OPTED_IN, true)
+          .apply()
+      }
       ok
     } catch (_: Throwable) {
       cachedGrant.set(false)

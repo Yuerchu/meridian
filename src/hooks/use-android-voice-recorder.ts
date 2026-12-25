@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api } from '@/api'
-import { encodePcm16Base64, openCapture, type CaptureHandle } from '@/lib/web-audio-capture'
+import { listen } from '@/lib/transport'
 import type { VoiceButtonState } from '@/components/ui/voice-button'
 import type { VoiceNotice } from './use-voice-recorder'
 
@@ -26,42 +26,14 @@ interface Options {
 }
 
 /**
- * Hold-to-talk on the composer itself.
+ * Hold-to-talk on the composer itself, backed by native Android `AudioRecord`
+ * (16 kHz mono PCM16 + hardware AEC/NS) through the unified `api.voice` session
+ * commands (`startPrewarm`, `startRecording`, `stopRecording`, `cancelRecording`).
  *
- * Separate from `useVoiceRecorder` rather than a branch inside it: that one
- * drives a recording session in Rust, this one drives a MediaStream in the
- * page, and past the shared vocabulary they have no logic in common.
- *
- * The press starts the microphone immediately and only commits to recording
- * once it has lasted long enough to be a hold. Opening a device is slow and
- * wildly variable — 141ms to 2.6s on the same phone within a minute — so the
- * threshold doubles as the warm-up window, and everything captured before the
- * commit is discarded.
- *
- * # Why the field and not a layer over it
- *
- * This began as an absolutely-positioned layer, and that layer cost Android
- * typing outright. The reason is a matter of order, not of focus: a tap's
- * default action is dispatched *after* the handlers for the touch that produced
- * it, because the gesture is only recognised once the touch sequence goes
- * unconsumed. So `focus()` in `pointerup` did reach the IME — and then the tap
- * landed on a `role="button"` div, which cannot hold focus, moved focus to the
- * body, and Chromium reported `textInputType == NONE`, whose handling is to
- * hide the keyboard. Every press played a keyboard opening and closing again.
- *
- * Doing it on the field inverts the problem. A short press is left completely
- * alone, so the platform's own path — tap an editable element, focus it, raise
- * the IME — runs untouched, and no script is involved in the one thing script
- * turned out not to be able to do. Only the hold is intercepted, by cancelling
- * the touch that would otherwise become that tap.
- *
- * # Why native listeners
- *
- * React attaches `touchstart` and `touchmove` passively at the root, where
- * `preventDefault()` on the synthetic event is ignored — silently, with nothing
- * for tsc or eslint to catch. `attachField` binds the real element instead.
- * Touch also captures implicitly to the `touchstart` target, so there is no
- * `setPointerCapture` here and no need for one.
+ * Keeps the exact touch-on-field gesture contract: a short press is left
+ * completely alone so the platform raises the IME cleanly, while a hold past
+ * `HOLD_THRESHOLD_MS` cancels the tap and captures natively without WebView
+ * `getUserMedia` startup latency or base64 PCM marshaling.
  */
 export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) {
   const [state, setState] = useState<AndroidVoiceState>('idle')
@@ -78,66 +50,48 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
     enabledRef.current = enabled
   }, [enabled])
 
-  const handleRef = useRef<CaptureHandle | null>(null)
-  /**
-   * Whether a finger is currently down, set synchronously.
-   *
-   * `stateRef` cannot answer this: it is updated from an effect, so it trails
-   * the render by a commit. Opening the device takes anywhere from 141ms to
-   * 2.6s and blocks that commit, so a tap could arrive at the release with the
-   * state still reading `idle` — the release returned early, and the hold timer
-   * then promoted a press that was already over. That is a recording nobody
-   * started and nothing would stop.
-   */
   const pressActiveRef = useRef(false)
-  /**
-   * Whether the press has outlasted the threshold and taken the gesture.
-   *
-   * Read inside the touch listeners, which have to decide *within the event*
-   * whether to cancel it — after the handler returns it is too late.
-   */
   const committedRef = useRef(false)
+  const recordingReadyRef = useRef(false)
   const pressedAtRef = useRef(0)
   const captureAtRef = useRef(0)
   const startYRef = useRef(0)
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cancelledRef = useRef(false)
-  /** Peak arrives every audio block — roughly every 8ms at 16kHz. Storing it in
-   *  state would re-render the whole composer that often; the ticker below
-   *  samples it instead. */
   const peakRef = useRef(0)
 
-  /** Every exit runs through here. A leaked stream leaves the system microphone
-   *  indicator lit, which reads as spying. */
-  const release = useCallback(() => {
+  /** Every exit runs through here. A leaked native capture leaves the system
+   *  microphone indicator lit, which reads as spying. */
+  const release = useCallback((stopNative: 'cancel' | 'prewarm' | 'none' = 'cancel') => {
     pressActiveRef.current = false
     committedRef.current = false
+    recordingReadyRef.current = false
     if (holdTimerRef.current) {
       clearTimeout(holdTimerRef.current)
       holdTimerRef.current = null
     }
-    handleRef.current?.cancel()
-    handleRef.current = null
+    if (stopNative === 'cancel') {
+      api.voice.cancelRecording().catch(() => {})
+    } else if (stopNative === 'prewarm') {
+      api.voice.stopPrewarm().catch(() => {})
+    }
     peakRef.current = 0
     setState('idle')
     setElapsed(0)
     setPeak(0)
   }, [])
 
-  useEffect(() => release, [release])
+  useEffect(() => () => release('cancel'), [release])
 
   const cancel = useCallback(() => {
     cancelledRef.current = true
-    release()
+    release(committedRef.current ? 'cancel' : 'prewarm')
   }, [release])
 
   const finish = useCallback(async () => {
-    const handle = handleRef.current
-    if (!handle) return release()
-
-    handleRef.current = null
     committedRef.current = false
     pressActiveRef.current = false
+    recordingReadyRef.current = false
     if (holdTimerRef.current) {
       clearTimeout(holdTimerRef.current)
       holdTimerRef.current = null
@@ -145,20 +99,8 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
     setState('transcribing')
     setPeak(0)
 
-    let captured: { samples: Float32Array; sampleRate: number }
     try {
-      captured = handle.stop()
-    } catch (e) {
-      release()
-      onNotice('error', String(e))
-      return
-    }
-
-    try {
-      const result = await api.voice.transcribePcm({
-        sample_rate: captured.sampleRate,
-        pcm: encodePcm16Base64(captured.samples),
-      })
+      const result = await api.voice.stopRecording()
       if (result.status === 'ok') onSend(result.text)
       else onNotice(result.status)
     } catch (e) {
@@ -166,72 +108,45 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
     }
     setState('idle')
     setElapsed(0)
-  }, [onNotice, onSend, release])
+  }, [onNotice, onSend])
 
   const beginPress = useCallback(
     (clientY: number) => {
       if (stateRef.current !== 'idle' || pressActiveRef.current) return
       pressActiveRef.current = true
       committedRef.current = false
+      recordingReadyRef.current = false
       cancelledRef.current = false
       pressedAtRef.current = Date.now()
       startYRef.current = clientY
 
-      // Deliberately no `setState` here. The overlay is drawn for every state but
-      // `idle`, so announcing the press on the way down put "Preparing…" over
-      // half the screen for every tap on the composer — including the taps that
-      // were only ever going to be someone reaching for the keyboard. Nothing is
-      // said until the press has lasted long enough to be a hold.
-      //
-      // Both slow things still start now: the device, and the 149MB encoder
-      // behind the first transcription. Talking covers them.
+      // Prewarm both native AudioRecord and the 149MB Zipformer encoder on touch
+      // down, discarding audio until the hold threshold commits.
       api.voice.startPrewarm().catch(() => {})
-      const opening = openCapture({
-        onPeak: (p) => {
-          peakRef.current = p
-        },
-      })
-      opening.then(
-        (handle) => {
-          // The press may already be over, or cancelled, by the time this lands.
-          if (cancelledRef.current || !pressActiveRef.current) {
-            handle.cancel()
-            return
-          }
-          handleRef.current = handle
-          // Only now does audio start being kept: whatever the device produced
-          // while it was warming up belongs to nobody. If the hold threshold has
-          // already passed, the recording has been waiting for this.
-          if (stateRef.current === 'starting') {
-            setState('recording-hold')
-            captureAtRef.current = Date.now()
-            handle.beginCollecting()
-          }
-        },
-        (err) => {
-          if (cancelledRef.current) return
-          release()
-          onNotice('error', String(err))
-        },
-      )
 
       holdTimerRef.current = setTimeout(() => {
         holdTimerRef.current = null
-        // `pressActiveRef` and not the state: a release that beat the state into
-        // place must not be promoted into a recording behind the user's back.
         if (cancelledRef.current || !pressActiveRef.current) return
         committedRef.current = true
         navigator.vibrate?.(15)
-        // The device usually wins this race, but not always — it has taken 2.6s
-        // on the same phone that managed 141ms a minute earlier. `starting` is
-        // what the overlay says while the two are out of step.
-        if (handleRef.current) {
-          setState('recording-hold')
-          captureAtRef.current = Date.now()
-          handleRef.current.beginCollecting()
-        } else {
-          setState('starting')
-        }
+        setState('starting')
+
+        api.voice.startRecording().then(
+          () => {
+            if (cancelledRef.current || !pressActiveRef.current) {
+              api.voice.cancelRecording().catch(() => {})
+              return
+            }
+            recordingReadyRef.current = true
+            captureAtRef.current = Date.now()
+            setState('recording-hold')
+          },
+          (err) => {
+            if (cancelledRef.current) return
+            release('none')
+            onNotice('error', String(err))
+          },
+        )
       }, HOLD_THRESHOLD_MS)
     },
     [onNotice, release],
@@ -241,8 +156,6 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
     (clientY: number) => {
       if (!pressActiveRef.current) return
       const slid = startYRef.current - clientY
-      // Before the hold commits, travel means the finger was on its way somewhere
-      // else. Give the gesture back rather than turning a scroll into a recording.
       if (!committedRef.current) {
         if (Math.abs(slid) > SCROLL_SLOP_PX) cancel()
         return
@@ -267,30 +180,18 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
       cancel()
       return
     }
-    // Short press: never became a recording, and never said so. Someone is
-    // reaching for the keyboard and the platform is already handling it —
-    // saying anything here would answer a question nobody asked. Measured
-    // against the clock rather than the state, which may not have caught up
-    // with the press yet.
     if (Date.now() - pressedAtRef.current < HOLD_THRESHOLD_MS) {
       cancel()
       return
     }
-    // Held, but the device never opened in time — there is nothing to send.
-    if (!handleRef.current) {
+    if (!recordingReadyRef.current) {
       cancel()
       onNotice('too_short')
       return
     }
-    finish()
+    void finish()
   }, [cancel, finish, onNotice])
 
-  /**
-   * Binds the gesture to the text field.
-   *
-   * Returns nothing and is safe to call again with the same element or with
-   * `null`; the previous binding is always torn down first.
-   */
   const detachRef = useRef<(() => void) | null>(null)
   const attachField = useCallback(
     (el: HTMLTextAreaElement | null) => {
@@ -299,32 +200,20 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
       if (!el) return
 
       const onTouchStart = (e: TouchEvent) => {
-        // One finger only: a second is a pinch, or a mis-grip.
         if (!enabledRef.current || e.touches.length !== 1) return
         beginPress(e.touches[0].clientY)
-        // Not prevented. The tap this may become is how the keyboard opens, and
-        // it is only worth taking away once the press has proved to be a hold.
       }
       const onTouchMove = (e: TouchEvent) => {
         if (!pressActiveRef.current) return
         movePress(e.touches[0]?.clientY ?? 0)
-        // Committed means the finger belongs to the recording: the slide up to
-        // cancel must not also scroll the transcript.
         if (committedRef.current && e.cancelable) e.preventDefault()
       }
       const onTouchEnd = (e: TouchEvent) => {
         const held = committedRef.current
         endPress()
-        // Cancelling the touch is what stops it becoming a tap — no focus change,
-        // no keyboard, no text-selection handles. Only for a press that actually
-        // recorded something; anything shorter is left to the platform.
         if (held && e.cancelable) e.preventDefault()
       }
       const onTouchCancel = () => cancel()
-      // The native long-press menu would arrive at ~500ms, after the hold has
-      // already committed at 300. Suppressed only while a press is live, so a
-      // field with text in it keeps the system paste bar — on a phone that is the
-      // only way to reach the clipboard.
       const onContextMenu = (e: Event) => {
         if (pressActiveRef.current) e.preventDefault()
       }
@@ -353,13 +242,6 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
     [],
   )
 
-  // The ticker drives the clock, the level meter and the hard cap.
-  //
-  // It must not depend on `finish` or `cancel`. Those close over `onSend`,
-  // which callers write inline and therefore replace on every render — and the
-  // meter re-renders constantly — so an effect keyed on them tears down and
-  // rebuilds the interval faster than it can fire. That is why the clock read
-  // 0:00 for the whole recording.
   const liveRef = useRef({ finish, cancel })
   useEffect(() => {
     liveRef.current = { finish, cancel }
@@ -368,6 +250,10 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
   const capturing = state === 'recording-hold' || state === 'cancelling'
   useEffect(() => {
     if (!capturing) return
+    let active = true
+    const unlistenPeak = listen('voice-peak', (e) => {
+      if (active) peakRef.current = e.payload.peak
+    })
     const onHidden = () => {
       if (document.hidden) liveRef.current.cancel()
     }
@@ -376,9 +262,11 @@ export function useAndroidVoiceRecorder({ onSend, onNotice, enabled }: Options) 
       setPeak(peakRef.current)
       const ms = Date.now() - captureAtRef.current
       setElapsed(ms / 1000)
-      if (ms >= MAX_DURATION_MS) liveRef.current.finish()
+      if (ms >= MAX_DURATION_MS) void liveRef.current.finish()
     }, 100)
     return () => {
+      active = false
+      void unlistenPeak.then((fn) => fn())
       document.removeEventListener('visibilitychange', onHidden)
       clearInterval(timer)
     }

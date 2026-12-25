@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.IBinder
 import cn.yuxiaoqiu.meridian.BuildConfig
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -24,7 +25,7 @@ object ShizukuManager {
 
   private val permReqSeq = AtomicInteger(42001)
   private val bindLock = Any()
-  private val binderDeadRegistered = AtomicBoolean(false)
+  private val listenersRegistered = AtomicBoolean(false)
 
   @Volatile
   private var boundService: IPhoneShellService? = null
@@ -42,9 +43,17 @@ object ShizukuManager {
       .version(BuildConfig.VERSION_CODE)
   }
 
-  private fun ensureDeadListener() {
-    if (binderDeadRegistered.compareAndSet(false, true)) {
+  fun init() {
+    ensureListeners()
+  }
+
+  private fun ensureListeners() {
+    if (listenersRegistered.compareAndSet(false, true)) {
       try {
+        Shizuku.addBinderReceivedListenerSticky {
+          // Binder arrived from ShizukuProvider; subsequent isRunning()/isGranted()
+          // checks now see the live binder immediately.
+        }
         Shizuku.addBinderDeadListener {
           synchronized(bindLock) {
             boundService = null
@@ -52,7 +61,7 @@ object ShizukuManager {
           }
         }
       } catch (_: Throwable) {
-        binderDeadRegistered.set(false)
+        listenersRegistered.set(false)
       }
     }
   }
@@ -73,7 +82,7 @@ object ShizukuManager {
   }
 
   fun isRunning(): Boolean {
-    ensureDeadListener()
+    ensureListeners()
     return try {
       Shizuku.pingBinder()
     } catch (_: Throwable) {
@@ -99,9 +108,19 @@ object ShizukuManager {
     }
   }
 
-  fun requestPermissionBlocking(): Boolean {
+  fun requestPermissionBlocking(context: Context? = null): Boolean {
+    ensureListeners()
+    if (!isRunning() && context != null) {
+      // If Shizuku was started after Meridian launched, actively request the
+      // binder once before concluding Shizuku is not running.
+      try {
+        ShizukuProvider.requestBinderForNonProviderProcess(context.applicationContext)
+        Thread.sleep(250L)
+      } catch (_: Throwable) {
+      }
+    }
     if (!isRunning()) {
-      throw IllegalStateException("Shizuku service is not running. Open Shizuku and start it first.")
+      throw IllegalStateException("Shizuku 服务未运行：请先打开 Shizuku 并启动服务（支持无线调试或 Root 模式），再点「请求授权」。")
     }
     if (Shizuku.isPreV11()) {
       throw IllegalStateException("Shizuku v11 or newer is required.")

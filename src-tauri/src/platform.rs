@@ -170,6 +170,7 @@ mod saf_root_response_tests {
             (AndroidPermissionTarget::ManageStorage, "manage_storage"),
             (AndroidPermissionTarget::AppDetails, "app_details"),
             (AndroidPermissionTarget::ShizukuApp, "shizuku_app"),
+            (AndroidPermissionTarget::DefaultAssistant, "default_assistant"),
         ] {
             assert_eq!(target.as_str(), expected);
             assert_eq!(serde_json::to_value(target).unwrap(), expected);
@@ -220,10 +221,12 @@ mod saf_root_response_tests {
             "shizuku_uid": 2000,
             "root_granted": null,
             "phone_use_backend": "shizuku",
-            "virtual_display_enabled": true
+            "virtual_display_enabled": true,
+            "default_assistant_granted": true
         }))
         .unwrap();
         assert!(parsed.accessibility_enabled);
+        assert!(parsed.default_assistant_granted);
         assert_eq!(parsed.api_level, 36);
         assert_eq!(parsed.shizuku_uid, Some(2000));
         assert_eq!(parsed.phone_use_backend, PhoneUseBackend::Shizuku);
@@ -246,6 +249,7 @@ mod saf_root_response_tests {
                 "root_granted": null,
                 "phone_use_backend": "accessibility",
                 "virtual_display_enabled": false,
+                "default_assistant_granted": false,
                 "unexpected": 1
             }))
             .is_err()
@@ -313,6 +317,7 @@ pub struct AndroidPermissionsInfoResponse {
     pub root_granted: Option<bool>,
     pub phone_use_backend: PhoneUseBackend,
     pub virtual_display_enabled: bool,
+    pub default_assistant_granted: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -324,6 +329,7 @@ pub enum AndroidPermissionTarget {
     ManageStorage,
     AppDetails,
     ShizukuApp,
+    DefaultAssistant,
 }
 
 impl AndroidPermissionTarget {
@@ -336,6 +342,7 @@ impl AndroidPermissionTarget {
             Self::ManageStorage => "manage_storage",
             Self::AppDetails => "app_details",
             Self::ShizukuApp => "shizuku_app",
+            Self::DefaultAssistant => "default_assistant",
         }
     }
 }

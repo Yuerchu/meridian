@@ -3,6 +3,8 @@ mod command_table;
 
 #[cfg(target_os = "android")]
 mod android_bridge;
+#[cfg(target_os = "android")]
+mod android_runtime;
 mod character;
 mod commands;
 /// Installed font families for the settings picker. DirectWrite on Windows,
@@ -16,12 +18,15 @@ mod platform;
 /// host.
 #[cfg(not(target_os = "android"))]
 mod remote;
+mod voice_assist;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+#[cfg(not(target_os = "android"))]
+use meridian_core::bootstrap;
 use meridian_core::services::Services;
-use meridian_core::{bootstrap, events, logging};
+use meridian_core::{events, logging};
 #[cfg(desktop)]
 use tauri::image::Image;
 #[cfg(desktop)]
@@ -63,6 +68,11 @@ fn publish_services(services: Services) {
         *slot = Some(services);
         SERVICES_READY.notify_all();
     }
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn try_get_published_services() -> Option<Services> {
+    SERVICES_SLOT.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Reaching the services from a handle.
@@ -170,35 +180,53 @@ pub fn run() {
             }
             let data_dir = app.path().app_data_dir().expect("failed to resolve app data dir");
 
-            // Registered before anything can emit, and critical: the desktop's
-            // events are its answer, so a turn whose progress never reached the
-            // window fails rather than carrying on talking to nobody.
-            let events = events::EventBus::new();
-            events.register(Arc::new(WindowSink(app.handle().clone())), true);
+            // On Android, Meridian may already have booted headlessly via
+            // `MeridianVoiceInteractionService` before `MainActivity` opened.
+            // Reuse the exact same `Services` instance, attach `WindowSink`,
+            // and trigger a resync so the WebView hydrates background turns.
             #[cfg(target_os = "android")]
-            {
-                events.register(Arc::new(live_updates::AndroidLiveUpdateSink::new()), false);
-                meridian_core::phone_use::register_driver(Arc::new(phone_bridge::AndroidPhoneDriver));
-            }
+            let _services = {
+                let already_booted = try_get_published_services().is_some();
+                let services = android_runtime::ensure_headless_services(data_dir)
+                    .map_err(|error| std::io::Error::other(format!("bootstrap failed: {error}")))?;
+                services
+                    .events
+                    .register(Arc::new(WindowSink(app.handle().clone())), true);
+                app.manage(services.clone());
+                if already_booted {
+                    live_updates::mark_window_resync_needed();
+                }
+                services
+            };
 
-            // The shell's one crossing from sync to async at startup. `setup`
-            // runs on the main thread, not on a runtime worker, which is what
-            // makes blocking here safe; core itself never blocks on a future.
-            let services = tauri::async_runtime::block_on(bootstrap::bootstrap(data_dir, events))
-                .map_err(|error| std::io::Error::other(format!("bootstrap failed: {error}")))?;
+            #[cfg(not(target_os = "android"))]
+            let services = {
+                // Registered before anything can emit, and critical: the desktop's
+                // events are its answer, so a turn whose progress never reached the
+                // window fails rather than carrying on talking to nobody.
+                let events = events::EventBus::new();
+                events.register(Arc::new(WindowSink(app.handle().clone())), true);
 
-            // Register pluggable remote hosted agent adapters before publishing
-            // `Services` so any early IPC sees the complete adapter catalog.
-            services
-                .remote_agents
-                .register(Arc::new(meridian_foxline::FoxlineAdapter::new()));
+                // The shell's one crossing from sync to async at startup. `setup`
+                // runs on the main thread, not on a runtime worker, which is what
+                // makes blocking here safe; core itself never blocks on a future.
+                let services = tauri::async_runtime::block_on(bootstrap::bootstrap(data_dir, events))
+                    .map_err(|error| std::io::Error::other(format!("bootstrap failed: {error}")))?;
 
-            // Registered immediately, before anything else, and published
-            // first: an IPC that arrived during the bootstrap above is parked
-            // on `SERVICES_SLOT` and wakes here. `manage()` alone would leave
-            // it panicking — see the note on the slot.
-            publish_services(services.clone());
-            app.manage(services.clone());
+                // Register pluggable remote hosted agent adapters before publishing
+                // `Services` so any early IPC sees the complete adapter catalog.
+                services
+                    .remote_agents
+                    .register(Arc::new(meridian_foxline::FoxlineAdapter::new()));
+
+                // Registered immediately, before anything else, and published
+                // first: an IPC that arrived during the bootstrap above is parked
+                // on `SERVICES_SLOT` and wakes here. `manage()` alone would leave
+                // it panicking — see the note on the slot.
+                publish_services(services.clone());
+                app.manage(services.clone());
+                services
+            };
 
             // The stored configs are read on the same crossing: three awaits
             // inside the one `block_on`, not three crossings.
@@ -217,18 +245,16 @@ pub fn run() {
             #[cfg(not(target_os = "android"))]
             let notify_config = tauri::async_runtime::block_on(meridian_core::notify::load_config(&services.db))
                 .map_err(|error| std::io::Error::other(format!("invalid stored notification config: {error}")))?;
-            tauri::async_runtime::block_on(commands::preference::refresh_auto_review_ready_flag(&services.db));
-            // The one thing core needs from up here: how to run a turn. The
-            // prompt queue lives below the line and has to be able to start
-            // one, and `commands::chat` is a Tauri command. Set before anything
-            // can pump, which is anything a person does.
-            let _ = services
-                .turn_starter
-                .set(Arc::new(commands::chat::DesktopTurns(services.clone())));
-
-            #[cfg(target_os = "android")]
+            #[cfg(not(target_os = "android"))]
             {
-                std::thread::spawn(|| meridian_core::android_bridge::clean_camera_cache());
+                tauri::async_runtime::block_on(commands::preference::refresh_auto_review_ready_flag(&services.db));
+                // The one thing core needs from up here: how to run a turn. The
+                // prompt queue lives below the line and has to be able to start
+                // one, and `commands::chat` is a Tauri command. Set before anything
+                // can pump, which is anything a person does.
+                let _ = services
+                    .turn_starter
+                    .set(Arc::new(commands::chat::DesktopTurns(services.clone())));
             }
 
             #[cfg(not(target_os = "android"))]
@@ -261,6 +287,7 @@ pub fn run() {
                 });
             }
 
+            #[cfg(not(target_os = "android"))]
             {
                 let services = services.clone();
                 tauri::async_runtime::spawn(bootstrap::reconnect_mcp(services));
@@ -524,18 +551,12 @@ static KEYSTORE_INIT_ERROR: std::sync::OnceLock<String> = std::sync::OnceLock::n
 /// process. (The old comment that Tauri does not initialize ndk-context was
 /// wrong: tao 0.37 `ndk_glue::onCreate` does.)
 #[cfg(target_os = "android")]
-#[allow(non_snake_case)]
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_initNdkContext(
-    env: jni::JNIEnv,
-    _class: jni::objects::JObject,
-    context: jni::objects::JObject,
-) {
+pub(crate) fn init_android_keystore_once(env: &jni::JNIEnv, context: &jni::objects::JObject) {
     use std::ffi::c_void;
     use std::sync::OnceLock;
 
     static STARTED: OnceLock<()> = OnceLock::new();
-    STARTED.get_or_init(|| match env.new_global_ref(&context) {
+    STARTED.get_or_init(|| match env.new_global_ref(context) {
         Ok(ref_) => {
             let vm = env.get_java_vm().unwrap();
             let vm = vm.get_java_vm_pointer() as *mut c_void;
@@ -564,4 +585,15 @@ pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_initNdkContext(
             let _ = KEYSTORE_INIT_ERROR.set(format!("could not hold the Android context: {error}"));
         }
     });
+}
+
+#[cfg(target_os = "android")]
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_initNdkContext(
+    env: jni::JNIEnv,
+    _class: jni::objects::JObject,
+    context: jni::objects::JObject,
+) {
+    android_runtime::init_android_process(&env, &context);
 }

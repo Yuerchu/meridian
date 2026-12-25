@@ -133,7 +133,8 @@ export function PermissionsSettings() {
     try {
       const updated = await api.platform.setPhoneUseConfig({
         backend: nextBackend,
-        virtual_display_enabled: nextBackend === 'shizuku' ? status.virtual_display_enabled : false,
+        virtual_display_enabled:
+          nextBackend === 'shizuku' || nextBackend === 'root' ? status.virtual_display_enabled : false,
       })
       setStatus(updated)
     } catch (e) {
@@ -285,6 +286,28 @@ export function PermissionsSettings() {
             </SettingsRow>
 
             <SettingsRow
+              label={t('settings.permissions.defaultAssistant.label')}
+              description={t('settings.permissions.defaultAssistant.description')}
+            >
+              <div className="m-permissions__control">
+                <Badge
+                  size="sm"
+                  tone={status.default_assistant_granted ? 'success' : 'neutral'}
+                  hasDot={status.default_assistant_granted}
+                >
+                  {status.default_assistant_granted
+                    ? t('settings.permissions.status.granted')
+                    : t('settings.permissions.status.notGranted')}
+                </Badge>
+                <Button size="sm" variant="secondary" onPress={() => void openSystemSettings('default_assistant')}>
+                  {status.default_assistant_granted
+                    ? t('settings.permissions.action.manageInSystem')
+                    : t('settings.permissions.action.openSettings')}
+                </Button>
+              </div>
+            </SettingsRow>
+
+            <SettingsRow
               layout="stacked"
               label={t('settings.permissions.backend.label')}
               description={t('settings.permissions.backend.description')}
@@ -313,14 +336,21 @@ export function PermissionsSettings() {
             <SettingsRow
               label={t('settings.permissions.virtualDisplay.label')}
               description={
-                status.phone_use_backend === 'shizuku' && status.shizuku_granted
+                (status.phone_use_backend === 'shizuku' && status.shizuku_granted) ||
+                (status.phone_use_backend === 'root' && status.root_granted === true)
                   ? t('settings.permissions.virtualDisplay.description')
                   : t('settings.permissions.virtualDisplay.requiresShizuku')
               }
             >
               <Switch
                 aria-label={t('settings.permissions.virtualDisplay.label')}
-                isDisabled={configBusy || status.phone_use_backend !== 'shizuku' || !status.shizuku_granted}
+                isDisabled={
+                  configBusy ||
+                  !(
+                    (status.phone_use_backend === 'shizuku' && status.shizuku_granted) ||
+                    (status.phone_use_backend === 'root' && status.root_granted === true)
+                  )
+                }
                 isSelected={status.virtual_display_enabled}
                 onChange={(checked) => void handleVirtualDisplayToggle(checked)}
               />
@@ -342,20 +372,25 @@ export function PermissionsSettings() {
                     {shizukuBadge.label}
                   </Badge>
                 )}
-                {status.shizuku_running && !status.shizuku_granted ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    isDisabled={shizukuBusy}
-                    onPress={() => void handleRequestShizuku()}
-                  >
-                    {t('settings.permissions.shizuku.request')}
-                  </Button>
+                {status.shizuku_installed && !status.shizuku_granted ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      isDisabled={shizukuBusy}
+                      onPress={() => void handleRequestShizuku()}
+                    >
+                      {t('settings.permissions.shizuku.request')}
+                    </Button>
+                    {!status.shizuku_running && (
+                      <Button size="sm" variant="ghost" onPress={() => void openSystemSettings('shizuku_app')}>
+                        {t('settings.permissions.shizuku.openApp')}
+                      </Button>
+                    )}
+                  </>
                 ) : status.shizuku_installed ? (
                   <Button size="sm" variant="secondary" onPress={() => void openSystemSettings('shizuku_app')}>
-                    {status.shizuku_granted
-                      ? t('settings.permissions.shizuku.manage')
-                      : t('settings.permissions.shizuku.openApp')}
+                    {t('settings.permissions.shizuku.manage')}
                   </Button>
                 ) : (
                   <Button size="sm" variant="secondary" isDisabled>

@@ -676,7 +676,6 @@ const rustNamedCommandRequests = [
   ['src-tauri/src/commands/message.rs', 'upload_message_file', 'MessageFileUploadRequest'],
   ['src-tauri/src/commands/voice.rs', 'start_voice_model_download', 'VoiceModelDownloadRequest'],
   ['src-tauri/src/commands/voice.rs', 'import_voice_model', 'VoiceModelImportRequest'],
-  ['src-tauri/src/commands/voice.rs', 'invoke_voice_transcription', 'VoicePcmTranscriptionRequest'],
 ]
 const typescriptContracts = readAt('src/types.ts')
 const namedWriteApiSource = readAt('src/api.ts')
@@ -2679,13 +2678,13 @@ if (/body\.ok\s+as\s+T\b/.test(transportSource ?? '') || /return\s+body\.ok\b/.t
   add(transportFile, 'invoke response 禁止 generic cast / unknown passthrough')
 }
 if (
-  !/pub\(crate\) const API_REV:\s*u32\s*=\s*9;/.test(remoteHttp ?? '') ||
-  !/pub\(crate\) const MIN_CLIENT_REV:\s*u32\s*=\s*9;/.test(remoteHttp ?? '')
+  !/pub\(crate\) const API_REV:\s*u32\s*=\s*10;/.test(remoteHttp ?? '') ||
+  !/pub\(crate\) const MIN_CLIENT_REV:\s*u32\s*=\s*10;/.test(remoteHttp ?? '')
 ) {
-  add(remoteHttpFile, 'Rust API_REV 与 MIN_CLIENT_REV 必须共同锁定为 9')
+  add(remoteHttpFile, 'Rust API_REV 与 MIN_CLIENT_REV 必须共同锁定为 10')
 }
-if (!/export const CLIENT_API_REV\s*=\s*9\b/.test(transportSource ?? '')) {
-  add(transportFile, 'TypeScript CLIENT_API_REV 必须与 Rust API_REV 共同锁定为 9')
+if (!/export const CLIENT_API_REV\s*=\s*10\b/.test(transportSource ?? '')) {
+  add(transportFile, 'TypeScript CLIENT_API_REV 必须与 Rust API_REV 共同锁定为 10')
 }
 
 // IPC standardization gate (`.claude/rules/ipc.md`):

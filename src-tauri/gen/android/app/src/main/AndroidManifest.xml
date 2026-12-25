@@ -29,12 +29,18 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
-    <!-- Keep background agent turns alive while the user switches apps, and
-         support optional MediaProjection screenshot fallback (API 34+). -->
+    <!-- Keep background agent turns alive while the user switches apps,
+         support optional MediaProjection screenshot fallback (API 34+), and
+         allow hands-free voice barge-in hard-stop / interjection while a Voice
+         Assist turn is running. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Optional fallback overlay for showing the Phone Use touch indicator dot
+         when running Root/Shizuku without AccessibilityService enabled. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Android 11+ package visibility for phone_list_apps / phone_launch_app and Shizuku detection. -->
     <queries>
@@ -53,6 +59,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
+        android:name=".MeridianApplication"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.meridian"
@@ -72,6 +79,13 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <provider
@@ -84,6 +98,16 @@
             android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Required by Shizuku (v11+) so Shizuku Manager discovers Meridian in
+             "Authorized Apps" and delivers the privileged Binder on startup. -->
+        <provider
+          android:name="rikka.shizuku.ShizukuProvider"
+          android:authorities="${applicationId}.shizuku"
+          android:enabled="true"
+          android:exported="true"
+          android:multiprocess="false"
+          android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- Required for foregroundServiceType="specialUse" on Android 14+ (API 34). -->
         <property
           android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -92,7 +116,7 @@
         <service
           android:name=".live.AgentForegroundService"
           android:exported="false"
-          android:foregroundServiceType="specialUse|mediaProjection" />
+          android:foregroundServiceType="specialUse|mediaProjection|microphone" />
 
         <receiver
           android:name=".live.ApprovalActionReceiver"
@@ -128,6 +152,70 @@
           <meta-data
             android:name="android.accessibilityservice"
             android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- System Default Digital Assistant (opt-in via Android Default Apps). -->
+        <service
+          android:name=".assist.MeridianVoiceInteractionService"
+          android:label="@string/app_name"
+          android:exported="true"
+          android:permission="android.permission.BIND_VOICE_INTERACTION">
+          <meta-data
+            android:name="android.voice_interaction"
+            android:resource="@xml/voice_interaction_service" />
+          <intent-filter>
+            <action android:name="android.service.voice.VoiceInteractionService" />
+          </intent-filter>
+        </service>
+
+        <service
+          android:name=".assist.MeridianVoiceInteractionSessionService"
+          android:exported="true"
+          android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <service
+          android:name=".assist.MeridianRecognitionService"
+          android:label="@string/app_name"
+          android:exported="true"
+          android:permission="android.permission.BIND_RECOGNITION_SERVICE">
+          <meta-data
+            android:name="android.speech"
+            android:resource="@xml/recognition_service" />
+          <intent-filter>
+            <action android:name="android.speech.RecognitionService" />
+            <category android:name="android.intent.category.DEFAULT" />
+          </intent-filter>
+        </service>
+
+        <!-- OEM-safe translucent Voice Assist trigger & fallback overlay (used by
+             Quick Settings Tile, Launcher Shortcut, Accessibility Button, and
+             OEM sidebars/gestures when power/home keys are hijacked). -->
+        <activity
+          android:name=".assist.VoiceAssistTriggerActivity"
+          android:label="@string/voice_assist_shortcut_short"
+          android:theme="@style/Theme.Meridian.QuickOverlay"
+          android:exported="true"
+          android:taskAffinity=""
+          android:excludeFromRecents="true"
+          android:launchMode="singleInstance"
+          android:windowSoftInputMode="adjustResize"
+          android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode">
+          <intent-filter>
+            <action android:name="cn.yuxiaoqiu.meridian.action.VOICE_ASSIST" />
+            <category android:name="android.intent.category.DEFAULT" />
+          </intent-filter>
+        </activity>
+
+        <!-- Quick Settings Tile ("Meridian 语音助手") in Control Center / Notification Shade. -->
+        <service
+          android:name=".assist.VoiceAssistTileService"
+          android:label="@string/voice_assist_tile_label"
+          android:icon="@drawable/ic_stat_meridian"
+          android:exported="true"
+          android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+          <intent-filter>
+            <action android:name="android.service.quicksettings.action.QS_TILE" />
+          </intent-filter>
         </service>
     </application>
 </manifest>

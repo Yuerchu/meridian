@@ -55,6 +55,10 @@ const LOCAL_COMMANDS = new Set([
   'select_camera_photo',
   'select_gallery_image',
   'resolve_file_name',
+  'stop_voice_prewarm',
+  'start_voice_recording',
+  'stop_voice_recording',
+  'cancel_voice_recording',
   // This device's own keychain. The remote token itself is in there, so
   // sending these away would be circular as well as wrong.
   'get_secret',
@@ -63,7 +67,7 @@ const LOCAL_COMMANDS = new Set([
 ])
 
 /** Channels emitted by this device rather than by whatever it is connected to. */
-const LOCAL_CHANNELS = new Set(['insets-changed', 'emoji-embedder-updated', 'acp-terminal-auth'])
+const LOCAL_CHANNELS = new Set(['insets-changed', 'emoji-embedder-updated', 'acp-terminal-auth', 'voice-peak'])
 
 /** Every channel the current desktop protocol can put on the remote socket. */
 const REMOTE_CHANNELS = new Set([
@@ -160,7 +164,7 @@ export function writeRemoteConfig(config: RemoteConfig | null): void {
  * ignore. Kept here rather than in the settings panel because it is a fact
  * about this file's protocol.
  */
-export const CLIENT_API_REV = 9
+export const CLIENT_API_REV = 10
 
 /**
  * What `/healthz` said, reduced to the decision the user is waiting on.
