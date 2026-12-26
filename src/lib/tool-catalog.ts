@@ -829,6 +829,13 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
   list_redaction_rules: plain('native', { fold: 'context' }),
   remove_redaction_rule: plain('native'),
   read_app_logs: plain('native', { fold: 'context' }),
+  inspect_app_db: plain('native', {
+    ident: text('action'),
+    fold: 'context',
+    reading: true,
+    readOnly: ['sql', 'table', 'limit'],
+  }),
+  mutate_app_db: plain('native', { ident: text('sql') }),
   // A background command's log, its stop and the list: lines the backend
   // writes, a status line then the output.
   read_background_output: plain('native', { ident: text('task_id'), fold: 'context' }),
@@ -857,6 +864,7 @@ export const TOOLS: Readonly<Record<string, ToolUi>> = {
   computer_type_text: plain('native', { ident: text('hwnd') }),
   computer_press_key: plain('native', { ident: text('keys') }),
   computer_scroll: plain('native', { ident: text('hwnd') }),
+  computer_launch_app: plain('native', { ident: text('app') }),
 
   // ---- native mobile phone use ----
   phone_list_apps: plain('native', { fold: 'context', reading: true, readOnly: ['filter'] }),
