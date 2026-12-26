@@ -49,5 +49,6 @@ pub mod tool_system;
 pub mod usage;
 #[cfg_attr(target_os = "android", path = "user_command_android.rs")]
 pub mod user_command;
+pub mod vault;
 pub mod voice;
 pub mod workspace;

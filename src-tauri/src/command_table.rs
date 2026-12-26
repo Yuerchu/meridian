@@ -76,6 +76,17 @@ macro_rules! with_all_commands {
                 request: $crate::commands::secret::SecretDeleteRequest,
             ),
 
+            // Encrypted vault status, Recovery Key reveal/confirmation, and
+            // explicit plaintext DB export (#57): strictly local to the host.
+            local commands::vault => get_vault_status(),
+            local commands::vault => read_vault_recovery_key(),
+            local commands::vault => complete_vault_recovery_backup(
+                request: $crate::commands::vault::VaultRecoveryBackupConfirmRequest,
+            ),
+            local commands::vault => export_vault_database(
+                request: $crate::commands::vault::VaultDatabaseExportRequest,
+            ),
+
             async commands::conversation => list_conversations(
                 request: $crate::commands::conversation::ConversationListRequest,
             ),

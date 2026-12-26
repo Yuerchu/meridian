@@ -45,6 +45,7 @@ export type SettingsTab =
   | 'remote_agents'
   | 'remote'
   | 'general'
+  | 'security'
   | 'permissions'
   | 'developer'
   | 'about'
@@ -72,6 +73,7 @@ const TAB_DEFS: Record<SettingsTab, Omit<SettingsTabDef, 'id'>> = {
   remote_agents: { labelKey: 'settings.remoteAgentsTab', icon: Cloud },
   remote: { labelKey: 'settings.remote', icon: Smartphone },
   general: { labelKey: 'settings.general', icon: SlidersHorizontal },
+  security: { labelKey: 'settings.security', icon: ShieldKey },
   permissions: { labelKey: 'settings.permissions', icon: ShieldKey },
   developer: { labelKey: 'settings.developer', icon: FlaskConical },
   about: { labelKey: 'settings.about', icon: Info },
@@ -134,7 +136,7 @@ export const settingsTabGroups: readonly SettingsTabGroupDef[] = [
     // local coding-agent child process.
     tabs: ['voice', 'hooks', 'acp', 'remote_agents', 'remote'],
   },
-  { id: 'app', labelKey: 'settings.group.app', tabs: ['general', 'permissions', 'developer', 'about'] },
+  { id: 'app', labelKey: 'settings.group.app', tabs: ['general', 'security', 'permissions', 'developer', 'about'] },
 ]
 
 const settingsTabs: SettingsTabDef[] = settingsTabGroups.flatMap((group) =>
@@ -155,9 +157,12 @@ const DESKTOP_ONLY: SettingsTab[] = ['hooks', 'acp', 'remote']
  */
 const ANDROID_ONLY: SettingsTab[] = ['permissions']
 
+const LOCAL_ONLY: SettingsTab[] = ['security']
+
 function hiddenTabs(platform: string | null): Set<SettingsTab> {
   const hidden = new Set<SettingsTab>()
   if (platform === 'android' || !can.manageServers) DESKTOP_ONLY.forEach((id) => hidden.add(id))
+  if (!can.manageServers) LOCAL_ONLY.forEach((id) => hidden.add(id))
   if (platform !== 'android') ANDROID_ONLY.forEach((id) => hidden.add(id))
   return hidden
 }

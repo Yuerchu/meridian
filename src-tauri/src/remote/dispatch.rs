@@ -638,6 +638,12 @@ mod tests {
             "select_camera_photo",
             "select_gallery_image",
             "resolve_file_name",
+            // Local encrypted vault status, Recovery Key reveal/backup, and
+            // explicit plaintext DB export (#57) never cross a remote socket.
+            "get_vault_status",
+            "read_vault_recovery_key",
+            "complete_vault_recovery_backup",
+            "export_vault_database",
             // Runs the user's configured editor command template — a program
             // launch on this machine, which a socket must not be able to ask
             // for.

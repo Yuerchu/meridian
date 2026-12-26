@@ -102,6 +102,7 @@ export interface DemoState {
   modelsDevSnapshotVersion: string | null
   modelsDevSnapshotFetchedAt: number | null
   modelsDevProfileSources: Record<string, 'manual' | 'models_dev'>
+  vaultRecoveryBackedUpAt: number | null
   /** Counter for ids minted while the page is open. */
   serial: number
 }
@@ -445,6 +446,7 @@ export function createDemoState(options: DemoOptions = {}, now = Date.now()): De
       'demo-profile-sonnet': 'models_dev',
       'demo-profile-haiku': 'manual',
     },
+    vaultRecoveryBackedUpAt: null,
     serial: 0,
   }
 }

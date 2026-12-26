@@ -4475,3 +4475,39 @@ export interface CollectionConsentInfoResponse {
 export interface CollectionConsentSetRequest {
   collection_enabled: boolean
 }
+
+export type VaultSlotKdfKindResponse = 'keyring_hkdf_sha256' | 'passphrase_scrypt'
+
+export interface VaultSlotInfoResponse {
+  id: string
+  kdf_kind: VaultSlotKdfKindResponse
+}
+
+export interface VaultStatusInfoResponse {
+  db_encrypted: boolean
+  format: string
+  cipher_version: string
+  dek_fingerprint: string
+  recovery_key_backed_up_at: number | null
+  slots: VaultSlotInfoResponse[]
+}
+
+export interface VaultRecoveryKeyResponse {
+  recovery_key: string
+  dek_fingerprint: string
+}
+
+export interface VaultRecoveryBackupConfirmRequest {
+  confirmed_fingerprint: string
+}
+
+export interface VaultDatabaseExportRequest {
+  destination_path: string
+}
+
+export interface VaultDatabaseExportResponse {
+  destination_path: string
+  tables_verified: number
+  total_rows_verified: number
+  exported_bytes: number
+}

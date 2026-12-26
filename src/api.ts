@@ -298,6 +298,11 @@ import type {
   UserCommandResultReadRequest,
   UserCommandResultResponse,
   UserCommandRunRequest,
+  VaultDatabaseExportRequest,
+  VaultDatabaseExportResponse,
+  VaultRecoveryBackupConfirmRequest,
+  VaultRecoveryKeyResponse,
+  VaultStatusInfoResponse,
   VoiceAssistConfigInfoResponse,
   VoiceAssistConfigUpdateRequest,
   VoiceAssistHudFocusableRequest,
@@ -793,5 +798,14 @@ export const api = {
     delete: (request: MediaGenerationDeleteRequest) => invoke<boolean>('delete_media_generation', { request }),
     export: (request: MediaGenerationExportRequest) =>
       invoke<MediaGenerationExportResponse>('export_media_generation', { request }),
+  },
+
+  vault: {
+    getStatus: () => invoke<VaultStatusInfoResponse>('get_vault_status'),
+    readRecoveryKey: () => invoke<VaultRecoveryKeyResponse>('read_vault_recovery_key'),
+    completeRecoveryBackup: (request: VaultRecoveryBackupConfirmRequest) =>
+      invoke<VaultStatusInfoResponse>('complete_vault_recovery_backup', { request }),
+    exportDatabase: (request: VaultDatabaseExportRequest) =>
+      invoke<VaultDatabaseExportResponse>('export_vault_database', { request }),
   },
 }

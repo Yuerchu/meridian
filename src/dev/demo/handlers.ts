@@ -90,6 +90,8 @@ import type {
   SkillUpdateRequest,
   UsageDimension,
   UserCommandRunRequest,
+  VaultDatabaseExportRequest,
+  VaultRecoveryBackupConfirmRequest,
   WorkspaceFileReadRequest,
   WorkspaceGitDiffRequest,
   WorkspaceReferenceProbeRequest,
@@ -2372,6 +2374,45 @@ const modelsDev: Record<string, DemoHandler> = {
   },
 }
 
+const vault: Record<string, DemoHandler> = {
+  get_vault_status: (_args, { state }) => ({
+    db_encrypted: true,
+    format: 'sqlcipher4-rawkey-v1',
+    cipher_version: '4.20.0 community',
+    dek_fingerprint: 'DEMO-1A2B-3C4D-5E6F',
+    recovery_key_backed_up_at: state.vaultRecoveryBackedUpAt,
+    slots: [{ id: 'os-keyring', kdf_kind: 'keyring_hkdf_sha256' }],
+  }),
+  read_vault_recovery_key: () => ({
+    recovery_key: 'MRK1-DEMO-0000-1111-2222-3333-4444-5555-6666-7777-8888-9999-AAAA-BBBB-CCCC',
+    dek_fingerprint: 'DEMO-1A2B-3C4D-5E6F',
+  }),
+  complete_vault_recovery_backup: (args, { state }) => {
+    const req = request<VaultRecoveryBackupConfirmRequest>(args)
+    if (req.confirmed_fingerprint !== 'DEMO-1A2B-3C4D-5E6F') {
+      throw 'recovery key fingerprint does not match the active vault'
+    }
+    state.vaultRecoveryBackedUpAt = state.now
+    return {
+      db_encrypted: true,
+      format: 'sqlcipher4-rawkey-v1',
+      cipher_version: '4.20.0 community',
+      dek_fingerprint: 'DEMO-1A2B-3C4D-5E6F',
+      recovery_key_backed_up_at: state.vaultRecoveryBackedUpAt,
+      slots: [{ id: 'os-keyring', kdf_kind: 'keyring_hkdf_sha256' }],
+    }
+  },
+  export_vault_database: (args) => {
+    const req = request<VaultDatabaseExportRequest>(args)
+    return {
+      destination_path: req.destination_path,
+      tables_verified: 53,
+      total_rows_verified: 412,
+      exported_bytes: 524_288,
+    }
+  },
+}
+
 export const DEMO_HANDLERS: Record<string, DemoHandler> = {
   ...conversations,
   ...chat,
@@ -2386,4 +2427,5 @@ export const DEMO_HANDLERS: Record<string, DemoHandler> = {
   ...memories,
   ...system,
   ...integrations,
+  ...vault,
 }
