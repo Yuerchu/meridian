@@ -610,6 +610,15 @@ mod tests {
             "cancel_voice_recording",
             "stop_voice_prewarm",
             "test_voice_echo",
+            // Local desktop Voice Assist hotkeys, HUD window, and Computer Use execution mode.
+            "get_voice_assist_config",
+            "set_voice_assist_config",
+            "get_voice_assist_hud_state",
+            "start_voice_assist",
+            "stop_voice_assist",
+            "submit_voice_assist_text",
+            "set_voice_assist_hud_focusable",
+            "open_voice_assist_conversation",
             // Android's own surface: the device asking is the device that has
             // the storage grant, so these are answered locally on the client.
             "get_window_insets",

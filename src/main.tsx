@@ -61,7 +61,28 @@ if (isBrowserDev) {
 // browser-only, but the differences worth catching in a preview are the ones
 // the browser does not have: WebView2 has its own opinions about what it will
 // render, and it has crashed on CSS the browser was happy with.
-if (isDev && window.location.hash.startsWith('#playground')) {
+const tauriWindowLabel = (window as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } })
+  .__TAURI_INTERNALS__?.metadata?.currentWindow?.label
+
+if (tauriWindowLabel === 'voice-assist-hud' || window.location.hash === '#voice-assist-hud') {
+  import('./components/voice-assist/voice-assist-hud').then(({ VoiceAssistHud }) => {
+    root.render(
+      <StrictMode>
+        <AriaLocaleProvider>
+          <ThemeProvider>
+            <FontProvider>
+              <MotionConfig reducedMotion="user">
+                <ErrorBoundary fallback={renderAppCrashFallback}>
+                  <VoiceAssistHud />
+                </ErrorBoundary>
+              </MotionConfig>
+            </FontProvider>
+          </ThemeProvider>
+        </AriaLocaleProvider>
+      </StrictMode>,
+    )
+  })
+} else if (isDev && window.location.hash.startsWith('#playground')) {
   import('./dev/playground').then(({ default: Playground }) => {
     root.render(
       <StrictMode>

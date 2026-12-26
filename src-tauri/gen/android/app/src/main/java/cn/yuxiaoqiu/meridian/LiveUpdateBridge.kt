@@ -49,6 +49,16 @@ object LiveUpdateBridge {
   }
 
   @JvmStatic
+  fun showAssistantReply(
+    context: Context,
+    conversationId: String,
+    title: String,
+    reply: String,
+  ) {
+    LiveUpdateManager.showAssistantReply(context, conversationId, title, reply)
+  }
+
+  @JvmStatic
   fun endLiveSession(context: Context) {
     LiveUpdateManager.endLiveSession(context)
   }

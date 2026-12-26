@@ -806,6 +806,24 @@ macro_rules! with_all_commands {
             local commands::voice => start_voice_recording(),
             local commands::voice => stop_voice_recording(),
             local commands::voice => cancel_voice_recording(),
+            local commands::voice => get_voice_assist_config(),
+            local commands::voice => set_voice_assist_config(
+                request: $crate::commands::voice::VoiceAssistConfigUpdateRequest,
+            ),
+            local commands::voice => get_voice_assist_hud_state(),
+            local commands::voice => start_voice_assist(
+                request: $crate::commands::voice::VoiceAssistStartRequest,
+            ),
+            local commands::voice => stop_voice_assist(
+                request: $crate::commands::voice::VoiceAssistStopRequest,
+            ),
+            local commands::voice => submit_voice_assist_text(
+                request: $crate::commands::voice::VoiceAssistTextSubmitRequest,
+            ),
+            local commands::voice => set_voice_assist_hud_focusable(
+                request: $crate::commands::voice::VoiceAssistHudFocusableRequest,
+            ),
+            local commands::voice => open_voice_assist_conversation(),
 
             async commands::skill => list_skills(),
             async commands::skill => invoke_skill_rescan(),

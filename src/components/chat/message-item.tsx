@@ -58,6 +58,8 @@ import { assetSrc } from '@/lib/asset-src'
 import { writeClipboard } from '@/lib/clipboard'
 import { errorMessage } from '@/lib/error-message'
 import { parseUserContent } from '@/lib/message-content'
+import { parseVoiceAssistMessage } from '@/lib/voice-assist-context'
+import { usePanelExpansion } from '@/hooks/use-panel-expansion'
 import { isCoarsePointer, isSubmitKey } from '@/hooks/use-coarse-pointer'
 import { useClockTime } from '@/hooks/use-clock-time'
 import { SelectTextModal } from './select-text-modal'
@@ -71,6 +73,7 @@ import type { MessageRating, MessageViewModel as MessageData } from '@/types'
 import type { SenderNames } from '@/hooks/use-sender-names'
 import { TurnInfo } from './turn-info'
 import { ShellCommandBubble } from './shell-command-bubble'
+import { VoiceAssistContextFoot, VoiceAssistContextPanel } from './voice-assist-context-block'
 import { WorkRecordCard, WorkRecordDrawer } from './work-record-card'
 import { titleIfTruncated } from '@/lib/truncation'
 
@@ -340,12 +343,20 @@ export const UserMessage = React.memo(function UserMessage({
   const { senderPrefix, quotedMessage, body } = isChannel
     ? parseChannelContent(textContent)
     : { senderPrefix: null, quotedMessage: null, body: textContent }
+  const { utterance: displayBody, context: voiceAssistContext } = useMemo(() => parseVoiceAssistMessage(body), [body])
+  const { isExpanded: voiceContextExpanded, onExpandedChange: setVoiceContextExpanded } = usePanelExpansion(
+    `${message.id}:voice-context`,
+    false,
+    false,
+  )
+  const voiceContextPanelId = `voice-context-${message.id.replace(/[^\w-]/g, '_')}`
+  const userCopyText = voiceAssistContext && displayBody.trim() ? displayBody : copyText
   const speaker = isChannel ? speakerLabel(message.sender_id, senderNames, senderPrefix) : null
 
   const hasAttachments = !!contentParts && contentParts.some((p) => p.type === 'image_url' || p.type === 'file')
   const hasRefs = message.context_items.some((item) => item.kind === 'conversation')
-  const hasBody = !!body || message.source === 'voice'
-  const hasBubble = hasBody || !!quotedMessage || hasRefs || hasAttachments
+  const hasBody = !!displayBody || message.source === 'voice'
+  const hasBubble = hasBody || !!voiceAssistContext || !!quotedMessage || hasRefs || hasAttachments
 
   if (message.source === 'shell') {
     return (
@@ -434,19 +445,33 @@ export const UserMessage = React.memo(function UserMessage({
                       {message.source === 'voice' && (
                         <Mic className="m-message-item__voice-icon" aria-label={t('chat.voice.badge')} />
                       )}
-                      {body}
-                      <span data-slot="user-message-time" className="m-message-item__user-time">
-                        <SentAt at={message.created_at} />
-                      </span>
+                      {displayBody}
+                      {!voiceAssistContext && (
+                        <span data-slot="user-message-time" className="m-message-item__user-time">
+                          <SentAt at={message.created_at} />
+                        </span>
+                      )}
                     </div>
-                  ) : (
+                  ) : !voiceAssistContext ? (
                     // Nothing said, only carried: the time takes a foot line
                     // of its own, where a bubble with badges puts it.
                     <div data-slot="user-message-foot" className="m-message-item__user-foot">
                       <SentAt at={message.created_at} />
                     </div>
+                  ) : null}
+                  {voiceAssistContext && (
+                    <VoiceAssistContextFoot
+                      context={voiceAssistContext}
+                      expanded={voiceContextExpanded}
+                      panelId={voiceContextPanelId}
+                      onToggle={() => setVoiceContextExpanded(!voiceContextExpanded)}
+                      time={message.created_at > 0 ? <SentAt at={message.created_at} /> : null}
+                    />
                   )}
                 </BubbleContent>
+                {voiceAssistContext && voiceContextExpanded && (
+                  <VoiceAssistContextPanel id={voiceContextPanelId} context={voiceAssistContext} />
+                )}
               </Bubble>
             )}
             {contentParts
@@ -467,7 +492,7 @@ export const UserMessage = React.memo(function UserMessage({
               {canEdit && (
                 <ActionButton ref={editButtonRef} label={t('chat.edit')} onClick={handleStartEdit} icon={Pen} />
               )}
-              <CopyButton text={copyText} />
+              <CopyButton text={userCopyText} />
               {onDelete && (
                 <ActionButton
                   label={t('chat.delete')}
@@ -518,7 +543,7 @@ export const UserMessage = React.memo(function UserMessage({
               {t('chat.edit')}
             </MenuItem>
           )}
-          <MenuItem id="copy" textValue={t('chat.copy')} icon={<Copy />} onAction={() => menuCopy(copyText)}>
+          <MenuItem id="copy" textValue={t('chat.copy')} icon={<Copy />} onAction={() => menuCopy(userCopyText)}>
             {t('chat.copy')}
           </MenuItem>
           {coarse && (
@@ -554,7 +579,7 @@ export const UserMessage = React.memo(function UserMessage({
   return (
     <>
       {userContent}
-      {coarse && <SelectTextModal text={copyText} isOpen={showSelectText} onOpenChange={setShowSelectText} />}
+      {coarse && <SelectTextModal text={userCopyText} isOpen={showSelectText} onOpenChange={setShowSelectText} />}
       {confirmDialog}
     </>
   )

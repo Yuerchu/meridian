@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { Button as AriaButton } from 'react-aria-components'
 import { useTranslation } from 'react-i18next'
 import { markArrival } from '@/lib/arrival-flash'
+import { parseVoiceAssistMessage } from '@/lib/voice-assist-context'
 
 import { useMessageScroller, useMessageScrollerVisibility } from '@/components/ui/message-scroller'
 import type { Turn } from '@/lib/turns'
@@ -19,7 +20,8 @@ const LABEL_CHARS = 60
 /** The stored user body may be a multimodal parts array. Outline labels name
  * the visible question, never the JSON envelope or a local asset URL. */
 function visibleQuestion(content: string): string {
-  if (!content.startsWith('[')) return content
+  const stripContext = (text: string) => parseVoiceAssistMessage(text).utterance
+  if (!content.startsWith('[')) return stripContext(content)
   try {
     const parsed: unknown = JSON.parse(content)
     if (
@@ -29,7 +31,7 @@ function visibleQuestion(content: string): string {
         (part) => typeof part === 'object' && part !== null && typeof (part as { type?: unknown }).type === 'string',
       )
     ) {
-      return content
+      return stripContext(content)
     }
     return parsed
       .flatMap((part) => {
@@ -39,7 +41,7 @@ function visibleQuestion(content: string): string {
           name?: string
           file?: { name?: string }
         }
-        if (item.type === 'text') return item.text ?? ''
+        if (item.type === 'text') return stripContext(item.text ?? '')
         if (item.type === 'file') return item.file?.name ?? ''
         if (item.type === 'sticker') return item.name ?? ''
         return ''
@@ -47,7 +49,7 @@ function visibleQuestion(content: string): string {
       .filter(Boolean)
       .join(' ')
   } catch {
-    return content
+    return stripContext(content)
   }
 }
 

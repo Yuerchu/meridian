@@ -410,6 +410,303 @@ pub async fn delete_voice_model(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// ============================================================================
+// Desktop Voice Assist configuration & HUD control commands
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComputerUseMode {
+    Background,
+    Foreground,
+}
+
+#[cfg(not(target_os = "android"))]
+impl From<meridian_core::computer_use::ComputerUseMode> for ComputerUseMode {
+    fn from(mode: meridian_core::computer_use::ComputerUseMode) -> Self {
+        match mode {
+            meridian_core::computer_use::ComputerUseMode::Background => Self::Background,
+            meridian_core::computer_use::ComputerUseMode::Foreground => Self::Foreground,
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+impl From<ComputerUseMode> for meridian_core::computer_use::ComputerUseMode {
+    fn from(mode: ComputerUseMode) -> Self {
+        match mode {
+            ComputerUseMode::Background => Self::Background,
+            ComputerUseMode::Foreground => Self::Foreground,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct VoiceAssistConfigInfoResponse {
+    pub enabled: bool,
+    pub ptt_key: crate::windows_hotkey::PttKey,
+    pub toggle_shortcut: crate::windows_hotkey::ToggleShortcut,
+    pub double_tap_toggle: bool,
+    pub barge_in_enabled: bool,
+    pub execution_mode: ComputerUseMode,
+    pub pointer_feedback: bool,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceAssistConfigUpdateRequest {
+    pub enabled: bool,
+    pub ptt_key: crate::windows_hotkey::PttKey,
+    pub toggle_shortcut: crate::windows_hotkey::ToggleShortcut,
+    pub double_tap_toggle: bool,
+    pub barge_in_enabled: bool,
+    pub execution_mode: ComputerUseMode,
+    pub pointer_feedback: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceAssistSessionMode {
+    Idle,
+    Ptt,
+    Continuous,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct VoiceAssistPendingApprovalInfoResponse {
+    pub approval_id: String,
+    pub tool_name: String,
+    pub summary: String,
+    pub target_label: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct VoiceAssistHudStateResponse {
+    pub visible: bool,
+    pub mode: VoiceAssistSessionMode,
+    pub phase: String,
+    pub status_text: String,
+    pub partial_transcript: String,
+    pub final_transcript: String,
+    pub assistant_reply: String,
+    pub speaking: bool,
+    pub peak: f32,
+    pub conversation_id: Option<String>,
+    pub execution_mode: ComputerUseMode,
+    pub target_window: Option<String>,
+    pub error: Option<String>,
+    pub pending_approval: Option<VoiceAssistPendingApprovalInfoResponse>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceAssistStartRequest {
+    pub mode: VoiceAssistSessionMode,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceAssistStopRequest {
+    pub cancel_turn: bool,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceAssistTextSubmitRequest {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceAssistHudFocusableRequest {
+    pub focusable: bool,
+}
+
+#[cfg(not(target_os = "android"))]
+impl From<crate::desktop_voice_assist::DesktopVoiceAssistConfig> for VoiceAssistConfigInfoResponse {
+    fn from(cfg: crate::desktop_voice_assist::DesktopVoiceAssistConfig) -> Self {
+        Self {
+            enabled: cfg.enabled,
+            ptt_key: cfg.ptt_key,
+            toggle_shortcut: cfg.toggle_shortcut,
+            double_tap_toggle: cfg.double_tap_toggle,
+            barge_in_enabled: cfg.barge_in_enabled,
+            execution_mode: cfg.execution_mode.into(),
+            pointer_feedback: cfg.pointer_feedback,
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+impl From<crate::desktop_voice_assist::VoiceAssistHudState> for VoiceAssistHudStateResponse {
+    fn from(state: crate::desktop_voice_assist::VoiceAssistHudState) -> Self {
+        let mode = match state.mode {
+            crate::desktop_voice_assist::VoiceAssistMode::Idle => VoiceAssistSessionMode::Idle,
+            crate::desktop_voice_assist::VoiceAssistMode::Ptt => VoiceAssistSessionMode::Ptt,
+            crate::desktop_voice_assist::VoiceAssistMode::Continuous => VoiceAssistSessionMode::Continuous,
+        };
+        Self {
+            visible: state.visible,
+            mode,
+            phase: state.phase,
+            status_text: state.status_text,
+            partial_transcript: state.partial_transcript,
+            final_transcript: state.final_transcript,
+            assistant_reply: state.assistant_reply,
+            speaking: state.speaking,
+            peak: state.peak,
+            conversation_id: state.conversation_id,
+            execution_mode: state.execution_mode.into(),
+            target_window: state.target_window,
+            error: state.error,
+            pending_approval: state.pending_approval.map(|p| VoiceAssistPendingApprovalInfoResponse {
+                approval_id: p.approval_id,
+                tool_name: p.tool_name,
+                summary: p.summary,
+                target_label: p.target_label,
+            }),
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn get_voice_assist_config(app: tauri::AppHandle) -> Result<VoiceAssistConfigInfoResponse, String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let services = app.services();
+        crate::desktop_voice_assist::load_config(&services)
+            .await
+            .map(Into::into)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        Err("Desktop voice assist config is unavailable on Android".into())
+    }
+}
+
+#[tauri::command]
+pub async fn set_voice_assist_config(
+    app: tauri::AppHandle,
+    request: VoiceAssistConfigUpdateRequest,
+) -> Result<VoiceAssistConfigInfoResponse, String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let services = app.services();
+        let cfg = crate::desktop_voice_assist::DesktopVoiceAssistConfig {
+            enabled: request.enabled,
+            ptt_key: request.ptt_key,
+            toggle_shortcut: request.toggle_shortcut,
+            double_tap_toggle: request.double_tap_toggle,
+            barge_in_enabled: request.barge_in_enabled,
+            execution_mode: request.execution_mode.into(),
+            pointer_feedback: request.pointer_feedback,
+        };
+        crate::desktop_voice_assist::save_config(&app, &services, cfg)
+            .await
+            .map(Into::into)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, request);
+        Err("Desktop voice assist config is unavailable on Android".into())
+    }
+}
+
+#[tauri::command]
+pub async fn get_voice_assist_hud_state() -> Result<VoiceAssistHudStateResponse, String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(crate::desktop_voice_assist::current_hud_state().into())
+    }
+    #[cfg(target_os = "android")]
+    {
+        Err("Desktop voice assist HUD is unavailable on Android".into())
+    }
+}
+
+#[tauri::command]
+pub async fn start_voice_assist(app: tauri::AppHandle, request: VoiceAssistStartRequest) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let services = app.services();
+        let mode = match request.mode {
+            VoiceAssistSessionMode::Idle => crate::desktop_voice_assist::VoiceAssistMode::Idle,
+            VoiceAssistSessionMode::Ptt => crate::desktop_voice_assist::VoiceAssistMode::Ptt,
+            VoiceAssistSessionMode::Continuous => crate::desktop_voice_assist::VoiceAssistMode::Continuous,
+        };
+        crate::desktop_voice_assist::start_session(app, services, mode).await
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, request);
+        Err("Desktop voice assist is unavailable on Android".into())
+    }
+}
+
+#[tauri::command]
+pub async fn stop_voice_assist(app: tauri::AppHandle, request: VoiceAssistStopRequest) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let services = app.services();
+        crate::desktop_voice_assist::stop_session(&app, &services, request.cancel_turn);
+        Ok(())
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, request);
+        Err("Desktop voice assist is unavailable on Android".into())
+    }
+}
+
+#[tauri::command]
+pub async fn submit_voice_assist_text(
+    app: tauri::AppHandle,
+    request: VoiceAssistTextSubmitRequest,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let services = app.services();
+        crate::desktop_voice_assist::submit_text(app, services, request.text).await
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, request);
+        Err("Desktop voice assist is unavailable on Android".into())
+    }
+}
+
+#[tauri::command]
+pub async fn set_voice_assist_hud_focusable(
+    app: tauri::AppHandle,
+    request: VoiceAssistHudFocusableRequest,
+) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        crate::windows_hud::set_hud_focusable(&app, request.focusable);
+        Ok(())
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, request);
+        Err("Desktop voice assist HUD is unavailable on Android".into())
+    }
+}
+
+#[tauri::command]
+pub async fn open_voice_assist_conversation(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let services = app.services();
+        crate::desktop_voice_assist::open_conversation(&app, &services).await
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        Err("Desktop voice assist is unavailable on Android".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

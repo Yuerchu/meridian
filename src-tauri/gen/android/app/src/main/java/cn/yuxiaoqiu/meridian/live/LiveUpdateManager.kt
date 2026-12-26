@@ -44,9 +44,11 @@ import cn.yuxiaoqiu.meridian.R
 object LiveUpdateManager {
   const val CHANNEL_LIVE = "meridian_agent_live"
   const val CHANNEL_APPROVAL = "meridian_agent_approval"
+  const val CHANNEL_REPLY = "meridian_agent_reply"
 
   const val ID_AGENT_LIVE = 41001
   const val ID_APPROVAL_PROMPT = 41002
+  const val ID_ASSISTANT_REPLY = 41003
 
   // Exact Yuerchu UI palette sRGB colors (matching YuerchuTokens.kt).
   private const val COLOR_YUERCHU_ACCENT = 0xFF2B7FFF.toInt() // Blue500
@@ -86,8 +88,21 @@ object LiveUpdateManager {
       lockscreenVisibility = Notification.VISIBILITY_PRIVATE
     }
 
+    val replyChannel = NotificationChannel(
+      CHANNEL_REPLY,
+      "Meridian 助手回复",
+      NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+      description = "离开 Meridian 前台时，以横幅与展开卡片展示助手的最终文字回复"
+      setSound(null, null)
+      enableVibration(false)
+      setShowBadge(true)
+      lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+    }
+
     nm.createNotificationChannel(liveChannel)
     nm.createNotificationChannel(approvalChannel)
+    nm.createNotificationChannel(replyChannel)
   }
 
   fun canPostNotifications(context: Context): Boolean {
@@ -417,6 +432,56 @@ object LiveUpdateManager {
       currentApprovalId = null
       NotificationManagerCompat.from(context).cancel(ID_APPROVAL_PROMPT)
     }
+  }
+
+  fun showAssistantReply(
+    context: Context,
+    conversationId: String,
+    title: String,
+    reply: String,
+  ) {
+    if (reply.isBlank()) return
+    // When Meridian is already visible in foreground, the chat transcript shows
+    // the reply directly; only post the banner when the user is in another app.
+    if (LiveInteractionStore.isMainActivityForeground) return
+    if (!canPostNotifications(context)) return
+    ensureChannels(context)
+
+    val openIntent = Intent(context, cn.yuxiaoqiu.meridian.MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+        Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val openPendingIntent = PendingIntent.getActivity(
+      context,
+      ("reply_open:$conversationId").hashCode(),
+      openIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    val publicVersion = NotificationCompat.Builder(context, CHANNEL_REPLY)
+      .setSmallIcon(R.drawable.ic_stat_meridian)
+      .setColor(COLOR_YUERCHU_ACCENT)
+      .setContentTitle("Meridian")
+      .setContentText("收到一条新回复")
+      .build()
+
+    val notification = NotificationCompat.Builder(context, CHANNEL_REPLY)
+      .setSmallIcon(R.drawable.ic_stat_meridian)
+      .setColor(COLOR_YUERCHU_ACCENT)
+      .setContentTitle(title)
+      .setContentText(reply)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(reply))
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setPublicVersion(publicVersion)
+      .setAutoCancel(true)
+      .setSilent(true)
+      .setContentIntent(openPendingIntent)
+      .build()
+
+    NotificationManagerCompat.from(context).notify(ID_ASSISTANT_REPLY, notification)
   }
 
   fun endLiveSession(context: Context) {

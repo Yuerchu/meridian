@@ -7,6 +7,8 @@ mod android_bridge;
 mod android_runtime;
 mod character;
 mod commands;
+#[cfg(not(target_os = "android"))]
+mod desktop_voice_assist;
 /// Installed font families for the settings picker. DirectWrite on Windows,
 /// a directory walk everywhere else.
 mod fonts;
@@ -19,6 +21,9 @@ mod platform;
 #[cfg(not(target_os = "android"))]
 mod remote;
 mod voice_assist;
+mod windows_hotkey;
+mod windows_hud;
+mod windows_pointer_overlay;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -317,11 +322,22 @@ pub fn run() {
                 });
             }
 
+            #[cfg(not(target_os = "android"))]
+            {
+                desktop_voice_assist::boot(app.handle().clone(), services.clone());
+            }
+
             #[cfg(desktop)]
             {
+                let voice_i = MenuItem::with_id(app, "voice_assist", "语音助手（持续对话）", true, None::<&str>)?;
                 let show_i = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
                 let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-                let menu = MenuBuilder::new(app).item(&show_i).separator().item(&quit_i).build()?;
+                let menu = MenuBuilder::new(app)
+                    .item(&voice_i)
+                    .item(&show_i)
+                    .separator()
+                    .item(&quit_i)
+                    .build()?;
 
                 TrayIconBuilder::with_id("main-tray")
                     .icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?)
@@ -329,6 +345,23 @@ pub fn run() {
                     .menu(&menu)
                     .show_menu_on_left_click(false)
                     .on_menu_event(|app, event| match event.id.as_ref() {
+                        "voice_assist" => {
+                            let app_handle = app.clone();
+                            let services = app.services();
+                            tauri::async_runtime::spawn(async move {
+                                let cur = desktop_voice_assist::current_hud_state().mode;
+                                if cur == desktop_voice_assist::VoiceAssistMode::Continuous {
+                                    desktop_voice_assist::stop_session(&app_handle, &services, false);
+                                } else {
+                                    let _ = desktop_voice_assist::start_session(
+                                        app_handle,
+                                        services,
+                                        desktop_voice_assist::VoiceAssistMode::Continuous,
+                                    )
+                                    .await;
+                                }
+                            });
+                        }
                         "show" => {
                             if let Some(w) = app.get_webview_window("main") {
                                 let _ = w.show();

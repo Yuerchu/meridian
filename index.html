@@ -29,6 +29,14 @@
     <script>
       ;(function () {
         try {
+          var tauriLabel =
+            window.__TAURI_INTERNALS__ &&
+            window.__TAURI_INTERNALS__.metadata &&
+            window.__TAURI_INTERNALS__.metadata.currentWindow &&
+            window.__TAURI_INTERNALS__.metadata.currentWindow.label
+          if (tauriLabel === 'voice-assist-hud' || window.location.hash === '#voice-assist-hud') {
+            document.documentElement.dataset.voiceHud = 'true'
+          }
           var stored = localStorage.getItem('meridian-theme')
           if (stored === null) {
             var legacy = localStorage.getItem('heroui-theme')
@@ -85,6 +93,11 @@
       }
       html[data-theme='dark'] {
         background-color: oklch(14.5% 0 0);
+      }
+      html[data-voice-hud='true'],
+      html[data-voice-hud='true'] body,
+      html[data-voice-hud='true'] #root {
+        background-color: transparent;
       }
     </style>
   </head>
