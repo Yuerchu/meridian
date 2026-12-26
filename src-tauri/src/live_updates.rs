@@ -173,7 +173,14 @@ pub(crate) struct ApprovalPromptUpdate {
 pub(crate) enum LiveEffect {
     UpdateStatus(LiveStatusUpdate),
     ShowApproval(ApprovalPromptUpdate),
-    DismissApproval { approval_id: String },
+    DismissApproval {
+        approval_id: String,
+    },
+    ShowReply {
+        conversation_id: String,
+        title: String,
+        reply: String,
+    },
     EndSession,
 }
 
@@ -186,6 +193,7 @@ struct ActiveConversation {
     last_tool_effect: Option<Effect>,
     pending_approvals: HashSet<String>,
     last_stream_emit: Option<Instant>,
+    reply_text: String,
 }
 
 #[derive(Debug, Default)]
@@ -238,11 +246,13 @@ impl LiveUpdateTracker {
                         last_tool_effect: None,
                         pending_approvals: HashSet::new(),
                         last_stream_emit: None,
+                        reply_text: String::new(),
                     });
                 entry.turn_id = turn_id.clone();
                 entry.phase = LivePhase::Starting;
                 entry.step_index = entry.step_index.saturating_add(1);
                 entry.last_stream_emit = Some(now);
+                entry.reply_text.clear();
                 self.focus_conversation = Some(conversation_id.clone());
                 vec![LiveEffect::UpdateStatus(LiveStatusUpdate {
                     conversation_id: conversation_id.clone(),
@@ -280,22 +290,43 @@ impl LiveUpdateTracker {
                     step_index: entry.step_index,
                 })]
             }
-            ChatStreamEvent::Text { conversation_id, .. } => {
+            ChatStreamEvent::Text {
+                conversation_id,
+                content,
+                ..
+            } => {
                 let Some(entry) = self.active.get_mut(conversation_id) else {
                     return Vec::new();
                 };
-                if entry.phase == LivePhase::Responding || entry.phase.is_waiting() {
+                if entry.reply_text.chars().count() < 1200 {
+                    entry.reply_text.push_str(content);
+                }
+                if entry.phase.is_waiting() {
+                    return Vec::new();
+                }
+                let entering_responding = entry.phase != LivePhase::Responding;
+                let throttled = !entering_responding
+                    && entry
+                        .last_stream_emit
+                        .is_some_and(|prev| now.saturating_duration_since(prev) < STREAM_THROTTLE);
+                if throttled {
                     return Vec::new();
                 }
                 entry.phase = LivePhase::Responding;
                 entry.last_stream_emit = Some(now);
                 self.focus_conversation = Some(conversation_id.clone());
+                let preview = entry.reply_text.trim();
+                let detail = if preview.is_empty() {
+                    "正在生成回答…".into()
+                } else {
+                    truncate_chars(preview, 120)
+                };
                 vec![LiveEffect::UpdateStatus(LiveStatusUpdate {
                     conversation_id: conversation_id.clone(),
                     phase: LivePhase::Responding,
                     short_text: clamp_short_text("回复中"),
                     title: "Meridian · 正在回复".into(),
-                    detail: "正在生成回答…".into(),
+                    detail,
                     step_index: entry.step_index,
                 })]
             }
@@ -573,6 +604,7 @@ impl LiveUpdateTracker {
             ChatStreamEvent::Stop {
                 conversation_id,
                 turn_id,
+                reason,
                 ..
             } => {
                 #[cfg(not(any(target_os = "android", test)))]
@@ -580,6 +612,7 @@ impl LiveUpdateTracker {
                 #[cfg(any(target_os = "android", test))]
                 crate::commands::approval_adapter::clear_turn_yolo(turn_id);
                 let mut effects = Vec::new();
+                let mut completed_reply: Option<String> = None;
                 if let Some(removed) = self.active.remove(conversation_id) {
                     #[cfg(any(target_os = "android", test))]
                     crate::commands::approval_adapter::clear_turn_yolo(&removed.turn_id);
@@ -588,6 +621,23 @@ impl LiveUpdateTracker {
                         self.pending_prompts.retain(|p| p.approval_id != id);
                         effects.push(LiveEffect::DismissApproval { approval_id: id });
                     }
+                    let trimmed = removed.reply_text.trim();
+                    if !trimmed.is_empty()
+                        && !matches!(
+                            reason,
+                            meridian_core::events::ChatStopReason::Cancelled
+                                | meridian_core::events::ChatStopReason::Error
+                        )
+                    {
+                        completed_reply = Some(truncate_chars(trimmed, 500));
+                    }
+                }
+                if let Some(reply) = completed_reply {
+                    effects.push(LiveEffect::ShowReply {
+                        conversation_id: conversation_id.clone(),
+                        title: "Meridian 回复".into(),
+                        reply,
+                    });
                 }
                 if self.focus_conversation.as_deref() == Some(conversation_id.as_str()) {
                     self.focus_conversation = self.active.keys().next().cloned();
@@ -1217,6 +1267,11 @@ fn dispatch_effects(effects: Vec<LiveEffect>) {
             LiveEffect::UpdateStatus(status) => android_jni::update_live_status(&status),
             LiveEffect::ShowApproval(prompt) => android_jni::show_approval_prompt(&prompt),
             LiveEffect::DismissApproval { approval_id } => android_jni::dismiss_approval_prompt(&approval_id),
+            LiveEffect::ShowReply {
+                conversation_id,
+                title,
+                reply,
+            } => android_jni::show_assistant_reply(&conversation_id, &title, &reply),
             LiveEffect::EndSession => android_jni::end_live_session(),
         };
         if let Err(err) = res {
@@ -1314,6 +1369,27 @@ mod android_jni {
                 "dismissApprovalPrompt",
                 "(Landroid/content/Context;Ljava/lang/String;)V",
                 &[JValue::Object(context), JValue::Object(&id)],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub(super) fn show_assistant_reply(conversation_id: &str, title: &str, reply: &str) -> Result<(), String> {
+        with_env(|env, context| {
+            let cls = bridge_class(env, context)?;
+            let conv = env.new_string(conversation_id)?;
+            let jtitle = env.new_string(title)?;
+            let jreply = env.new_string(reply)?;
+            env.call_static_method(
+                &cls,
+                "showAssistantReply",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                &[
+                    JValue::Object(context),
+                    JValue::Object(&conv),
+                    JValue::Object(&jtitle),
+                    JValue::Object(&jreply),
+                ],
             )?;
             Ok(())
         })

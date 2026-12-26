@@ -2306,6 +2306,71 @@ export interface VoiceModelImportRequest {
   archive_path: string
 }
 
+export type VoiceAssistPttKey = 'right_alt' | 'right_ctrl' | 'f9' | 'disabled'
+export type VoiceAssistToggleShortcut = 'ctrl_shift_space' | 'alt_shift_space' | 'double_tap_only' | 'disabled'
+export type ComputerUseExecutionMode = 'background' | 'foreground'
+export type VoiceAssistSessionMode = 'idle' | 'ptt' | 'continuous'
+
+export interface VoiceAssistConfigInfoResponse {
+  enabled: boolean
+  ptt_key: VoiceAssistPttKey
+  toggle_shortcut: VoiceAssistToggleShortcut
+  double_tap_toggle: boolean
+  barge_in_enabled: boolean
+  execution_mode: ComputerUseExecutionMode
+  pointer_feedback: boolean
+}
+
+export interface VoiceAssistConfigUpdateRequest {
+  enabled: boolean
+  ptt_key: VoiceAssistPttKey
+  toggle_shortcut: VoiceAssistToggleShortcut
+  double_tap_toggle: boolean
+  barge_in_enabled: boolean
+  execution_mode: ComputerUseExecutionMode
+  pointer_feedback: boolean
+}
+
+export interface VoiceAssistPendingApprovalInfoResponse {
+  approval_id: string
+  tool_name: string
+  summary: string
+  target_label: string | null
+}
+
+export interface VoiceAssistHudStateResponse {
+  visible: boolean
+  mode: VoiceAssistSessionMode
+  phase: string
+  status_text: string
+  partial_transcript: string
+  final_transcript: string
+  assistant_reply: string
+  speaking: boolean
+  peak: number
+  conversation_id: string | null
+  execution_mode: ComputerUseExecutionMode
+  target_window: string | null
+  error: string | null
+  pending_approval: VoiceAssistPendingApprovalInfoResponse | null
+}
+
+export interface VoiceAssistStartRequest {
+  mode: VoiceAssistSessionMode
+}
+
+export interface VoiceAssistStopRequest {
+  cancel_turn: boolean
+}
+
+export interface VoiceAssistTextSubmitRequest {
+  text: string
+}
+
+export interface VoiceAssistHudFocusableRequest {
+  focusable: boolean
+}
+
 export interface VoiceProbeEchoRequest {
   sample_rate: number
   pcm: string

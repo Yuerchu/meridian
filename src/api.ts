@@ -298,6 +298,13 @@ import type {
   UserCommandResultReadRequest,
   UserCommandResultResponse,
   UserCommandRunRequest,
+  VoiceAssistConfigInfoResponse,
+  VoiceAssistConfigUpdateRequest,
+  VoiceAssistHudFocusableRequest,
+  VoiceAssistHudStateResponse,
+  VoiceAssistStartRequest,
+  VoiceAssistStopRequest,
+  VoiceAssistTextSubmitRequest,
   VoiceModelDownloadRequest,
   VoiceModelImportRequest,
   VoiceModelStatusInfoResponse,
@@ -731,6 +738,16 @@ export const api = {
     startRecording: () => invoke<void>('start_voice_recording'),
     stopRecording: () => invoke<VoiceTranscriptResponse>('stop_voice_recording'),
     cancelRecording: () => invoke<void>('cancel_voice_recording'),
+    getAssistConfig: () => invoke<VoiceAssistConfigInfoResponse>('get_voice_assist_config'),
+    setAssistConfig: (request: VoiceAssistConfigUpdateRequest) =>
+      invoke<VoiceAssistConfigInfoResponse>('set_voice_assist_config', { request }),
+    getAssistHudState: () => invoke<VoiceAssistHudStateResponse>('get_voice_assist_hud_state'),
+    startAssist: (request: VoiceAssistStartRequest) => invoke<void>('start_voice_assist', { request }),
+    stopAssist: (request: VoiceAssistStopRequest) => invoke<void>('stop_voice_assist', { request }),
+    submitAssistText: (request: VoiceAssistTextSubmitRequest) => invoke<void>('submit_voice_assist_text', { request }),
+    setAssistHudFocusable: (request: VoiceAssistHudFocusableRequest) =>
+      invoke<void>('set_voice_assist_hud_focusable', { request }),
+    openAssistConversation: () => invoke<void>('open_voice_assist_conversation'),
   },
 
   skills: {

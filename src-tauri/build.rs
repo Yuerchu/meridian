@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 fn main() {
     stage_sherpa_runtime();
     stage_litert_runtime();
+    stage_silero_vad();
     tauri_build::build()
 }
 
@@ -143,6 +144,40 @@ fn stage_litert_runtime() {
             });
         }
     }
+}
+
+/// Mirror `silero_vad.onnx` from Android assets into `src-tauri/resources/` if
+/// not already staged so `tauri.windows.conf.json` always finds the bundled VAD
+/// model during local builds.
+fn stage_silero_vad() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let dest = manifest_dir.join("resources").join("silero_vad.onnx");
+    if dest.is_file() && dest.metadata().is_ok_and(|m| m.len() > 100_000) {
+        return;
+    }
+    let android_src = manifest_dir
+        .join("gen")
+        .join("android")
+        .join("app")
+        .join("src")
+        .join("main")
+        .join("assets")
+        .join("vad")
+        .join("silero_vad.onnx");
+    if android_src.is_file() {
+        let _ = std::fs::create_dir_all(manifest_dir.join("resources"));
+        if let Err(e) = std::fs::copy(&android_src, &dest) {
+            panic!("could not stage {}: {e}", dest.display());
+        }
+        return;
+    }
+    panic!(
+        "silero_vad.onnx not found at {}; run `node scripts/fetch-silero-vad.mjs` before building",
+        dest.display()
+    );
 }
 
 fn is_current(from: &Path, to: &Path) -> bool {

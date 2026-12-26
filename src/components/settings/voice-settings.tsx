@@ -14,15 +14,31 @@ import { api } from '@/api'
 import { can } from '@/lib/capabilities'
 import type { VoiceModelDownloadEvent } from '@/lib/app-event'
 import { usePlatform } from '@/hooks/use-platform'
-import type { VoiceFilterLevel, VoiceModelStatusInfoResponse } from '@/types'
+import type {
+  ComputerUseExecutionMode,
+  VoiceAssistConfigInfoResponse,
+  VoiceAssistPttKey,
+  VoiceAssistToggleShortcut,
+  VoiceFilterLevel,
+  VoiceModelStatusInfoResponse,
+} from '@/types'
 import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
 import { Select } from '@/components/yuerchu-ui/components/select/select'
 import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/settings-list/settings-list'
+import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
 import { SettingsHeader, SettingsPane } from './primitives'
 import { useConfirm } from '@/hooks/use-confirm'
 import { titleIfTruncated } from '@/lib/truncation'
 
 const FILTER_LEVELS = ['off', 'standard', 'aggressive'] as const
+const PTT_KEYS: readonly VoiceAssistPttKey[] = ['right_alt', 'right_ctrl', 'f9', 'disabled']
+const TOGGLE_SHORTCUTS: readonly VoiceAssistToggleShortcut[] = [
+  'ctrl_shift_space',
+  'alt_shift_space',
+  'double_tap_only',
+  'disabled',
+]
+const EXECUTION_MODES: readonly ComputerUseExecutionMode[] = ['background', 'foreground']
 
 function formatSize(bytes: number, number: Intl.NumberFormat): string {
   return `${number.format(bytes / 1024 / 1024)} MB`
@@ -38,6 +54,8 @@ export function VoiceSettings() {
   const [filterLevel, setFilterLevel] = useState<VoiceFilterLevel>('standard')
   const [mirrorUrl, setMirrorUrl] = useState('')
   const [importing, setImporting] = useState(false)
+  const [assistConfig, setAssistConfig] = useState<VoiceAssistConfigInfoResponse | null>(null)
+  const [assistBusy, setAssistBusy] = useState(false)
   const { confirm, confirmDialog } = useConfirm()
   const sizeNumber = useMemo(
     () => new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language, { maximumFractionDigits: 1 }),
@@ -70,6 +88,14 @@ export function VoiceSettings() {
       .catch((reason) => {
         if (!disposed) setError(String(reason))
       })
+    if (!isAndroid) {
+      void api.voice
+        .getAssistConfig()
+        .then((cfg) => {
+          if (!disposed) setAssistConfig(cfg)
+        })
+        .catch(() => {})
+    }
 
     const unlistenProgress = listen('voice-model-download', (e) => {
       if (!disposed) setProgress(e.payload)
@@ -87,7 +113,7 @@ export function VoiceSettings() {
       unlistenProgress.then((fn) => fn())
       unlistenDone.then((fn) => fn())
     }
-  }, [refreshStatus])
+  }, [isAndroid, refreshStatus])
 
   const handleDownload = async () => {
     setError(null)
@@ -157,6 +183,22 @@ export function VoiceSettings() {
   const persistMirror = () => {
     const value = mirrorUrl.trim() || null
     api.preferences.set({ key: 'voice.download_url', value }).catch((reason) => setError(String(reason)))
+  }
+
+  const updateAssistConfig = async (patch: Partial<VoiceAssistConfigInfoResponse>) => {
+    if (!assistConfig || assistBusy) return
+    const next: VoiceAssistConfigInfoResponse = { ...assistConfig, ...patch }
+    setAssistConfig(next)
+    setAssistBusy(true)
+    setError(null)
+    try {
+      const saved = await api.voice.setAssistConfig(next)
+      setAssistConfig(saved)
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setAssistBusy(false)
+    }
   }
 
   const downloading = progress !== null
@@ -293,6 +335,125 @@ export function VoiceSettings() {
           </div>
         </SettingsRow>
       </SettingsGroup>
+
+      {!isAndroid && assistConfig && (
+        <SettingsGroup heading={t('settings.voice.assist.heading')} headingLevel={3}>
+          <SettingsRow label={t('settings.voice.assist.enable')} description={t('settings.voice.assist.enableHint')}>
+            <Switch
+              aria-label={t('settings.voice.assist.enable')}
+              isSelected={assistConfig.enabled}
+              isDisabled={assistBusy}
+              onChange={(enabled) => void updateAssistConfig({ enabled })}
+            />
+          </SettingsRow>
+          <SettingsRow label={t('settings.voice.assist.pttKey')} description={t('settings.voice.assist.pttKeyHint')}>
+            <div className="m-voice__select">
+              <Select
+                aria-label={t('settings.voice.assist.pttKey')}
+                selectedKey={assistConfig.ptt_key}
+                isDisabled={assistBusy || !assistConfig.enabled}
+                onSelectionChange={(key) => {
+                  if (key != null) void updateAssistConfig({ ptt_key: String(key) as VoiceAssistPttKey })
+                }}
+              >
+                {PTT_KEYS.map((key) => (
+                  <ListBoxItem key={key} id={key} textValue={t(`settings.voice.assist.pttKey.${key}`)}>
+                    {t(`settings.voice.assist.pttKey.${key}`)}
+                  </ListBoxItem>
+                ))}
+              </Select>
+            </div>
+          </SettingsRow>
+          <SettingsRow
+            label={t('settings.voice.assist.doubleTap')}
+            description={t('settings.voice.assist.doubleTapHint')}
+          >
+            <Switch
+              aria-label={t('settings.voice.assist.doubleTap')}
+              isSelected={assistConfig.double_tap_toggle}
+              isDisabled={assistBusy || !assistConfig.enabled || assistConfig.ptt_key === 'disabled'}
+              onChange={(double_tap_toggle) => void updateAssistConfig({ double_tap_toggle })}
+            />
+          </SettingsRow>
+          <SettingsRow
+            label={t('settings.voice.assist.toggleShortcut')}
+            description={t('settings.voice.assist.toggleShortcutHint')}
+          >
+            <div className="m-voice__select">
+              <Select
+                aria-label={t('settings.voice.assist.toggleShortcut')}
+                selectedKey={assistConfig.toggle_shortcut}
+                isDisabled={assistBusy || !assistConfig.enabled}
+                onSelectionChange={(key) => {
+                  if (key != null) {
+                    void updateAssistConfig({ toggle_shortcut: String(key) as VoiceAssistToggleShortcut })
+                  }
+                }}
+              >
+                {TOGGLE_SHORTCUTS.map((key) => (
+                  <ListBoxItem key={key} id={key} textValue={t(`settings.voice.assist.toggleShortcut.${key}`)}>
+                    {t(`settings.voice.assist.toggleShortcut.${key}`)}
+                  </ListBoxItem>
+                ))}
+              </Select>
+            </div>
+          </SettingsRow>
+          <SettingsRow label={t('settings.voice.assist.bargeIn')} description={t('settings.voice.assist.bargeInHint')}>
+            <Switch
+              aria-label={t('settings.voice.assist.bargeIn')}
+              isSelected={assistConfig.barge_in_enabled}
+              isDisabled={assistBusy || !assistConfig.enabled}
+              onChange={(barge_in_enabled) => void updateAssistConfig({ barge_in_enabled })}
+            />
+          </SettingsRow>
+          <SettingsRow
+            label={t('settings.voice.assist.executionMode')}
+            description={t('settings.voice.assist.executionModeHint')}
+          >
+            <div className="m-voice__select">
+              <Select
+                aria-label={t('settings.voice.assist.executionMode')}
+                selectedKey={assistConfig.execution_mode}
+                isDisabled={assistBusy}
+                onSelectionChange={(key) => {
+                  if (key != null) {
+                    void updateAssistConfig({ execution_mode: String(key) as ComputerUseExecutionMode })
+                  }
+                }}
+              >
+                {EXECUTION_MODES.map((mode) => (
+                  <ListBoxItem key={mode} id={mode} textValue={t(`settings.voice.assist.executionMode.${mode}`)}>
+                    {t(`settings.voice.assist.executionMode.${mode}`)}
+                  </ListBoxItem>
+                ))}
+              </Select>
+            </div>
+          </SettingsRow>
+          <SettingsRow
+            label={t('settings.voice.assist.pointerFeedback')}
+            description={t('settings.voice.assist.pointerFeedbackHint')}
+          >
+            <Switch
+              aria-label={t('settings.voice.assist.pointerFeedback')}
+              isSelected={assistConfig.pointer_feedback}
+              isDisabled={assistBusy}
+              onChange={(pointer_feedback) => void updateAssistConfig({ pointer_feedback })}
+            />
+          </SettingsRow>
+          <SettingsRow label={t('settings.voice.assist.testHud')} description={t('settings.voice.assist.testHudHint')}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => {
+                setError(null)
+                void api.voice.startAssist({ mode: 'continuous' }).catch((reason) => setError(String(reason)))
+              }}
+            >
+              {t('settings.voice.assist.testHudAction')}
+            </Button>
+          </SettingsRow>
+        </SettingsGroup>
+      )}
       {confirmDialog}
     </SettingsPane>
   )

@@ -7,6 +7,7 @@ import type {
   SandboxBackend,
   UserCommandEvent,
   UserCommandResultResponse,
+  VoiceAssistHudStateResponse,
 } from '@/types'
 
 export interface ConversationUpdatedEvent {
@@ -131,6 +132,7 @@ export interface AppEventPayloadMap {
   'voice-model-download': VoiceModelDownloadEvent
   'voice-model-download-done': VoiceModelDownloadDoneEvent
   'voice-peak': VoicePeakEvent
+  'voice-assist-state': VoiceAssistHudStateResponse
   'insets-changed': WindowInsetsEvent
   'remote-resync': RemoteResyncEvent
   'plan-review-requested': PlanReviewEvent
@@ -527,6 +529,63 @@ export function parseAcpTerminalAuthEvent(value: unknown): AcpTerminalAuthEvent 
   throw new Error(`unknown acp-terminal-auth event kind: ${String(kind)}`)
 }
 
+export function parseVoiceAssistStateEvent(value: unknown): VoiceAssistHudStateResponse {
+  const event = exactObject(
+    value,
+    [
+      'visible',
+      'mode',
+      'phase',
+      'status_text',
+      'partial_transcript',
+      'final_transcript',
+      'assistant_reply',
+      'speaking',
+      'peak',
+      'conversation_id',
+      'execution_mode',
+      'target_window',
+      'error',
+      'pending_approval',
+    ],
+    'voice-assist-state payload',
+  )
+  let pending_approval: VoiceAssistHudStateResponse['pending_approval'] = null
+  if (event.pending_approval !== null) {
+    const p = exactObject(
+      event.pending_approval,
+      ['approval_id', 'tool_name', 'summary', 'target_label'],
+      'voice-assist-state payload.pending_approval',
+    )
+    pending_approval = {
+      approval_id: stringValue(p.approval_id, 'voice-assist-state payload.pending_approval.approval_id'),
+      tool_name: stringValue(p.tool_name, 'voice-assist-state payload.pending_approval.tool_name'),
+      summary: stringValue(p.summary, 'voice-assist-state payload.pending_approval.summary'),
+      target_label: nullableString(p.target_label, 'voice-assist-state payload.pending_approval.target_label'),
+    }
+  }
+  return {
+    visible: booleanValue(event.visible, 'voice-assist-state payload.visible'),
+    mode: enumValue(event.mode, ['idle', 'ptt', 'continuous'] as const, 'voice-assist-state payload.mode'),
+    phase: stringValue(event.phase, 'voice-assist-state payload.phase'),
+    status_text: stringValue(event.status_text, 'voice-assist-state payload.status_text'),
+    partial_transcript: stringValue(event.partial_transcript, 'voice-assist-state payload.partial_transcript'),
+    final_transcript: stringValue(event.final_transcript, 'voice-assist-state payload.final_transcript'),
+    assistant_reply: stringValue(event.assistant_reply, 'voice-assist-state payload.assistant_reply'),
+    speaking: booleanValue(event.speaking, 'voice-assist-state payload.speaking'),
+    peak: nonnegativeFiniteNumber(event.peak, 'voice-assist-state payload.peak'),
+    conversation_id: nullableString(event.conversation_id, 'voice-assist-state payload.conversation_id'),
+    execution_mode: enumValue(
+      event.execution_mode,
+      ['background', 'foreground'] as const,
+      'voice-assist-state payload.execution_mode',
+    ),
+    target_window: nullableString(event.target_window, 'voice-assist-state payload.target_window'),
+    error: nullableString(event.error, 'voice-assist-state payload.error'),
+    pending_approval,
+  }
+}
+
 export function parseCreditsUpdatedEvent(value: unknown): CreditsUpdatedEvent {
   const event = exactObject(
     value,
@@ -575,6 +634,8 @@ export function parseAppEventPayload(channel: string, value: unknown): unknown {
       const event = exactObject(value, ['peak'], 'voice-peak payload')
       return { peak: nonnegativeFiniteNumber(event.peak, 'voice-peak payload.peak') }
     }
+    case 'voice-assist-state':
+      return parseVoiceAssistStateEvent(value)
     case 'insets-changed':
       return parseWindowInsetsEvent(value)
     case 'remote-resync':

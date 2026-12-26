@@ -1,0 +1,176 @@
+/* Non-focus-stealing desktop Voice Assist floating capsule HUD. */
+@layer components {
+  html[data-voice-hud='true'],
+  html[data-voice-hud='true'] body,
+  html[data-voice-hud='true'] #root {
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .m-voice-hud {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    width: 100%;
+    height: 100vh;
+    padding: var(--space-2);
+    background: transparent;
+    user-select: none;
+  }
+
+  .m-voice-hud__approval {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .m-voice-hud__approval-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .m-voice-hud__approval-title {
+    color: var(--text);
+    font: var(--text-label);
+  }
+
+  .m-voice-hud__approval-summary {
+    color: var(--text-secondary);
+    font: var(--text-small);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .m-voice-hud__approval-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  .m-voice-hud__reply {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1_5);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+    user-select: text;
+  }
+
+  .m-voice-hud__reply-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .m-voice-hud__reply-body {
+    position: relative;
+    max-height: 11.5rem;
+    overflow-y: auto;
+    color: var(--text);
+    font: var(--text-small);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .m-voice-hud__capsule {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 3.5rem;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .m-voice-hud__bars {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    height: 1.5rem;
+    padding-inline: var(--space-1);
+    flex-shrink: 0;
+  }
+
+  .m-voice-hud__bar {
+    width: 3px;
+    border-radius: var(--radius-pill);
+    background: var(--text-secondary);
+    transition:
+      height var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .m-voice-hud__bar[data-speaking='true'] {
+    background: var(--accent);
+  }
+
+  .m-voice-hud__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-0_5);
+    min-width: 0;
+    flex: 1;
+  }
+
+  .m-voice-hud__meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1_5);
+    min-width: 0;
+  }
+
+  .m-voice-hud__target {
+    color: var(--text-secondary);
+    font: var(--text-caption);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .m-voice-hud__transcript {
+    color: var(--text);
+    font: var(--text-small);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .m-voice-hud__transcript[data-error='true'] {
+    color: var(--danger-fg);
+  }
+
+  .m-voice-hud__actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+  }
+
+  .m-voice-hud__type-form {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+  }
+
+  .m-voice-hud__type-field {
+    flex: 1;
+    min-width: 0;
+  }
+}

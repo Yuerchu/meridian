@@ -18,6 +18,8 @@ fn decide(app: &tauri::AppHandle, approval_id: &str, decision: ApprovalDecision)
     let entry = waiters.lock().remove(approval_id);
     #[cfg(target_os = "android")]
     crate::live_updates::notify_approval_resolved(approval_id);
+    #[cfg(not(target_os = "android"))]
+    crate::desktop_voice_assist::clear_pending_approval(app, approval_id);
     match entry {
         Some(pending) => {
             // The receiver is gone when the turn stopped waiting between our

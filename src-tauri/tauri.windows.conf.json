@@ -7,7 +7,8 @@
       "resources/litert-lm.dll": "./",
       "resources/dxcompiler.dll": "./",
       "resources/dxil.dll": "./",
-      "resources/litert-lm-LICENSE.txt": "./"
+      "resources/litert-lm-LICENSE.txt": "./",
+      "resources/silero_vad.onnx": "./"
     },
     "windows": {
       "nsis": {

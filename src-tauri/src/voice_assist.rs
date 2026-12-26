@@ -67,6 +67,20 @@ impl AutoReviewTurnOverride {
             ],
         }
     }
+
+    pub fn desktop_voice_assist() -> Self {
+        Self {
+            force_review: true,
+            force_ask_user_on_deny_scopes: vec![DenyAskScope::ComputerUse],
+            policy_addenda: vec![
+                "本次对话由 Windows 桌面全局语音助手触发，用户通过语音实时协同操控电脑。\
+                 对常规浏览、滚动、切窗、打开应用和查看类点击可直接放行；\
+                 涉及付款、下单、发送消息、删除文件/数据、卸载软件、提交表单（submit_enter=true）或无法确认目标控件时，\
+                 请判 deny 交由桌面悬浮确认卡让用户点击确认。"
+                    .to_string(),
+            ],
+        }
+    }
 }
 
 /// Resolve the fixed `"语音助手"` conversation, creating it (and persisting its
@@ -798,6 +812,82 @@ pub mod android_callbacks {
             Ok(())
         });
     }
+}
+
+/// Build the user message payload for a desktop Voice Assist utterance,
+/// attaching a pre-captured JPEG screenshot of the target window plus compact
+/// open-window & installed-app context so Round 1 can act directly in background
+/// or foreground mode without an extra discovery round-trip.
+#[cfg(not(target_os = "android"))]
+#[allow(clippy::too_many_arguments)]
+pub fn build_desktop_assist_user_message(
+    app_data_dir: &std::path::Path,
+    conversation_id: &str,
+    utterance: &str,
+    screenshot_bytes: Option<&[u8]>,
+    target_window: Option<&meridian_core::computer_use::WindowInfo>,
+    open_windows_summary: Option<&str>,
+    matched_apps_summary: Option<&str>,
+    execution_mode: meridian_core::computer_use::ComputerUseMode,
+) -> Result<String, String> {
+    let mut text_block = String::new();
+    text_block.push_str(utterance.trim());
+
+    text_block.push_str("\n\n<voice_assist_desktop_context");
+    text_block.push_str(&format!(" execution_mode=\"{}\"", execution_mode.as_str()));
+    if let Some(win) = target_window {
+        text_block.push_str(&format!(
+            " foreground_hwnd=\"{}\" foreground_process=\"{}\"",
+            win.hwnd,
+            win.process_name.replace('"', "")
+        ));
+    }
+    text_block.push_str(">\n");
+    if execution_mode == meridian_core::computer_use::ComputerUseMode::Background {
+        text_block.push_str(
+            "你正以 Windows 桌面全局语音助手【后台无焦点模式】协助用户：用户可能正在全屏娱乐/工作，请优先在后台操作目标窗口（不要调用 `computer_focus_window`，`computer_click`/`computer_type_text`/`computer_scroll` 默认会走 UIA Patterns / PostMessageW，不移动鼠标、不抢焦点；每个修改操作默认 `capture_after=true` 会自动返回最新窗口截图）。\n",
+        );
+    } else {
+        text_block.push_str(
+            "你正以 Windows 桌面全局语音助手【前台接管模式】协助用户：每个 `computer_click`/`computer_type_text`/`computer_press_key`/`computer_scroll` 默认已自带操作后的窗口截图（`capture_after=true`），操作后请直接根据新截图决策。\n",
+        );
+    }
+    if let Some(win) = target_window {
+        text_block.push_str(&format!(
+            "唤起时前景窗口：hwnd={} | 进程={} | 标题={:?} | 位置=({},{}) {}x{}\n",
+            win.hwnd, win.process_name, win.title, win.x, win.y, win.width, win.height
+        ));
+    }
+    if let Some(wins) = open_windows_summary.filter(|s| !s.trim().is_empty()) {
+        text_block.push_str("当前已打开窗口：\n");
+        text_block.push_str(wins);
+        text_block.push('\n');
+    }
+    if let Some(apps) = matched_apps_summary.filter(|s| !s.trim().is_empty()) {
+        text_block.push_str("与指令匹配的已安装应用（可直接调用 `computer_launch_app`）：");
+        text_block.push_str(apps);
+        text_block.push('\n');
+    }
+    text_block.push_str("</voice_assist_desktop_context>");
+
+    if let Some(bytes) = screenshot_bytes
+        && !bytes.is_empty()
+    {
+        let ext = if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
+            "jpg"
+        } else {
+            "png"
+        };
+        let (dest_path, uri) = meridian_core::files::alloc_dest(app_data_dir, conversation_id, ext)?;
+        std::fs::write(&dest_path, bytes).map_err(|e| format!("failed to persist desktop screenshot: {e}"))?;
+        let parts = serde_json::json!([
+            { "type": "text", "text": text_block },
+            { "type": "image_url", "image_url": { "url": uri } },
+        ]);
+        return Ok(parts.to_string());
+    }
+
+    Ok(text_block)
 }
 
 #[cfg(test)]

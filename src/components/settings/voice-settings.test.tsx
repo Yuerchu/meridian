@@ -17,6 +17,16 @@ vi.mock('@/api', () => ({
   api: {
     voice: {
       getModelStatus: vi.fn(async () => ({ installed: false, size_bytes: 0, path: '' })),
+      getAssistConfig: vi.fn(async () => ({
+        enabled: true,
+        ptt_key: 'right_alt',
+        toggle_shortcut: 'ctrl_shift_space',
+        double_tap_toggle: true,
+        barge_in_enabled: true,
+        execution_mode: 'background',
+        pointer_feedback: true,
+      })),
+      setAssistConfig: vi.fn(async (req) => req),
     },
     preferences: {
       get: vi.fn(async () => ({ value: null })),
@@ -58,5 +68,12 @@ describe('VoiceSettings download progress', () => {
     const ring = await download(100, 125)
     expect(ring).toHaveAttribute('aria-valuenow', '100')
     expect(ring.querySelector('.ui-progress-circle__fill')).toHaveAttribute('stroke-dashoffset', '0')
+  })
+
+  it('renders desktop global voice assistant and background Computer Use settings on Windows', async () => {
+    render(<VoiceSettings />)
+    expect(await screen.findByText(i18n.t('settings.voice.assist.heading'))).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: i18n.t('settings.voice.assist.enable') })).toBeChecked()
+    expect(screen.getByRole('switch', { name: i18n.t('settings.voice.assist.pointerFeedback') })).toBeChecked()
   })
 })
