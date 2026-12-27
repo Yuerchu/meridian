@@ -720,6 +720,41 @@ mod command_contract_tests {
             Some("new-default".to_string())
         );
     }
+
+    #[test]
+    fn queued_turn_inherits_last_assistant_model_on_active_path() {
+        let mut a1 = super::db::sea::ops::message::new_row("m1", "c1", "assistant", "first", 1);
+        a1.provider_id = Some("p-openai".into());
+        a1.model_id = Some("gpt-6.3-astra".into());
+        let u2 = super::db::sea::ops::message::new_row("m2", "c1", "user", "queued follow-up", 2);
+        let path = vec![a1, u2];
+        assert_eq!(
+            super::last_path_assistant_model(&path),
+            Some(("p-openai".to_string(), "gpt-6.3-astra".to_string()))
+        );
+        // Empty provider_id or model_id is ignored rather than overriding with an incomplete pair.
+        let mut incomplete = super::db::sea::ops::message::new_row("m3", "c1", "assistant", "partial", 3);
+        incomplete.provider_id = Some("".into());
+        incomplete.model_id = Some("gpt-6.3-astra".into());
+        assert_eq!(super::last_path_assistant_model(&[incomplete]), None);
+    }
+}
+
+/// The `(provider_id, model_id)` that actually answered last on a conversation's
+/// active branch. Used by backend-initiated turns (queued follow-ups and
+/// background-task wakeups) that carry no explicit composer override so they
+/// continue on the conversation's active model instead of reverting to the
+/// assistant's default.
+fn last_path_assistant_model(path: &[db::entity::message::Model]) -> Option<(String, String)> {
+    path.iter().rev().find_map(|m| {
+        if m.role != "assistant" {
+            return None;
+        }
+        match (m.provider_id.as_deref(), m.model_id.as_deref()) {
+            (Some(pid), Some(mid)) if !pid.is_empty() && !mid.is_empty() => Some((pid.to_string(), mid.to_string())),
+            _ => None,
+        }
+    })
 }
 
 /// The queue's way into an ordinary turn.
@@ -1288,28 +1323,61 @@ async fn chat_inner(
     // pre-turn auto-compaction fires right below.
     let pre_turn_warm_prefix = services.cache_lifecycle.take_warm_prefix(&conversation_id);
 
-    // Resolve provider config (with optional overrides). When the conversation
-    // has no assistant row (for example a native Kanban reviewer started in a
-    // database with no default assistant), `conv.pin_model(None)` had nothing
-    // to rewrite, so fall back to the conversation's pinned `(provider, model)`
-    // pair whenever the caller did not supply explicit overrides.
-    let (effective_provider_override, effective_model_override) = match (
-        provider_override.as_deref(),
-        model_override.as_deref(),
-        assistant.as_ref(),
-        pinned_pair.as_ref(),
-    ) {
-        (None, None, None, Some((p, m))) => (Some(p.as_str()), Some(m.clone())),
-        _ => (provider_override.as_deref(), model_override.clone()),
+    // Resolve provider config (with optional overrides).
+    //
+    // Priority:
+    // 1. Explicit per-turn `(provider_override, model_override)` from the caller.
+    // 2. Conversation's `pinned_pair` when there is no assistant row (e.g. a
+    //    native Kanban reviewer in a DB with no default assistant).
+    // 3. When a queued follow-up (`DesktopTurns::start`) or background wakeup
+    //    (`DesktopTurns::start_unprompted`) starts a turn with no explicit
+    //    model/provider/assistant overrides on an unpinned conversation, inherit
+    //    the `(provider_id, model_id)` that actually answered last on `ctx.path`
+    //    so follow-up turns stay on the active model and keep its prompt cache
+    //    instead of silently reverting to the assistant's default model.
+    // 4. The bound assistant's default provider/model.
+    let inherited_pair =
+        if provider_override.is_none() && model_override.is_none() && assistant_id.is_none() && pinned_pair.is_none() {
+            last_path_assistant_model(&ctx.path)
+        } else {
+            None
+        };
+    let resolved = match inherited_pair {
+        Some((pid, mid)) => match meridian_core::agent::resolve_with_overrides(
+            secrets,
+            &services.db,
+            assistant.as_ref(),
+            Some(mid),
+            Some(&pid),
+        )
+        .await
+        {
+            Ok(resolved) => resolved,
+            Err(_) => {
+                meridian_core::agent::resolve_with_overrides(secrets, &services.db, assistant.as_ref(), None, None)
+                    .await?
+            }
+        },
+        None => {
+            let (effective_provider_override, effective_model_override) = match (
+                provider_override.as_deref(),
+                model_override.as_deref(),
+                assistant.as_ref(),
+                pinned_pair.as_ref(),
+            ) {
+                (None, None, None, Some((p, m))) => (Some(p.as_str()), Some(m.clone())),
+                _ => (provider_override.as_deref(), model_override.clone()),
+            };
+            meridian_core::agent::resolve_with_overrides(
+                secrets,
+                &services.db,
+                assistant.as_ref(),
+                effective_model_override,
+                effective_provider_override,
+            )
+            .await?
+        }
     };
-    let resolved = meridian_core::agent::resolve_with_overrides(
-        secrets,
-        &services.db,
-        assistant.as_ref(),
-        effective_model_override,
-        effective_provider_override,
-    )
-    .await?;
     // Filled in now rather than declared at entry: which model a turn actually
     // used is the first thing a provider error needs explaining.
     tracing::Span::current().record("model", resolved.model.as_str());
