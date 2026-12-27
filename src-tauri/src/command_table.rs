@@ -76,8 +76,9 @@ macro_rules! with_all_commands {
                 request: $crate::commands::secret::SecretDeleteRequest,
             ),
 
-            // Encrypted vault status, Recovery Key reveal/confirmation, and
-            // explicit plaintext DB export (#57): strictly local to the host.
+            // Encrypted vault status, Recovery Key reveal/confirmation, passphrase
+            // lock/unlock/auto-lock policy, Safe Mode recovery, and explicit
+            // plaintext DB export (#57): strictly local to the host.
             local commands::vault => get_vault_status(),
             local commands::vault => read_vault_recovery_key(),
             local commands::vault => complete_vault_recovery_backup(
@@ -85,6 +86,31 @@ macro_rules! with_all_commands {
             ),
             local commands::vault => export_vault_database(
                 request: $crate::commands::vault::VaultDatabaseExportRequest,
+            ),
+            local commands::vault => close_vault_session(),
+            local commands::vault => open_vault_with_passphrase(
+                request: $crate::commands::vault::VaultPassphraseUnlockRequest,
+            ),
+            local commands::vault => set_vault_passphrase(
+                request: $crate::commands::vault::VaultPassphraseSetRequest,
+            ),
+            local commands::vault => update_vault_passphrase(
+                request: $crate::commands::vault::VaultPassphraseChangeRequest,
+            ),
+            local commands::vault => delete_vault_passphrase(
+                request: $crate::commands::vault::VaultPassphraseRemoveRequest,
+            ),
+            local commands::vault => update_vault_lock_policy(
+                request: $crate::commands::vault::VaultLockPolicyUpdateRequest,
+            ),
+            local commands::vault => restore_vault_with_recovery_key(
+                request: $crate::commands::vault::VaultRecoveryUnlockRequest,
+            ),
+            local commands::vault => test_vault_database(
+                request: $crate::commands::vault::VaultVerifyRequest,
+            ),
+            local commands::vault => export_vault_database_with_recovery_key(
+                request: $crate::commands::vault::VaultRecoveryExportRequest,
             ),
 
             async commands::conversation => list_conversations(

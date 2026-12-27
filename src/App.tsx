@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
+import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { AppShell } from '@/components/layout/app-shell'
 import { GlobalAcpAuthHost } from '@/components/acp/acp-auth-dialog'
+import { VaultLockScreen } from '@/components/vault/vault-lock-screen'
 import type { Page, ShellProps } from '@/components/layout/shell-props'
 import { settingsTabLabelKey, type SettingsTab } from '@/components/settings/tabs'
 import { api } from '@/api'
+import { listen } from '@/lib/transport'
+import { wipeSensitiveStores } from '@/lib/vault-reset'
 import { useContextMenuGuard } from '@/hooks/use-context-menu-guard'
 import { useAndroidInsets } from '@/hooks/use-android-insets'
 import { usePlatform } from '@/hooks/use-platform'
@@ -12,7 +17,7 @@ import { useGlobalEventListener } from '@/hooks/use-global-event-listener'
 import { useConversationStore } from '@/stores/conversation-store'
 import { useUndoStore } from '@/stores/undo-store'
 import type { InitialTurnDraft } from '@/components/chat/conversation-draft'
-import type { ConversationInfoResponse } from '@/types'
+import type { ConversationInfoResponse, VaultStatusInfoResponse } from '@/types'
 
 /** How long to wait for a stopped turn to let go of its conversation before
  *  giving up and surfacing the refusal. */
@@ -39,7 +44,7 @@ async function deleteWhenFree(id: string) {
   }
 }
 
-function App() {
+function UnlockedApp() {
   const { t } = useTranslation()
   useContextMenuGuard()
   useGlobalEventListener()
@@ -388,6 +393,99 @@ function App() {
       <GlobalAcpAuthHost />
     </>
   )
+}
+
+function App() {
+  const { t } = useTranslation()
+  const hasVaultApi = typeof api.vault?.getStatus === 'function'
+  const [vaultStatus, setVaultStatus] = useState<VaultStatusInfoResponse | null>(null)
+  const [vaultLoadError, setVaultLoadError] = useState<string | null>(null)
+  const [vaultChecked, setVaultChecked] = useState(!hasVaultApi)
+
+  const refreshVaultStatus = useCallback(async () => {
+    if (!hasVaultApi) {
+      setVaultChecked(true)
+      return
+    }
+    try {
+      const next = await api.vault.getStatus()
+      if (next.session_state !== 'unlocked') {
+        wipeSensitiveStores()
+      }
+      setVaultLoadError(null)
+      setVaultStatus(next)
+    } catch (err: unknown) {
+      setVaultLoadError(String(err))
+    } finally {
+      setVaultChecked(true)
+    }
+  }, [hasVaultApi])
+
+  useEffect(() => {
+    void refreshVaultStatus()
+  }, [refreshVaultStatus])
+
+  useEffect(() => {
+    if (!hasVaultApi) return
+    let active = true
+    const unlistenPromise = listen('vault-state-changed', (event) => {
+      if (!active) return
+      if (event.payload.state !== 'unlocked') {
+        wipeSensitiveStores()
+        setVaultStatus((prev) =>
+          prev
+            ? {
+                ...prev,
+                session_state: event.payload.state,
+                lock_reason: event.payload.lock_reason,
+                recovery_reason: event.payload.recovery_reason,
+              }
+            : prev,
+        )
+      }
+      void refreshVaultStatus()
+    }).catch(() => () => {})
+
+    return () => {
+      active = false
+      void unlistenPromise.then((unlisten) => unlisten())
+    }
+  }, [hasVaultApi, refreshVaultStatus])
+
+  if (!vaultChecked) {
+    return null
+  }
+
+  if (vaultLoadError !== null && vaultStatus === null) {
+    return (
+      <main className="m-vault-screen">
+        <section className="m-vault-screen__card">
+          <Alert tone="danger" shouldAnnounce heading={t('settings.security.loadError')}>
+            {vaultLoadError}
+          </Alert>
+          <div className="m-vault-screen__actions">
+            <Button variant="primary" onPress={() => void refreshVaultStatus()}>
+              {t('common.retry')}
+            </Button>
+          </div>
+        </section>
+      </main>
+    )
+  }
+
+  if (vaultStatus && vaultStatus.session_state !== 'unlocked') {
+    return (
+      <VaultLockScreen
+        status={vaultStatus}
+        onUnlocked={(next) => {
+          setVaultLoadError(null)
+          setVaultStatus(next)
+        }}
+      />
+    )
+  }
+
+  return <UnlockedApp />
 }
 
 export default App

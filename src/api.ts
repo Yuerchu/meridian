@@ -300,9 +300,18 @@ import type {
   UserCommandRunRequest,
   VaultDatabaseExportRequest,
   VaultDatabaseExportResponse,
+  VaultLockPolicyUpdateRequest,
+  VaultPassphraseChangeRequest,
+  VaultPassphraseRemoveRequest,
+  VaultPassphraseSetRequest,
+  VaultPassphraseUnlockRequest,
   VaultRecoveryBackupConfirmRequest,
+  VaultRecoveryExportRequest,
   VaultRecoveryKeyResponse,
+  VaultRecoveryUnlockRequest,
   VaultStatusInfoResponse,
+  VaultVerifyRequest,
+  VaultVerifyResponse,
   VoiceAssistConfigInfoResponse,
   VoiceAssistConfigUpdateRequest,
   VoiceAssistHudFocusableRequest,
@@ -807,5 +816,21 @@ export const api = {
       invoke<VaultStatusInfoResponse>('complete_vault_recovery_backup', { request }),
     exportDatabase: (request: VaultDatabaseExportRequest) =>
       invoke<VaultDatabaseExportResponse>('export_vault_database', { request }),
+    lock: () => invoke<VaultStatusInfoResponse>('close_vault_session'),
+    unlockWithPassphrase: (request: VaultPassphraseUnlockRequest) =>
+      invoke<VaultStatusInfoResponse>('open_vault_with_passphrase', { request }),
+    setPassphrase: (request: VaultPassphraseSetRequest) =>
+      invoke<VaultStatusInfoResponse>('set_vault_passphrase', { request }),
+    changePassphrase: (request: VaultPassphraseChangeRequest) =>
+      invoke<VaultStatusInfoResponse>('update_vault_passphrase', { request }),
+    removePassphrase: (request: VaultPassphraseRemoveRequest) =>
+      invoke<VaultStatusInfoResponse>('delete_vault_passphrase', { request }),
+    updateLockPolicy: (request: VaultLockPolicyUpdateRequest) =>
+      invoke<VaultStatusInfoResponse>('update_vault_lock_policy', { request }),
+    recoverWithRecoveryKey: (request: VaultRecoveryUnlockRequest) =>
+      invoke<VaultStatusInfoResponse>('restore_vault_with_recovery_key', { request }),
+    verifyDatabase: (request: VaultVerifyRequest) => invoke<VaultVerifyResponse>('test_vault_database', { request }),
+    exportDatabaseWithRecoveryKey: (request: VaultRecoveryExportRequest) =>
+      invoke<VaultDatabaseExportResponse>('export_vault_database_with_recovery_key', { request }),
   },
 }

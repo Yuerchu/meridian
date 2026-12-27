@@ -49,4 +49,14 @@
     color: var(--text-secondary);
     font: var(--text-caption);
   }
+
+  .m-security__form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface-muted);
+  }
 }

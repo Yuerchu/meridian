@@ -1,18 +1,26 @@
 import './security-settings.css'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { save } from '@tauri-apps/plugin-dialog'
-import { Check, Copy, Download, Eye, EyeOff } from '@keyline-icons/react/two-tone'
+import { Check, Copy, Download, Eye, EyeOff, ShieldKey } from '@keyline-icons/react/two-tone'
 import { Alert } from '@/components/yuerchu-ui/components/alert/alert'
 import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
+import { ListBoxItem } from '@/components/yuerchu-ui/components/listbox/listbox'
+import { PasswordField } from '@/components/yuerchu-ui/components/password-field/password-field'
+import { Select } from '@/components/yuerchu-ui/components/select/select'
 import { SettingsGroup, SettingsRow } from '@/components/yuerchu-ui/components/settings-list/settings-list'
 import { Skeleton } from '@/components/yuerchu-ui/components/skeleton/skeleton'
+import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
 import { CopyAnnouncement } from '@/components/ui/copy-button'
 import { api } from '@/api'
 import { useCopy } from '@/hooks/use-copy'
 import type { VaultDatabaseExportResponse, VaultRecoveryKeyResponse, VaultStatusInfoResponse } from '@/types'
 import { SettingsHeader, SettingsPane } from './primitives'
+
+type PassphraseFormMode = 'none' | 'enable' | 'change' | 'disable'
+
+const IDLE_TIMEOUT_OPTIONS = ['off', '5', '15', '30', '60'] as const
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -28,8 +36,19 @@ export function SecuritySettings() {
   const [revealing, setRevealing] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [exportResult, setExportResult] = useState<VaultDatabaseExportResponse | null>(null)
+
+  const [passForm, setPassForm] = useState<PassphraseFormMode>('none')
+  const [currentPassphrase, setCurrentPassphrase] = useState('')
+  const [newPassphrase, setNewPassphrase] = useState('')
+  const [confirmPassphrase, setConfirmPassphrase] = useState('')
+  const [enableStartupLock, setEnableStartupLock] = useState(true)
+  const [passBusy, setPassBusy] = useState(false)
+  const [policyBusy, setPolicyBusy] = useState(false)
+  const [locking, setLocking] = useState(false)
+
   const keyCopy = useCopy()
 
   const loadStatus = useCallback(() => {
@@ -43,6 +62,14 @@ export function SecuritySettings() {
   useEffect(() => {
     loadStatus()
   }, [loadStatus])
+
+  const resetPassphraseForm = useCallback(() => {
+    setPassForm('none')
+    setCurrentPassphrase('')
+    setNewPassphrase('')
+    setConfirmPassphrase('')
+    setEnableStartupLock(true)
+  }, [])
 
   const handleToggleReveal = useCallback(async () => {
     if (recovery) {
@@ -96,7 +123,94 @@ export function SecuritySettings() {
     }
   }, [])
 
+  const handleLockNow = useCallback(async () => {
+    setLocking(true)
+    setActionError(null)
+    try {
+      const next = await api.vault.lock()
+      setStatus(next)
+    } catch (err: unknown) {
+      setActionError(String(err))
+    } finally {
+      setLocking(false)
+    }
+  }, [])
+
+  const handlePassphraseSubmit = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault()
+      setActionError(null)
+      setActionSuccess(null)
+      if ((passForm === 'enable' || passForm === 'change') && newPassphrase !== confirmPassphrase) {
+        setActionError(t('vault.passphrase.mismatch'))
+        return
+      }
+      setPassBusy(true)
+      try {
+        let next: VaultStatusInfoResponse
+        if (passForm === 'enable') {
+          next = await api.vault.setPassphrase({
+            new_passphrase: newPassphrase,
+            lock_on_startup: enableStartupLock,
+          })
+          setActionSuccess(t('settings.security.passphraseEnabledMsg'))
+        } else if (passForm === 'change') {
+          next = await api.vault.changePassphrase({
+            current_passphrase: currentPassphrase,
+            new_passphrase: newPassphrase,
+          })
+          setActionSuccess(t('settings.security.passphraseChangedMsg'))
+        } else if (passForm === 'disable') {
+          next = await api.vault.removePassphrase({
+            current_passphrase: currentPassphrase,
+          })
+          setActionSuccess(t('settings.security.passphraseDisabledMsg'))
+        } else {
+          return
+        }
+        setStatus(next)
+        resetPassphraseForm()
+      } catch (err: unknown) {
+        setActionError(String(err))
+      } finally {
+        setPassBusy(false)
+      }
+    },
+    [passForm, currentPassphrase, newPassphrase, confirmPassphrase, enableStartupLock, resetPassphraseForm, t],
+  )
+
+  const handlePolicyPatch = useCallback(
+    async (
+      patch: Partial<{
+        lock_on_startup: boolean
+        idle_lock_minutes: number | null
+        lock_on_suspend_or_screen_lock: boolean
+        defer_idle_lock_during_active_turn: boolean
+      }>,
+    ) => {
+      if (!status) return
+      setPolicyBusy(true)
+      setActionError(null)
+      try {
+        const next = await api.vault.updateLockPolicy({
+          lock_on_startup: patch.lock_on_startup ?? status.lock_on_startup,
+          idle_lock_minutes: patch.idle_lock_minutes !== undefined ? patch.idle_lock_minutes : status.idle_lock_minutes,
+          lock_on_suspend_or_screen_lock: patch.lock_on_suspend_or_screen_lock ?? status.lock_on_suspend_or_screen_lock,
+          defer_idle_lock_during_active_turn:
+            patch.defer_idle_lock_during_active_turn ?? status.defer_idle_lock_during_active_turn,
+        })
+        setStatus(next)
+      } catch (err: unknown) {
+        setActionError(String(err))
+      } finally {
+        setPolicyBusy(false)
+      }
+    },
+    [status],
+  )
+
   const needsBackup = status !== null && status.db_encrypted && status.recovery_key_backed_up_at === null
+  const idleSelectedKey = status?.idle_lock_minutes ? String(status.idle_lock_minutes) : 'off'
 
   return (
     <SettingsPane>
@@ -111,6 +225,12 @@ export function SecuritySettings() {
       {actionError && (
         <Alert tone="danger" shouldAnnounce>
           {actionError}
+        </Alert>
+      )}
+
+      {actionSuccess && (
+        <Alert tone="success" shouldAnnounce>
+          {actionSuccess}
         </Alert>
       )}
 
@@ -161,6 +281,181 @@ export function SecuritySettings() {
             )}
           </SettingsRow>
         </SettingsGroup>
+
+        <SettingsGroup heading={t('settings.security.lockGroup')}>
+          <SettingsRow
+            label={t('settings.security.passphraseLock')}
+            description={
+              status?.passphrase_enabled
+                ? t('settings.security.passphraseLockEnabledDesc')
+                : t('settings.security.passphraseLockDisabledDesc')
+            }
+          >
+            {status === null ? (
+              <Skeleton width="6rem" />
+            ) : status.passphrase_enabled ? (
+              <div className="m-security__actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<ShieldKey />}
+                  isPending={locking}
+                  onPress={() => void handleLockNow()}
+                >
+                  {t('settings.security.lockNow')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    setActionError(null)
+                    setActionSuccess(null)
+                    setPassForm(passForm === 'change' ? 'none' : 'change')
+                  }}
+                >
+                  {t('settings.security.changePassphrase')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => {
+                    setActionError(null)
+                    setActionSuccess(null)
+                    setPassForm(passForm === 'disable' ? 'none' : 'disable')
+                  }}
+                >
+                  {t('settings.security.disablePassphrase')}
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ShieldKey />}
+                onPress={() => {
+                  setActionError(null)
+                  setActionSuccess(null)
+                  setPassForm(passForm === 'enable' ? 'none' : 'enable')
+                }}
+              >
+                {t('settings.security.enablePassphrase')}
+              </Button>
+            )}
+          </SettingsRow>
+
+          {status?.passphrase_enabled && (
+            <>
+              <SettingsRow
+                label={t('settings.security.lockOnStartup')}
+                description={t('settings.security.lockOnStartupDesc')}
+              >
+                <Switch
+                  aria-label={t('settings.security.lockOnStartup')}
+                  isSelected={status.lock_on_startup}
+                  isDisabled={policyBusy}
+                  onChange={(checked) => void handlePolicyPatch({ lock_on_startup: checked })}
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label={t('settings.security.idleAutoLock')}
+                description={t('settings.security.idleAutoLockDesc')}
+              >
+                <Select
+                  aria-label={t('settings.security.idleAutoLock')}
+                  selectedKey={idleSelectedKey}
+                  isDisabled={policyBusy}
+                  onSelectionChange={(key) => {
+                    const raw = String(key)
+                    void handlePolicyPatch({ idle_lock_minutes: raw === 'off' ? null : Number(raw) })
+                  }}
+                >
+                  {IDLE_TIMEOUT_OPTIONS.map((opt) => (
+                    <ListBoxItem key={opt} id={opt}>
+                      {opt === 'off'
+                        ? t('settings.security.idleOff')
+                        : t('settings.security.idleMinutes', { count: Number(opt) })}
+                    </ListBoxItem>
+                  ))}
+                </Select>
+              </SettingsRow>
+
+              <SettingsRow
+                label={t('settings.security.lockOnSleep')}
+                description={t('settings.security.lockOnSleepDesc')}
+              >
+                <Switch
+                  aria-label={t('settings.security.lockOnSleep')}
+                  isSelected={status.lock_on_suspend_or_screen_lock}
+                  isDisabled={policyBusy}
+                  onChange={(checked) => void handlePolicyPatch({ lock_on_suspend_or_screen_lock: checked })}
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label={t('settings.security.deferDuringTurn')}
+                description={t('settings.security.deferDuringTurnDesc')}
+              >
+                <Switch
+                  aria-label={t('settings.security.deferDuringTurn')}
+                  isSelected={status.defer_idle_lock_during_active_turn}
+                  isDisabled={policyBusy}
+                  onChange={(checked) => void handlePolicyPatch({ defer_idle_lock_during_active_turn: checked })}
+                />
+              </SettingsRow>
+            </>
+          )}
+        </SettingsGroup>
+
+        {passForm !== 'none' && (
+          <form className="m-security__form" onSubmit={(e) => void handlePassphraseSubmit(e)}>
+            {(passForm === 'change' || passForm === 'disable') && (
+              <PasswordField
+                label={t('vault.passphrase.currentLabel')}
+                autoComplete="current-password"
+                value={currentPassphrase}
+                onChange={setCurrentPassphrase}
+                isDisabled={passBusy}
+              />
+            )}
+            {(passForm === 'enable' || passForm === 'change') && (
+              <>
+                <PasswordField
+                  label={t('vault.passphrase.newLabel')}
+                  description={t('vault.passphrase.minLengthHint')}
+                  autoComplete="new-password"
+                  value={newPassphrase}
+                  onChange={setNewPassphrase}
+                  isDisabled={passBusy}
+                />
+                <PasswordField
+                  label={t('vault.passphrase.confirmLabel')}
+                  autoComplete="new-password"
+                  value={confirmPassphrase}
+                  onChange={setConfirmPassphrase}
+                  isDisabled={passBusy}
+                />
+              </>
+            )}
+            {passForm === 'enable' && (
+              <Switch isSelected={enableStartupLock} isDisabled={passBusy} onChange={setEnableStartupLock}>
+                {t('settings.security.lockOnStartup')}
+              </Switch>
+            )}
+            <div className="m-security__actions">
+              <Button type="submit" variant="primary" size="sm" isPending={passBusy}>
+                {passForm === 'enable'
+                  ? t('settings.security.confirmEnablePassphrase')
+                  : passForm === 'change'
+                    ? t('settings.security.confirmChangePassphrase')
+                    : t('settings.security.confirmDisablePassphrase')}
+              </Button>
+              <Button variant="ghost" size="sm" isDisabled={passBusy} onPress={resetPassphraseForm}>
+                {t('common.cancel')}
+              </Button>
+            </div>
+          </form>
+        )}
 
         <SettingsGroup heading={t('settings.security.recoveryGroup')}>
           <SettingsRow
