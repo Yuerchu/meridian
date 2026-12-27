@@ -136,6 +136,8 @@ describe('ModelPage', () => {
       supported_cache_ttls: [],
       default_cache_ttl: null,
       default_cache_ttl_secs: null,
+      image_token_estimate: null,
+      file_token_estimate: null,
       supports_remote_compaction: false,
       responses_lite: false,
       deferred_tool_mode: 'none',
@@ -563,6 +565,32 @@ describe('ModelPage', () => {
           profile: expect.objectContaining({
             derived_capabilities: null,
             capability_source: 'manual',
+          }),
+        }),
+      ),
+    )
+  })
+
+  it('saves configurable image and file token estimate overrides', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('button', { name: i18n.t('common.save') })
+    await user.click(screen.getByRole('button', { name: i18n.t('settings.model.capabilities') }))
+
+    const imageInput = await screen.findByLabelText(i18n.t('settings.model.imageTokenEstimate'))
+    const fileInput = screen.getByLabelText(i18n.t('settings.model.fileTokenEstimate'))
+    await user.type(imageInput, '258')
+    await user.type(fileInput, '4096')
+
+    await user.click(screen.getByRole('button', { name: i18n.t('common.save') }))
+    await waitFor(() =>
+      expect(mockApi.modelConfigs.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            capability_overrides: expect.objectContaining({
+              image_token_estimate: 258,
+              file_token_estimate: 4096,
+            }),
           }),
         }),
       ),

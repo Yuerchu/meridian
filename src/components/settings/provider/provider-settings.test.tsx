@@ -684,6 +684,8 @@ describe('ProviderSettings list/detail navigation', () => {
       supported_cache_ttls: [],
       default_cache_ttl: null,
       default_cache_ttl_secs: null,
+      image_token_estimate: null,
+      file_token_estimate: null,
     })
     mockApi.modelConfigs.listProfiles.mockResolvedValue([
       {
@@ -1088,6 +1090,8 @@ describe('ProviderSettings list/detail navigation', () => {
       supported_cache_ttls: [],
       default_cache_ttl: null,
       default_cache_ttl_secs: null,
+      image_token_estimate: null,
+      file_token_estimate: null,
       supports_remote_compaction: false,
       responses_lite: false,
       deferred_tool_mode: 'none',

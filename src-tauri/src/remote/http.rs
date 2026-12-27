@@ -54,14 +54,14 @@ use super::SharedState;
 /// Revision 10 unifies voice recording lifecycle commands across desktop and
 /// Android (retiring `invoke_voice_transcription`) and adds Android default
 /// voice assistant status (`default_assistant_granted` / `default_assistant`).
-pub(crate) const API_REV: u32 = 10;
+pub(crate) const API_REV: u32 = 11;
 
 /// The oldest client this server will talk to.
 ///
 /// Revision 10 adds `default_assistant_granted` to `AndroidPermissionsInfoResponse`
 /// and retires `invoke_voice_transcription`, which older strict-schema clients
 /// would reject.
-pub(crate) const MIN_CLIENT_REV: u32 = 10;
+pub(crate) const MIN_CLIENT_REV: u32 = 11;
 
 pub(crate) fn router(state: Arc<SharedState>) -> Router {
     Router::new()

@@ -40,6 +40,20 @@
        fallback glyph renders invisible inside an empty circle. */
     --ant-color-fill-secondary: var(--surface-muted);
     --ant-color-text-description: var(--text-secondary);
+
+    /* Context window breakdown segment colours, derived from Yuerchu UI's
+       categorical series and status tokens so both light and dark themes stay
+       legible without hardcoding raw palette literals. */
+    --ctx-seg-messages: var(--series-1);
+    --ctx-seg-system-prompt: var(--series-2);
+    --ctx-seg-system-tools: var(--series-3);
+    --ctx-seg-sub-agents: var(--series-4);
+    --ctx-seg-skills: color-mix(in srgb, var(--series-2) 45%, var(--text-secondary));
+    --ctx-seg-plugins: color-mix(in srgb, var(--series-4) 70%, var(--series-1));
+    --ctx-seg-rules: var(--text-secondary);
+    --ctx-seg-free: var(--border-strong);
+    --ctx-seg-cache-hit: var(--accent);
+    --ctx-seg-cache-miss: var(--warning-fg);
   }
 }
 

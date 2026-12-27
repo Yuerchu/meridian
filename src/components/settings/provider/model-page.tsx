@@ -313,6 +313,8 @@ function ModelConfigEditor({
   const [capResponsesLite, setCapResponsesLite] = useState<Tri>('auto')
   const [deferredToolMode, setDeferredToolMode] = useState<DeferredToolModeSelection>(AUTO_DEFERRED_TOOL_MODE)
   const [interleavedField, setInterleavedField] = useState<InterleavedSelection>(AUTO_INTERLEAVED)
+  const [imageTokenEstimate, setImageTokenEstimate] = useState('')
+  const [fileTokenEstimate, setFileTokenEstimate] = useState('')
   const [dirty, setDirty] = useState(false)
   // Which description this model is pointed at, and what it is called. A null
   // id is a new one; picking an existing one is the whole point of the split,
@@ -440,6 +442,8 @@ function ModelConfigEditor({
             ? NONE_INTERLEAVED
             : patch.interleaved_reasoning_field,
       )
+      setImageTokenEstimate(patch.image_token_estimate != null ? String(patch.image_token_estimate) : '')
+      setFileTokenEstimate(patch.file_token_estimate != null ? String(patch.file_token_estimate) : '')
     },
     [caps],
   )
@@ -561,6 +565,12 @@ function ModelConfigEditor({
     if (interleavedField === AUTO_INTERLEAVED) delete next.interleaved_reasoning_field
     else if (interleavedField === NONE_INTERLEAVED) next.interleaved_reasoning_field = null
     else next.interleaved_reasoning_field = interleavedField
+    const parsedImgTokens = parseTokenCount(imageTokenEstimate)
+    if (imageTokenEstimate.trim() === '') delete next.image_token_estimate
+    else if (parsedImgTokens !== undefined) next.image_token_estimate = parsedImgTokens
+    const parsedFileTokens = parseTokenCount(fileTokenEstimate)
+    if (fileTokenEstimate.trim() === '') delete next.file_token_estimate
+    else if (parsedFileTokens !== undefined) next.file_token_estimate = parsedFileTokens
     return Object.keys(next).length > 0 ? next : null
   }
 
@@ -583,6 +593,8 @@ function ModelConfigEditor({
     setCapResponsesLite('auto')
     setDeferredToolMode(AUTO_DEFERRED_TOOL_MODE)
     setInterleavedField(AUTO_INTERLEAVED)
+    setImageTokenEstimate('')
+    setFileTokenEstimate('')
     if (caps) {
       setEfforts(EFFORT_LADDER.filter((e) => caps.supported_efforts.includes(e)))
       setMimes([...(caps.readable_mime_types ?? [])])
@@ -657,6 +669,17 @@ function ModelConfigEditor({
           return
         }
         limits[field] = value
+      }
+      for (const [raw, label] of [
+        [imageTokenEstimate, t('settings.model.imageTokenEstimate')],
+        [fileTokenEstimate, t('settings.model.fileTokenEstimate')],
+      ] as const) {
+        if (raw.trim() !== '' && parseTokenCount(raw) === undefined) {
+          setPriceError(t('settings.model.limitInvalidError', { field: label }))
+          setInvalidPrices(new Set())
+          setInvalidLimits(new Set())
+          return
+        }
       }
     }
     if (localInfo !== null && typeof limits.contextWindow === 'number') {
@@ -1420,6 +1443,30 @@ function ModelConfigEditor({
                 size="sm"
               />
             </SettingsRow>
+            <TextField
+              label={t('settings.model.imageTokenEstimate')}
+              description={t('settings.model.imageTokenEstimateHint')}
+              name={`modelImageTokenEstimate-${modelId}`}
+              inputMode="numeric"
+              value={imageTokenEstimate}
+              placeholder={String(caps?.image_token_estimate ?? 1600)}
+              onChange={(next) => {
+                setImageTokenEstimate(next)
+                setDirty(true)
+              }}
+            />
+            <TextField
+              label={t('settings.model.fileTokenEstimate')}
+              description={t('settings.model.fileTokenEstimateHint')}
+              name={`modelFileTokenEstimate-${modelId}`}
+              inputMode="numeric"
+              value={fileTokenEstimate}
+              placeholder={String(caps?.file_token_estimate ?? 8000)}
+              onChange={(next) => {
+                setFileTokenEstimate(next)
+                setDirty(true)
+              }}
+            />
             <CheckboxGroup
               data-slot="supported-cache-ttls"
               label={t('settings.model.supportedCacheTtls')}

@@ -25,6 +25,18 @@ function info(over: Partial<ContextInfoResponse> = {}): ContextInfoResponse {
     message_count: 3,
     model: 'm1',
     agent_kind: null,
+    breakdown: {
+      messages: 1000,
+      messages_detail: { user: 400, assistant: 400, tool: 200, media: 0, summary: 0 },
+      system_prompt: 200,
+      system_tools: 0,
+      sub_agents: 0,
+      skills: 0,
+      plugins: 0,
+      rules: 0,
+      free: 62_800,
+    },
+    last_turn_cache: null,
     ...over,
   }
 }

@@ -6,10 +6,10 @@ use crate::commands::model_config::RequiredNullable;
 use meridian_core::agent::engine;
 use meridian_core::agent::turn_record;
 use meridian_core::agent::{
-    CompactCircuitBreaker, TokenBudget, build_file_access, build_messages_with_context_items, do_compact,
-    file_access_prompt, instruction_budget, load_project_instructions, persist_todo_injection, persisted_user_message,
-    plan_todo_injection, resolve_file_uris_in_messages, resolve_sticker_parts_in_messages, trailing_with_memory,
-    trim_to_context_limit,
+    CompactCircuitBreaker, CompactOptions, TokenBudget, build_file_access, build_messages_with_context_items,
+    do_compact_with_options, file_access_prompt, instruction_budget, load_project_instructions, persist_todo_injection,
+    persisted_user_message, plan_todo_injection, resolve_file_uris_in_messages, resolve_sticker_parts_in_messages,
+    trailing_with_memory, trim_to_context_limit,
 };
 use meridian_core::db;
 use meridian_core::db::entity::assistant;
@@ -1284,8 +1284,9 @@ async fn chat_inner(
     let mut stored_context_items = load_message_context_items(&services.db, &ctx).await?;
 
     // Cancel any pending idle warm / expiry compaction timer before this turn
-    // touches the conversation.
-    services.cache_lifecycle.cancel(&conversation_id);
+    // touches the conversation, keeping the warm prefix snapshot in case
+    // pre-turn auto-compaction fires right below.
+    let pre_turn_warm_prefix = services.cache_lifecycle.take_warm_prefix(&conversation_id);
 
     // Resolve provider config (with optional overrides). When the conversation
     // has no assistant row (for example a native Kanban reviewer started in a
@@ -1577,13 +1578,15 @@ async fn chat_inner(
     let context_limit = turn_params.context_limit;
     let max_output = turn_params.max_output;
     let model_config = turn_params.model_config;
-    let mut budget = TokenBudget::new(
+    let mut budget = TokenBudget::new_with_caps(
         &resolved.provider_type,
         &model,
+        &turn_params.caps,
         context_limit,
         max_output,
         turn_params.compact_threshold,
     );
+    budget.set_tools_tokens(&tool_defs);
 
     // The backend resolves the token again to validate the structured copy.
     // This ensures a stale or forged DTO cannot attach a path the message did
@@ -1753,13 +1756,17 @@ async fn chat_inner(
                 &turn_id,
                 TurnPhase::Compacting,
                 None,
-                Box::pin(do_compact(
+                Box::pin(do_compact_with_options(
                     &services.db,
                     secrets,
                     &conversation_id,
                     assistant.as_ref(),
                     keep_recent,
-                    None,
+                    CompactOptions {
+                        custom_instructions: None,
+                        warm_prefix: pre_turn_warm_prefix,
+                        cancel: Some(&cancel),
+                    },
                 )),
             )
             .await;
@@ -2314,24 +2321,38 @@ async fn chat_inner(
 
     if stop_reason == ChatStopReason::EndTurn
         && clear_context_plan.is_none()
-        && let (Some(ttl), Some(snapshot)) = (cache_ttl_duration, last_round)
+        && let Some(snapshot) = last_round
     {
-        let seed = meridian_core::agent::cache_lifecycle::IdleCacheSeed::from_turn(
-            assistant.as_ref(),
-            resolved_compact_threshold,
+        services.cache_lifecycle.record_warm_prefix(
             conversation_id.clone(),
-            turn_id.clone(),
-            Arc::clone(&provider),
-            Some(resolved.provider_id.clone()),
-            Some(resolved.provider_name.clone()),
-            model.clone(),
-            base_prices,
-            ttl,
-            keep_recent,
-            context_limit,
-            snapshot,
+            meridian_core::agent::cache_lifecycle::WarmPrefixRecord {
+                provider: Arc::clone(&provider),
+                provider_id: Some(resolved.provider_id.clone()),
+                provider_name: Some(resolved.provider_name.clone()),
+                model_id: model.clone(),
+                keep_recent,
+                context_limit,
+                snapshot: snapshot.clone(),
+            },
         );
-        services.cache_lifecycle.arm(services.clone(), seed);
+        if let Some(ttl) = cache_ttl_duration {
+            let seed = meridian_core::agent::cache_lifecycle::IdleCacheSeed::from_turn(
+                assistant.as_ref(),
+                resolved_compact_threshold,
+                conversation_id.clone(),
+                turn_id.clone(),
+                Arc::clone(&provider),
+                Some(resolved.provider_id.clone()),
+                Some(resolved.provider_name.clone()),
+                model.clone(),
+                base_prices,
+                ttl,
+                keep_recent,
+                context_limit,
+                snapshot,
+            );
+            services.cache_lifecycle.arm(services.clone(), seed);
+        }
     }
 
     let clear_context_follow_up = clear_context_plan.map(|clear_plan| ClearContextFollowUp {

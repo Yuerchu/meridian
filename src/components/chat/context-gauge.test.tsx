@@ -96,6 +96,52 @@ describe('ContextGauge', () => {
     )
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('renders categorized breakdown, expandable message sub-rows, and cache reuse bar', async () => {
+    const user = userEvent.setup()
+    render(
+      <ContextGauge
+        context={{
+          status: 'ready',
+          reading: reading({
+            estimatedTokens: 100_000,
+            contextLimit: 200_000,
+            breakdown: {
+              messages: 80_000,
+              messages_detail: { user: 10_000, assistant: 40_000, tool: 25_000, media: 5_000, summary: 0 },
+              system_prompt: 5_000,
+              system_tools: 10_000,
+              sub_agents: 2_000,
+              skills: 1_500,
+              plugins: 1_000,
+              rules: 500,
+              free: 100_000,
+            },
+            lastTurnCache: {
+              input_tokens: 100_000,
+              cache_read_tokens: 95_000,
+              uncached_input_tokens: 5_000,
+            },
+          }),
+          retry: () => {},
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('button'))
+    expect(await screen.findByText('50.0%')).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('chat.context.category.systemTools'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('chat.context.category.plugins'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('chat.context.cacheReused'))).toBeInTheDocument()
+    expect(screen.getByText('95.0%')).toBeInTheDocument()
+
+    // Expand messages sub-breakdown
+    const toggle = screen.getByRole('button', { name: new RegExp(i18n.t('chat.context.category.messages')) })
+    expect(screen.queryByText(i18n.t('chat.context.category.messagesMedia'))).toBeNull()
+    await user.click(toggle)
+    expect(await screen.findByText(i18n.t('chat.context.category.messagesMedia'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('chat.context.category.messagesTool'))).toBeInTheDocument()
+  })
 })
 
 describe('ContextGauge in the status tab', () => {

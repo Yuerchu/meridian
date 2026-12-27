@@ -140,6 +140,8 @@ const capabilities: ProviderCapabilitiesInfoResponse = {
   supported_cache_ttls: [],
   default_cache_ttl: null,
   default_cache_ttl_secs: null,
+  image_token_estimate: null,
+  file_token_estimate: null,
 }
 
 const draft: DraftTurnSettings = {
@@ -186,7 +188,7 @@ describe('useTurnSettings draft mode', () => {
     mocks.setConversationReasoningPrefs.mockResolvedValue(undefined)
     mocks.setConversationMode.mockResolvedValue(undefined)
     mocks.setConversationAcceptEdits.mockResolvedValue(undefined)
-    useConversationStore.setState({ conversations: [] })
+    useConversationStore.setState({ conversations: [], sessions: {} })
   })
 
   it('keeps the initial first-turn selection after the catalog loads', async () => {
@@ -290,5 +292,72 @@ describe('useTurnSettings draft mode', () => {
       ),
     )
     expect(result.current.capabilities).toBeNull()
+  })
+
+  it('restores the active path last assistant model when reopening a conversation', async () => {
+    const persisted = conversation({ id: 'conversation-history', assistant_id: 'assistant-default' })
+    useConversationStore.setState({
+      conversations: [persisted],
+      sessions: {},
+    })
+    const { result } = renderHook(() => useTurnSettings(persisted.id))
+    await waitFor(() => expect(result.current.selectedModelId).toBe('model-default'))
+
+    // Simulate loadMessages completing with replies produced by a different model.
+    act(() => {
+      useConversationStore.setState({
+        sessions: {
+          [persisted.id]: {
+            ...useConversationStore.getState().sessions[persisted.id],
+            messages: [
+              {
+                id: 'm1',
+                conversation_id: persisted.id,
+                role: 'assistant',
+                content: 'hi',
+                provider_id: 'provider-draft',
+                model_id: 'gpt-6.3-astra',
+              } as never,
+            ],
+          } as never,
+        },
+      })
+    })
+
+    await waitFor(() => expect(result.current.selectedModelId).toBe('gpt-6.3-astra'))
+    expect(result.current.selectedProviderId).toBe('provider-draft')
+
+    // A manual model switch is never overwritten by subsequent message updates.
+    act(() => {
+      result.current.onSelectModel('model-default', 'provider-default')
+    })
+    expect(result.current.selectedModelId).toBe('model-default')
+    expect(result.current.selectedProviderId).toBe('provider-default')
+  })
+
+  it('falls back to assistant default when the historical provider is disabled or gone', async () => {
+    const persisted = conversation({ id: 'conversation-stale-provider', assistant_id: 'assistant-default' })
+    useConversationStore.setState({
+      conversations: [persisted],
+      sessions: {
+        [persisted.id]: {
+          messages: [
+            {
+              id: 'm1',
+              conversation_id: persisted.id,
+              role: 'assistant',
+              content: 'hi',
+              provider_id: 'deleted-provider',
+              model_id: 'old-model',
+            } as never,
+          ],
+        } as never,
+      },
+    })
+    const { result } = renderHook(() => useTurnSettings(persisted.id))
+    await waitFor(() => expect(result.current.assistants).toHaveLength(2))
+    await waitFor(() => expect(result.current.providers).toHaveLength(2))
+    expect(result.current.selectedModelId).toBe('model-default')
+    expect(result.current.selectedProviderId).toBe('provider-default')
   })
 })

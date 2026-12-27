@@ -3031,6 +3031,10 @@ export interface ProviderCapabilitiesInfoResponse {
   /** Implicit server-side cache TTL in seconds when the upstream does not accept an explicit TTL parameter. */
   default_cache_ttl_secs: number | null
   deferred_tool_mode: DeferredToolMode
+  /** Estimated prompt tokens per inline image part for context budgeting. */
+  image_token_estimate: number | null
+  /** Estimated prompt tokens per non-image file attachment part. */
+  file_token_estimate: number | null
 }
 
 export type CapabilityVerbosity = 'low' | 'medium' | 'high'
@@ -3091,6 +3095,8 @@ export interface ProviderCapabilityOverrides {
   default_cache_ttl?: PromptCacheTtl | null
   default_cache_ttl_secs?: number | null
   deferred_tool_mode?: DeferredToolMode
+  image_token_estimate?: number | null
+  file_token_estimate?: number | null
 }
 
 /**
@@ -3563,6 +3569,32 @@ export interface UsageBucketInfoResponse {
   unpriced_messages: number
 }
 
+export interface ContextMessageBreakdownResponse {
+  user: number
+  assistant: number
+  tool: number
+  media: number
+  summary: number
+}
+
+export interface ContextTokenBreakdownResponse {
+  messages: number
+  messages_detail: ContextMessageBreakdownResponse
+  system_prompt: number
+  system_tools: number
+  sub_agents: number
+  skills: number
+  plugins: number
+  rules: number
+  free: number
+}
+
+export interface ContextCacheUsageResponse {
+  input_tokens: number
+  cache_read_tokens: number
+  uncached_input_tokens: number
+}
+
 export interface ContextInfoResponse {
   estimated_tokens: number
   context_limit: number
@@ -3577,6 +3609,8 @@ export interface ContextInfoResponse {
   /** `explore` | `agent` when this conversation is a delegated run. Null for
    *  an ordinary one. */
   agent_kind: ConversationAgentKind | null
+  breakdown: ContextTokenBreakdownResponse
+  last_turn_cache: ContextCacheUsageResponse | null
 }
 
 export type CompactCircuitBreakerState = 'closed' | 'open' | 'half-open'

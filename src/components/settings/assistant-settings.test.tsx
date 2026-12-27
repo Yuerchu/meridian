@@ -207,6 +207,8 @@ describe('AssistantSettings model lock', () => {
       supported_cache_ttls: ['5m', '1h'],
       default_cache_ttl: '5m',
       default_cache_ttl_secs: null,
+      image_token_estimate: null,
+      file_token_estimate: null,
     } as never)
     mockApi.conversations.getPrefixBoundThinkingImpact.mockResolvedValue({ affected_conversations: 0 })
     mockApi.conversations.resetPrefixBoundThinking.mockResolvedValue({ cleared_messages: 0 })
@@ -262,6 +264,8 @@ describe('AssistantSettings model lock', () => {
       supported_cache_ttls: [],
       default_cache_ttl: null,
       default_cache_ttl_secs: null,
+      image_token_estimate: null,
+      file_token_estimate: null,
     } as never)
     const user = userEvent.setup()
     await openEditor(user)

@@ -407,6 +407,8 @@ pub struct ProviderCapabilitiesInfoResponse {
     pub default_cache_ttl: Option<meridian_core::provider::PromptCacheTtl>,
     pub default_cache_ttl_secs: Option<u32>,
     pub deferred_tool_mode: meridian_core::provider::DeferredToolMode,
+    pub image_token_estimate: Option<u32>,
+    pub file_token_estimate: Option<u32>,
 }
 
 impl TryFrom<meridian_core::provider::ProviderCapabilities> for ProviderCapabilitiesInfoResponse {
@@ -451,6 +453,8 @@ impl TryFrom<meridian_core::provider::ProviderCapabilities> for ProviderCapabili
             default_cache_ttl: value.default_cache_ttl,
             default_cache_ttl_secs: value.default_cache_ttl_secs,
             deferred_tool_mode: value.deferred_tool_mode,
+            image_token_estimate: value.image_token_estimate,
+            file_token_estimate: value.file_token_estimate,
         })
     }
 }

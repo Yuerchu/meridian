@@ -91,6 +91,24 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
   const conversationAcceptEdits = useConversationStore(
     (s) => s.conversations.find((c) => c.id === conversationId)?.accept_edits ?? false,
   )
+  // Remember the model that actually answered last on this conversation's active
+  // path (encoded as a primitive string to avoid allocating on every store
+  // update). A per-turn model override in the composer is not written onto the
+  // assistant row, so without reading the active path's last reply reopening a
+  // conversation silently resets the composer to the assistant's default model
+  // and breaks prompt caching on the next send.
+  const lastAssistantModelKey = useConversationStore((s) => {
+    if (conversationId === null) return null
+    const msgs = s.sessions?.[conversationId]?.messages
+    if (!msgs || msgs.length === 0) return null
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i]
+      if (m.role === 'assistant' && m.provider_id && m.model_id) {
+        return `${m.provider_id}\0${m.model_id}`
+      }
+    }
+    return null
+  })
   const refreshConversations = useConversationStore((s) => s.refreshConversations)
   const storeSetError = useConversationStore((s) => s.setError)
 
@@ -105,6 +123,17 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
   const [acceptEdits, setAcceptEdits] = useState(initial?.acceptEdits ?? false)
   const [capabilities, setCapabilities] = useState<ProviderCapabilitiesInfoResponse | null>(null)
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null)
+  // Tracks whether the user has explicitly picked a model or assistant during
+  // this visit to `conversationId`, so async message/provider loads never
+  // overwrite an intentional switch.
+  const manualSelectionRef = useRef<{ conversationId: string | null; locked: boolean }>({
+    conversationId,
+    locked: false,
+  })
+  const prevAssistantIdRef = useRef<{ conversationId: string | null; assistantId: string | null }>({
+    conversationId,
+    assistantId: conversationAssistantId,
+  })
 
   useEffect(() => {
     Promise.all([api.assistants.list(), api.providers.list()]).then(([a, p]) => {
@@ -115,8 +144,23 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
 
   // Selection follows the conversation's bound assistant; falls back to the
   // global default only when the conversation has no (or a dangling) binding.
+  // For an existing conversation with replies, restore the last assistant
+  // message's (provider_id, model_id) so reopening a conversation keeps the
+  // model (and prompt cache) the user was actually talking to.
   useEffect(() => {
     if (assistants.length === 0) return
+    if (manualSelectionRef.current.conversationId !== conversationId) {
+      manualSelectionRef.current = { conversationId, locked: false }
+    }
+    const assistantChangedExternally =
+      prevAssistantIdRef.current.conversationId === conversationId &&
+      prevAssistantIdRef.current.assistantId !== null &&
+      prevAssistantIdRef.current.assistantId !== conversationAssistantId
+    prevAssistantIdRef.current = { conversationId, assistantId: conversationAssistantId }
+    if (assistantChangedExternally) {
+      manualSelectionRef.current = { conversationId, locked: false }
+    }
+
     const seeded =
       initialSelectionRef.current.conversationId === conversationId ? initialSelectionRef.current.settings : undefined
     const bound = conversationAssistantId ? assistants.find((x) => x.id === conversationAssistantId) : undefined
@@ -130,12 +174,31 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
       // validation. A dangling assistant seed falls back as one unit instead of
       // applying its model to an unrelated default assistant.
       const seedMatches = seeded && (!seeded.selectedAssistantId || seeded.selectedAssistantId === effective.id)
-      setSelectedModelId(
-        seedMatches ? (seeded.selectedModelId ?? effective.model_id ?? null) : (effective.model_id ?? null),
-      )
-      setSelectedProviderId(
-        seedMatches ? (seeded.selectedProviderId ?? effective.provider_id ?? null) : (effective.provider_id ?? null),
-      )
+      if (seedMatches) {
+        setSelectedModelId(seeded.selectedModelId ?? effective.model_id ?? null)
+        setSelectedProviderId(seeded.selectedProviderId ?? effective.provider_id ?? null)
+        if (seeded.selectedModelId || seeded.selectedProviderId) {
+          manualSelectionRef.current = { conversationId, locked: true }
+        }
+      } else if (!manualSelectionRef.current.locked) {
+        let restoredProvider: string | null = null
+        let restoredModel: string | null = null
+        if (!assistantChangedExternally && lastAssistantModelKey !== null) {
+          const sep = lastAssistantModelKey.indexOf('\0')
+          if (sep > 0) {
+            const candidateProvider = lastAssistantModelKey.slice(0, sep)
+            const candidateModel = lastAssistantModelKey.slice(sep + 1)
+            const providerUsable =
+              providers.length === 0 || providers.some((p) => p.id === candidateProvider && p.is_enabled)
+            if (providerUsable && candidateModel) {
+              restoredProvider = candidateProvider
+              restoredModel = candidateModel
+            }
+          }
+        }
+        setSelectedModelId(restoredModel ?? effective.model_id ?? null)
+        setSelectedProviderId(restoredProvider ?? effective.provider_id ?? null)
+      }
       // The seed only bridges the initial catalog load. Keeping it afterwards
       // would make a later conversation update lose to stale welcome-page
       // choices instead of following the newly persisted assistant.
@@ -143,11 +206,12 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
         initialSelectionRef.current.settings = undefined
       }
     }
-  }, [conversationId, conversationExists, conversationAssistantId, assistants])
+  }, [conversationId, conversationExists, conversationAssistantId, assistants, providers, lastAssistantModelKey])
 
   const onSelectAssistant = useCallback(
     (id: string) => {
       initialSelectionRef.current.settings = undefined
+      manualSelectionRef.current = { conversationId, locked: true }
       setSelectedAssistantId(id)
       const a = assistants.find((x) => x.id === id)
       if (a?.model_id) setSelectedModelId(a.model_id)
@@ -167,11 +231,15 @@ export function useTurnSettings(conversationId: string | null, initial?: DraftTu
     [assistants, conversationId, refreshConversations, storeSetError],
   )
 
-  const onSelectModel = useCallback((modelId: string, providerId: string) => {
-    initialSelectionRef.current.settings = undefined
-    setSelectedModelId(modelId)
-    setSelectedProviderId(providerId)
-  }, [])
+  const onSelectModel = useCallback(
+    (modelId: string, providerId: string) => {
+      initialSelectionRef.current.settings = undefined
+      manualSelectionRef.current = { conversationId, locked: true }
+      setSelectedModelId(modelId)
+      setSelectedProviderId(providerId)
+    },
+    [conversationId],
+  )
 
   useEffect(() => {
     if (!selectedProviderId || !selectedModelId) {

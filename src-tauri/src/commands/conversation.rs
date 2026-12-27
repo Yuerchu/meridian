@@ -1,12 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ServicesExt;
 use crate::commands::entity_response::{ConversationAgentKind, ConversationInfoResponse, ConversationListResponse};
 use crate::commands::model_config::RequiredNullable;
 
 use meridian_core::agent::{
-    TokenBudget, TurnParamsResolveRequest, build_file_access, build_messages_with_context_items, do_compact,
-    file_access_prompt, instruction_budget, load_project_instructions, resolve_provider_config, resolve_turn_params,
+    CompactOptions, TokenBudget, TurnParamsResolveRequest, build_file_access, build_messages_with_context_items,
+    do_compact_with_options, file_access_prompt, instruction_budget, load_project_instructions,
+    resolve_provider_config, resolve_turn_params, resolve_with_overrides,
 };
 use meridian_core::db;
 use meridian_core::db::entity::assistant;
@@ -39,12 +40,12 @@ pub async fn invoke_conversation_compaction(
     let conversation_id = request.conversation_id;
     let custom_instructions = request.custom_instructions.0;
     let services = app.services();
-    let _lease = services
+    let (_lease, cancel) = services
         .turns
         .clone()
-        .try_acquire_mutation(&conversation_id, "compaction")
+        .try_acquire_cancellable_mutation(&conversation_id, "compaction")
         .map_err(|busy| busy.to_string())?;
-    services.cache_lifecycle.cancel(&conversation_id);
+    let warm_prefix = services.cache_lifecycle.take_warm_prefix(&conversation_id);
     let secrets = services.secrets.clone();
 
     let (assistant, keep_recent) = services
@@ -76,13 +77,17 @@ pub async fn invoke_conversation_compaction(
         trigger: CompactTrigger::Manual,
     })?;
 
-    let result = Box::pin(do_compact(
+    let result = Box::pin(do_compact_with_options(
         &services.db,
         &secrets,
         &conversation_id,
         assistant.as_ref(),
         keep_recent,
-        custom_instructions.as_deref(),
+        CompactOptions {
+            custom_instructions: custom_instructions.as_deref(),
+            warm_prefix,
+            cancel: Some(&cancel),
+        },
     ))
     .await;
 
@@ -481,6 +486,35 @@ pub(crate) async fn delete_conversation_tree(
     .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct ContextMessageBreakdownResponse {
+    pub user: usize,
+    pub assistant: usize,
+    pub tool: usize,
+    pub media: usize,
+    pub summary: usize,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct ContextTokenBreakdownResponse {
+    pub messages: usize,
+    pub messages_detail: ContextMessageBreakdownResponse,
+    pub system_prompt: usize,
+    pub system_tools: usize,
+    pub sub_agents: usize,
+    pub skills: usize,
+    pub plugins: usize,
+    pub rules: usize,
+    pub free: usize,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct ContextCacheUsageResponse {
+    pub input_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub uncached_input_tokens: u64,
+}
+
 #[derive(serde::Serialize)]
 pub struct ContextInfoResponse {
     pub estimated_tokens: usize,
@@ -496,6 +530,8 @@ pub struct ContextInfoResponse {
     /// when it is somebody's own. Read off the row rather than inferred from the
     /// sidebar, which cannot see these at all.
     pub agent_kind: Option<ConversationAgentKind>,
+    pub breakdown: ContextTokenBreakdownResponse,
+    pub last_turn_cache: Option<ContextCacheUsageResponse>,
 }
 
 /// Test scaffolding only. Production assembly lives in
@@ -569,6 +605,15 @@ async fn load_memory_estimate(
 /// and tool results that are not persisted yet.
 /// Returns `(system_prompt, memory_block)`. They are counted together but sent
 /// separately: the memory block travels as a user-role message.
+struct AssembledContextEstimate {
+    system_prompt: String,
+    rules_text: String,
+    memory_block: String,
+    todo_block: String,
+    tool_defs: Vec<meridian_core::provider::ToolDefinition>,
+    plugin_tool_names: HashSet<String>,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "mirrors the chat command's own inputs one for one; bundling them would be a struct with a single caller"
@@ -587,7 +632,7 @@ async fn assemble_system_prompt(
     // estimate disagree with the prompt actually sent — the drift this function
     // exists to avoid, not to introduce.
     server_tools: Vec<meridian_core::provider::ServerToolKind>,
-) -> Result<(String, String, String), String> {
+) -> Result<AssembledContextEstimate, String> {
     // Off the published snapshot, so the context estimator cannot be blocked by
     // a server that is busy answering something else.
     let mcp_registry = app.services().mcp.clone();
@@ -600,6 +645,7 @@ async fn assemble_system_prompt(
             None
         }
     };
+    let rules_text = instruction_block.clone().unwrap_or_default();
     let file_access = build_file_access(&app.services().db).await?;
 
     // The very same resolver the chat loop runs. Counting anything else here is
@@ -616,7 +662,9 @@ async fn assemble_system_prompt(
     let memory_block = load_memory_estimate(sea, project_id, active_path).await?;
     let (persona, todo_block) = load_persona_and_todo(sea, conversation_id, assistant, active_path).await?;
     let plugin_mixins = app.services().snapshot_plugin_mixins();
-    let turn = sea
+    let mut plugin_tool_names: HashSet<String> =
+        plugin_mixins.iter().flat_map(|m| m.owned_names().into_iter()).collect();
+    let (turn, mcp_names) = sea
         .read(async |tx| {
             let sub_agents = match meridian_core::agent::sub_agents::catalog(tx).await {
                 Ok(catalog) => catalog,
@@ -632,6 +680,7 @@ async fn assemble_system_prompt(
                 global_policy,
                 meridian_core::agent::hooks::ToolScope::LocalOnly,
             );
+            let mcp_names: HashSet<String> = mcp_tools.iter().map(|t| t.definition.name.clone()).collect();
             // The shell line the chat loop puts in the base prompt, decided from
             // the settings alone — `CommandSettings::command_shell` says why that
             // is the same answer the loop's resolved policy gives. Not on
@@ -662,7 +711,7 @@ async fn assemble_system_prompt(
                 command_shell,
                 plugin_mixins,
             });
-            Ok(meridian_core::agent::turn_config::resolve(
+            let resolved = meridian_core::agent::turn_config::resolve(
                 tx,
                 &registry,
                 meridian_core::agent::turn_config::TurnConfigResolveRequest {
@@ -672,11 +721,127 @@ async fn assemble_system_prompt(
                     character,
                 },
             )
-            .await)
+            .await;
+            Ok(resolved.map(|turn| (turn, mcp_names)))
         })
         .await
         .map_err(|error| error.to_string())??;
-    Ok((turn.system_prompt, memory_block, todo_block))
+    plugin_tool_names.extend(mcp_names);
+    Ok(AssembledContextEstimate {
+        system_prompt: turn.system_prompt,
+        rules_text,
+        memory_block,
+        todo_block,
+        tool_defs: turn.tool_defs,
+        plugin_tool_names,
+    })
+}
+
+fn compute_context_breakdown(
+    counter: &meridian_core::agent::TokenCounter,
+    msgs: &[ChatMessage],
+    tool_defs: &[meridian_core::provider::ToolDefinition],
+    plugin_tool_names: &HashSet<String>,
+    rules_text: &str,
+    context_limit: usize,
+) -> (usize, ContextTokenBreakdownResponse) {
+    let mut b = ContextTokenBreakdownResponse::default();
+
+    for tool in tool_defs {
+        let tokens = counter.count_tool(tool);
+        if plugin_tool_names.contains(&tool.name) {
+            b.plugins += tokens;
+        } else {
+            b.system_tools += tokens;
+        }
+    }
+
+    for msg in msgs {
+        let total = counter.count_message(msg);
+        if msg.role == "system" {
+            let rules_tokens = if rules_text.trim().is_empty() {
+                0
+            } else {
+                counter.count(rules_text).min(total)
+            };
+            b.rules += rules_tokens;
+            b.system_prompt += total.saturating_sub(rules_tokens);
+            continue;
+        }
+
+        if msg.origin == meridian_core::provider::MessageOrigin::CompactSummary {
+            b.messages_detail.summary += total;
+            continue;
+        }
+
+        if msg.origin.is_system_context() {
+            let trimmed = msg.content.trim_start();
+            if trimmed.starts_with("<available_skills") || trimmed.starts_with("<skills") {
+                b.skills += total;
+            } else if trimmed.starts_with("<available_sub_agents") || trimmed.starts_with("<sub_agents") {
+                b.sub_agents += total;
+            } else if trimmed.starts_with("<deferred_tools") || trimmed.starts_with("<tool_set") {
+                b.system_tools += total;
+            } else {
+                b.rules += total;
+            }
+            continue;
+        }
+
+        let (_, media_tokens) = counter.count_content_parts(&msg.content);
+        let non_media = total.saturating_sub(media_tokens);
+        b.messages_detail.media += media_tokens;
+
+        match msg.role.as_str() {
+            "tool" => {
+                b.messages_detail.tool += non_media;
+            }
+            "assistant" => {
+                let tc_tokens: usize = match msg.tool_calls.as_deref() {
+                    Some(calls) => calls
+                        .iter()
+                        .map(|tc| counter.count(&tc.name) + counter.count(&tc.arguments) + 4)
+                        .sum(),
+                    None => 0,
+                };
+                let tc_clamped = tc_tokens.min(non_media);
+                b.messages_detail.tool += tc_clamped;
+                b.messages_detail.assistant += non_media.saturating_sub(tc_clamped);
+            }
+            _ => {
+                b.messages_detail.user += non_media;
+            }
+        }
+    }
+
+    // Include the 3-token reply-priming overhead that `count_messages` adds so
+    // `estimated_tokens` equals `sum(categories)` and `count_messages + tools`.
+    b.system_prompt += 3;
+    b.messages = b.messages_detail.user
+        + b.messages_detail.assistant
+        + b.messages_detail.tool
+        + b.messages_detail.media
+        + b.messages_detail.summary;
+
+    let estimated = b.messages + b.system_prompt + b.system_tools + b.sub_agents + b.skills + b.plugins + b.rules;
+    b.free = context_limit.saturating_sub(estimated);
+    (estimated, b)
+}
+
+fn latest_turn_cache_usage(live: &[db::entity::message::Model]) -> Option<ContextCacheUsageResponse> {
+    live.iter().rev().find_map(|row| {
+        if row.role != "assistant" {
+            return None;
+        }
+        let input = row.input_tokens.filter(|&t| t > 0)? as u64;
+        let read = row.cache_read_tokens.filter(|&t| t >= 0)? as u64;
+        let capped = read.min(input);
+        Some(ContextCacheUsageResponse {
+            input_tokens: input,
+            cache_read_tokens: capped,
+            uncached_input_tokens: input.saturating_sub(capped),
+        })
+    })
 }
 
 /// Build the exact message list whose tokens `get_context_info` reports. Kept
@@ -699,6 +864,13 @@ pub struct ConversationContextReadRequest {
 
 #[tauri::command]
 pub async fn get_conversation_context(
+    app: tauri::AppHandle,
+    request: ConversationContextReadRequest,
+) -> Result<ContextInfoResponse, String> {
+    Box::pin(get_conversation_context_inner(app, request)).await
+}
+
+async fn get_conversation_context_inner(
     app: tauri::AppHandle,
     request: ConversationContextReadRequest,
 ) -> Result<ContextInfoResponse, String> {
@@ -747,22 +919,55 @@ pub async fn get_conversation_context(
         .map(|a| a.auto_compact_enabled.get())
         .unwrap_or(false);
 
-    // Resolved exactly as the chat path does, so the threshold the UI reports is
-    // the one the compaction check actually compares against.
+    // Resolved exactly as the chat path does, preferring the active model on
+    // this conversation's path when the composer switched models from the
+    // assistant's default.
     let (provider_type, model, turn) = {
+        let last_model_pair = if agent_kind.is_none() {
+            ctx.path.iter().rev().find_map(|m| {
+                if m.role == "assistant" {
+                    match (m.provider_id.as_deref(), m.model_id.as_deref()) {
+                        (Some(pid), Some(mid)) if !pid.is_empty() && !mid.is_empty() => {
+                            Some((pid.to_string(), mid.to_string()))
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        let resolved = match last_model_pair {
+            Some((pid, mid)) => match resolve_with_overrides(
+                &services.secrets,
+                &services.db,
+                assistant.as_ref(),
+                Some(mid),
+                Some(&pid),
+            )
+            .await
+            {
+                Ok(r) => r,
+                Err(_) => resolve_provider_config(&services.secrets, &services.db, assistant.as_ref()).await?,
+            },
+            None => resolve_provider_config(&services.secrets, &services.db, assistant.as_ref()).await?,
+        };
         let meridian_core::agent::ResolvedProvider {
+            provider_id,
             provider_type,
             model,
             api_format,
             transport_profile,
             codex_request_shape,
             ..
-        } = resolve_provider_config(&services.secrets, &services.db, assistant.as_ref()).await?;
+        } = resolved;
         let turn = resolve_turn_params(
             &services.db,
             TurnParamsResolveRequest {
                 assistant: assistant.as_ref(),
-                provider_id: assistant.as_ref().and_then(|a| a.provider_id.as_deref()),
+                provider_id: Some(provider_id.as_str()),
                 provider_type: &provider_type,
                 api_format: &api_format,
 
@@ -779,15 +984,16 @@ pub async fn get_conversation_context(
         (provider_type, model, turn)
     };
     let context_limit = turn.context_limit;
-    let budget = TokenBudget::new(
+    let mut budget = TokenBudget::new_with_caps(
         &provider_type,
         &model,
+        &turn.caps,
         context_limit,
         turn.max_output,
         turn.compact_threshold,
     );
 
-    let (system_prompt, memory_block, todo_block) = assemble_system_prompt(
+    let assembled = assemble_system_prompt(
         &app,
         &conversation_id,
         conv_mode.as_deref(),
@@ -799,6 +1005,7 @@ pub async fn get_conversation_context(
         turn.params.server_tools.clone(),
     )
     .await?;
+    budget.set_tools_tokens(&assembled.tool_defs);
 
     // What the next turn would carry, if it started now: no turn is running, so
     // nothing is excluded, and an interrupted turn before this one would be
@@ -810,11 +1017,11 @@ pub async fn get_conversation_context(
     // Mirrors the chat path exactly, background blocks included, so the figure
     // the UI shows covers what a turn actually sends.
     let msgs = context_info_messages(
-        system_prompt.trim(),
+        assembled.system_prompt.trim(),
         &ctx,
         meridian_core::agent::trailing_with_memory(
-            Some(&memory_block),
-            Some(&todo_block),
+            Some(&assembled.memory_block),
+            Some(&assembled.todo_block),
             interrupted_block.as_ref().map(|r| r.text()),
             // No message: an estimate is what the next turn would carry before
             // anything is typed.
@@ -830,7 +1037,15 @@ pub async fn get_conversation_context(
     // Injected background is not a message anybody sent, and this figure sits
     // next to the conversation in the UI.
     let message_count = ctx.live().iter().filter(|m| m.role != "context").count() + usize::from(ctx.summary.is_some());
-    let estimated_tokens = budget.counter.count_messages(&msgs);
+    let (estimated_tokens, breakdown) = compute_context_breakdown(
+        &budget.counter,
+        &msgs,
+        &assembled.tool_defs,
+        &assembled.plugin_tool_names,
+        &assembled.rules_text,
+        context_limit,
+    );
+    let last_turn_cache = latest_turn_cache_usage(ctx.live());
 
     let cb_state = {
         let map = services.compact_breakers.lock().await;
@@ -849,6 +1064,8 @@ pub async fn get_conversation_context(
         message_count,
         model,
         agent_kind: agent_kind.as_deref().map(ConversationAgentKind::parse).transpose()?,
+        breakdown,
+        last_turn_cache,
     })
 }
 
@@ -1028,6 +1245,8 @@ mod tests {
             message_count: 0,
             model: "model".into(),
             agent_kind: None,
+            breakdown: ContextTokenBreakdownResponse::default(),
+            last_turn_cache: None,
         })
         .unwrap();
 
@@ -1337,5 +1556,83 @@ mod tests {
             budget.counter.count_messages(&with_context) > budget.counter.count_messages(&without_context),
             "frozen context must contribute to the displayed token estimate"
         );
+    }
+
+    #[test]
+    fn compute_context_breakdown_partitions_categories_and_matches_total() {
+        let caps = meridian_core::provider::ProviderCapabilities {
+            image_token_estimate: Some(1_105),
+            file_token_estimate: Some(8_000),
+            ..Default::default()
+        };
+        let budget = TokenBudget::new_with_caps("openai", "gpt-5", &caps, 50_000, 16_384, None);
+        let counter = &budget.counter;
+        let system_msg = ChatMessage {
+            role: "system".into(),
+            content: "You are helpful.\n\nAlways test your code.".into(),
+            ..ChatMessage::user("")
+        };
+        let multimodal_json = serde_json::json!([
+            { "type": "text", "text": "Check this screenshot" },
+            { "type": "image_url", "image_url": { "url": "data:image/png;base64,AAAA" } }
+        ])
+        .to_string();
+        let msgs = vec![
+            system_msg,
+            ChatMessage::compact_summary("Earlier we refactored the transport."),
+            ChatMessage::user(&multimodal_json),
+            ChatMessage::assistant("Let me inspect it."),
+            ChatMessage::tool_result("call_1", "ok"),
+        ];
+        let tool_defs = vec![
+            meridian_core::provider::ToolDefinition {
+                name: "read_file".into(),
+                description: "Read a file".into(),
+                parameters: serde_json::json!({ "type": "object" }),
+            },
+            meridian_core::provider::ToolDefinition {
+                name: "mcp__github__search".into(),
+                description: "Search GitHub".into(),
+                parameters: serde_json::json!({ "type": "object" }),
+            },
+        ];
+        let plugin_tools = HashSet::from(["mcp__github__search".to_string()]);
+        let context_limit = 50_000;
+
+        let (total, breakdown) = compute_context_breakdown(
+            counter,
+            &msgs,
+            &tool_defs,
+            &plugin_tools,
+            "Always test your code.",
+            context_limit,
+        );
+
+        assert!(breakdown.system_prompt > 0);
+        assert!(breakdown.rules > 0);
+        assert!(breakdown.system_tools > 0);
+        assert!(breakdown.plugins > 0);
+        assert!(breakdown.messages_detail.summary > 0);
+        assert_eq!(breakdown.messages_detail.media, 1_105 + 4);
+        assert!(breakdown.messages_detail.user > 0);
+        assert!(breakdown.messages_detail.assistant > 0);
+        assert!(breakdown.messages_detail.tool > 0);
+        assert_eq!(
+            breakdown.messages,
+            breakdown.messages_detail.user
+                + breakdown.messages_detail.assistant
+                + breakdown.messages_detail.tool
+                + breakdown.messages_detail.media
+                + breakdown.messages_detail.summary
+        );
+        let sum = breakdown.messages
+            + breakdown.system_prompt
+            + breakdown.system_tools
+            + breakdown.sub_agents
+            + breakdown.skills
+            + breakdown.plugins
+            + breakdown.rules;
+        assert_eq!(total, sum);
+        assert_eq!(breakdown.free, context_limit.saturating_sub(total));
     }
 }

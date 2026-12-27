@@ -43,6 +43,8 @@ const DEFAULT_CAPS = {
   supported_cache_ttls: [],
   default_cache_ttl: null,
   default_cache_ttl_secs: null,
+  image_token_estimate: null,
+  file_token_estimate: null,
 } as unknown as ModelPanelProps['capabilities']
 
 function props(over: Partial<ModelPanelProps> = {}): ModelPanelProps {

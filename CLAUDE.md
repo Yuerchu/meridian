@@ -246,17 +246,20 @@ A new decision about one subsystem goes into that subsystem's file.
   paid for twice: the summary request processes the history it summarises,
   and the first request after the cut rebuilds the cache from the summary
   on. So:
-  - **The summary request reuses the live prefix.** The same `system`,
-    `tools`, earlier messages and every parameter that shapes the cached
-    prefix (cache key and TTL, thinking, server tools), with the instruction
-    appended at the end — what `do_compact_with_warm_cache` does on cache
-    expiry; only what does not touch the prefix (`max_tokens`, the tail
-    marker, server store) may differ. Re-rendering the history into a new
-    transcript for the summariser pays full input price for content the
-    provider already holds. A summary on `auxiliary.model` (of the
-    compaction paths only `do_compact` reads it; unset means the
-    conversation's model) cannot reuse it at all; that is the trade the
-    preference makes, and it should not be the default.
+  - **The summary request reuses the live prefix on the same model.** Every
+    compaction path (`do_compact_with_options`, `do_compact_with_warm_cache`,
+    `mid_turn_compact`) uses the conversation's own model — never
+    `auxiliary.model`, which is reserved for title generation and Dream
+    fallback — and streams the summary with a chunk-level idle timeout and
+    cancellation support. When a warm prefix (or live mid-turn prompt) fits
+    within the context window, the summary request sends the exact same
+    `system`, `tools`, earlier messages, and every parameter that shapes the
+    cached prefix (cache key and TTL, thinking/reasoning effort, server tools)
+    with `MessageOrigin::CompactInstruction` appended at the end and
+    `cache_read_only_tail = true`; only what does not touch the prefix
+    (`max_tokens`, the tail marker, server store) differs. Only when the live
+    prefix is already over-window does compaction fall back to section-trimmed
+    re-rendering (`compact_with_retry`), still on the same model.
   - **What survives the cut keeps its bytes.** The system prompt and the
     frozen tool declarations stay as they were (compaction opens a new tool
     epoch only when it hides live tool notices), and the kept tail replays
@@ -266,18 +269,19 @@ A new decision about one subsystem goes into that subsystem's file.
     from the cut on, and on Anthropic the kept turns' thinking with it — the
     prefix check compares what was sent, and our summary is not the API's.
     The model profile's compaction threshold is what triggers it, before a
-    turn and between rounds. Two recoveries sit under it: once a round's
-    prompt is assembled it is estimated again, and too little room left for
-    a reply compacts before sending (`MIN_REPLY_TOKENS`); an upstream
-    context-overflow error (`agent::stream::is_context_window_error`) does
-    the same after. What is not done is forecasting the rows the engine is
-    about to append before it appends them — considered and refused
-    (2026-12-20), since an overflow it would have caught lands in one of
-    those two.
-  - **Known violators**: `do_compact` and `mid_turn_compact` re-render the
-    part they summarise into a transcript of their own
-    (`prepare_compact_input` / `prepare_chat_compact_input`), so their
-    summary request cannot reuse the live conversation's prefix.
+    turn and between rounds (with `safe_threshold` capped at 85% for large
+    windows so a single big tool output does not overflow before warm-cache
+    compaction can run). Mid-turn compaction persists its summary row
+    (`is_compact_summary = 1`) and `audit_messages` side-request cost so
+    reloads and subsequent turns start from the summary cleanly. Two recoveries
+    sit under it: once a round's prompt is assembled it is estimated again
+    (including `tiktoken`-counted tool definitions and per-model configurable
+    image/file token estimates), and too little room left for a reply compacts
+    before sending (`MIN_REPLY_TOKENS`); an upstream context-overflow error
+    (`agent::stream::is_context_window_error`) does the same after. What is
+    not done is forecasting the rows the engine is about to append before it
+    appends them — considered and refused (2026-12-20), since an overflow it
+    would have caught lands in one of those two.
 - **Memory is frozen into the history, then only what changed is sent.** The
   block used to be rebuilt every turn and injected *between* the history and the
   new message without ever being stored — so each turn's payload diverged from

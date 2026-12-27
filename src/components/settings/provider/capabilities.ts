@@ -43,7 +43,8 @@ export function triTo(tri: Tri): boolean | undefined {
 export function safeThreshold(contextWindow: number, maxOutput: number): number {
   const reserve = Math.min(maxOutput, 32000)
   const headroom = Math.min(Math.floor(contextWindow / 20), 8000)
-  return Math.max(contextWindow - reserve - headroom, Math.floor(contextWindow / 2))
+  const ratioCap = Math.floor((contextWindow * 85) / 100)
+  return Math.max(Math.min(contextWindow - reserve - headroom, ratioCap), Math.floor(contextWindow / 2))
 }
 
 /**
