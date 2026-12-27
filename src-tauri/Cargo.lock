@@ -3932,6 +3932,7 @@ dependencies = [
  "meridian-foxline",
  "mime_guess",
  "ndk-context",
+ "rand 0.10.4",
  "serde",
  "serde_json",
  "sherpa-onnx-sys",
@@ -3948,6 +3949,8 @@ dependencies = [
  "url",
  "uuid",
  "windows 0.62.2",
+ "windows-future",
+ "zeroize",
 ]
 
 [[package]]

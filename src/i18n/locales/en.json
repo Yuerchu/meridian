@@ -2496,5 +2496,22 @@
   "vault.recovery.exportAction": "Export Plaintext…",
   "vault.recovery.backToPassphrase": "Back to Passphrase",
   "vault.recovery.verifyOkTitle": "Database integrity verified",
-  "vault.recovery.verifyOkBody": "PRAGMA integrity_check passed ({{tables}} tables, SQLCipher {{version}}, fingerprint {{fingerprint}})."
+  "vault.recovery.verifyOkBody": "PRAGMA integrity_check passed ({{tables}} tables, SQLCipher {{version}}, fingerprint {{fingerprint}}).",
+  "vault.lock.unlockWithBiometric": "Unlock with Biometrics / Windows Hello",
+  "vault.tier.hardware_tpm": "TPM 2.0 Hardware",
+  "vault.tier.hardware_keystore": "Hardware Keystore",
+  "vault.tier.hardware_secure_enclave": "Secure Enclave",
+  "vault.tier.os_dpapi_fallback": "DPAPI Fallback",
+  "vault.tier.unavailable": "Unavailable",
+  "settings.security.biometricLock": "Biometric / Hardware Unlock",
+  "settings.security.biometricEnabledDesc": "Protected by a platform biometric slot. Locking closes the database and wipes the session key from RAM.",
+  "settings.security.biometricAvailableDesc": "Use Windows Hello (TPM 2.0 preferred, automatic DPAPI fallback) or Android Keystore biometrics to unlock Meridian.",
+  "settings.security.biometricUnavailableDesc": "Platform biometric hardware unlock is not available on this device; use a local passphrase instead.",
+  "settings.security.enableBiometric": "Enable Biometric",
+  "settings.security.disableBiometric": "Disable",
+  "settings.security.confirmDisableBiometric": "Verify & Disable Biometric",
+  "settings.security.biometricEnabledMsg": "Biometric unlock is now enabled and the silent OS keyring slot was removed.",
+  "settings.security.biometricDisabledMsg": "Biometric unlock disabled.",
+  "settings.security.dpapiFallbackTitle": "No usable TPM 2.0 detected — using DPAPI fallback",
+  "settings.security.dpapiFallbackBody": "Windows Hello is protecting unlock via user-scoped DPAPI because TPM 2.0 KSP is unavailable on this machine. For stronger same-user process isolation, layer a local passphrase below."
 }

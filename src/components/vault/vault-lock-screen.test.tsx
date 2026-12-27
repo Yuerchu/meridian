@@ -8,6 +8,7 @@ import type { VaultStatusInfoResponse } from '@/types'
 
 const vaultMocks = vi.hoisted(() => ({
   unlockWithPassphrase: vi.fn(),
+  unlockWithBiometric: vi.fn(),
   recoverWithRecoveryKey: vi.fn(),
   verifyDatabase: vi.fn(),
   exportDatabaseWithRecoveryKey: vi.fn(),
@@ -28,6 +29,12 @@ const baseLockedStatus: VaultStatusInfoResponse = {
   recovery_key_backed_up_at: 1000,
   slots: [{ id: 'user-passphrase', kdf_kind: 'passphrase_scrypt' }],
   passphrase_enabled: true,
+  biometric_enabled: false,
+  biometric_available: true,
+  biometric_provider: 'windows_tpm_hello',
+  biometric_protection_tier: 'hardware_tpm',
+  biometric_tpm_present: true,
+  biometric_unavailable_reason: null,
   lock_on_startup: true,
   idle_lock_minutes: 15,
   lock_on_suspend_or_screen_lock: true,
@@ -55,6 +62,30 @@ describe('VaultLockScreen & store wipe', () => {
 
     await waitFor(() => {
       expect(vaultMocks.unlockWithPassphrase).toHaveBeenCalledWith({ passphrase: 'my-secret-passphrase' })
+      expect(onUnlocked).toHaveBeenCalledWith(unlockedStatus)
+    })
+  })
+
+  it('unlocks with platform biometrics when enrolled', async () => {
+    const bioLocked: VaultStatusInfoResponse = {
+      ...baseLockedStatus,
+      passphrase_enabled: false,
+      biometric_enabled: true,
+      slots: [{ id: 'platform-biometric', kdf_kind: 'windows_tpm_hello' }],
+    }
+    const unlockedStatus: VaultStatusInfoResponse = {
+      ...bioLocked,
+      session_state: 'unlocked',
+      lock_reason: null,
+    }
+    vaultMocks.unlockWithBiometric.mockResolvedValue(unlockedStatus)
+    const onUnlocked = vi.fn()
+
+    render(<VaultLockScreen status={bioLocked} onUnlocked={onUnlocked} />)
+    fireEvent.click(screen.getByRole('button', { name: 'vault.lock.unlockWithBiometric' }))
+
+    await waitFor(() => {
+      expect(vaultMocks.unlockWithBiometric).toHaveBeenCalledTimes(1)
       expect(onUnlocked).toHaveBeenCalledWith(unlockedStatus)
     })
   })

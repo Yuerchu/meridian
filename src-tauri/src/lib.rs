@@ -21,6 +21,7 @@ mod platform;
 #[cfg(not(target_os = "android"))]
 mod remote;
 mod vault_autolock;
+mod vault_biometric;
 mod vault_session;
 mod voice_assist;
 mod windows_hotkey;
@@ -167,7 +168,7 @@ pub fn run() {
                     }
                 } else {
                     match meridian_core::bootstrap::probe_vault_startup(&data_dir) {
-                        meridian_core::bootstrap::VaultStartupProbe::LockedPassphrase => {
+                        meridian_core::bootstrap::VaultStartupProbe::LockedInteractive { .. } => {
                             vault_session::publish_locked(data_dir, vault_session::VaultLockReason::Startup);
                         }
                         meridian_core::bootstrap::VaultStartupProbe::NeedsRecovery { reason } => {
@@ -194,8 +195,15 @@ pub fn run() {
             #[cfg(not(target_os = "android"))]
             {
                 match meridian_core::bootstrap::probe_vault_startup(&data_dir) {
-                    meridian_core::bootstrap::VaultStartupProbe::LockedPassphrase => {
-                        tracing::info!("passphrase vault lock is active; booting directly to Lock Screen");
+                    meridian_core::bootstrap::VaultStartupProbe::LockedInteractive {
+                        has_passphrase,
+                        has_biometric,
+                    } => {
+                        tracing::info!(
+                            has_passphrase,
+                            has_biometric,
+                            "interactive vault lock is active; booting directly to Lock Screen"
+                        );
                         vault_session::publish_locked(data_dir, vault_session::VaultLockReason::Startup);
                     }
                     meridian_core::bootstrap::VaultStartupProbe::NeedsRecovery { reason } => {

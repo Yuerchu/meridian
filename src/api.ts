@@ -298,6 +298,8 @@ import type {
   UserCommandResultReadRequest,
   UserCommandResultResponse,
   UserCommandRunRequest,
+  VaultBiometricRemoveRequest,
+  VaultBiometricSetRequest,
   VaultDatabaseExportRequest,
   VaultDatabaseExportResponse,
   VaultLockPolicyUpdateRequest,
@@ -819,12 +821,17 @@ export const api = {
     lock: () => invoke<VaultStatusInfoResponse>('close_vault_session'),
     unlockWithPassphrase: (request: VaultPassphraseUnlockRequest) =>
       invoke<VaultStatusInfoResponse>('open_vault_with_passphrase', { request }),
+    unlockWithBiometric: () => invoke<VaultStatusInfoResponse>('open_vault_with_biometric'),
     setPassphrase: (request: VaultPassphraseSetRequest) =>
       invoke<VaultStatusInfoResponse>('set_vault_passphrase', { request }),
     changePassphrase: (request: VaultPassphraseChangeRequest) =>
       invoke<VaultStatusInfoResponse>('update_vault_passphrase', { request }),
     removePassphrase: (request: VaultPassphraseRemoveRequest) =>
       invoke<VaultStatusInfoResponse>('delete_vault_passphrase', { request }),
+    setBiometric: (request: VaultBiometricSetRequest) =>
+      invoke<VaultStatusInfoResponse>('set_vault_biometric', { request }),
+    removeBiometric: (request: VaultBiometricRemoveRequest) =>
+      invoke<VaultStatusInfoResponse>('delete_vault_biometric', { request }),
     updateLockPolicy: (request: VaultLockPolicyUpdateRequest) =>
       invoke<VaultStatusInfoResponse>('update_vault_lock_policy', { request }),
     recoverWithRecoveryKey: (request: VaultRecoveryUnlockRequest) =>

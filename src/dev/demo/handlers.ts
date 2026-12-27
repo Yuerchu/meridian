@@ -90,6 +90,8 @@ import type {
   SkillUpdateRequest,
   UsageDimension,
   UserCommandRunRequest,
+  VaultBiometricRemoveRequest,
+  VaultBiometricSetRequest,
   VaultDatabaseExportRequest,
   VaultLockPolicyUpdateRequest,
   VaultPassphraseChangeRequest,
@@ -2424,6 +2426,17 @@ const DEMO_VAULT_RECOVERY_KEY = 'MRK1-DEMO-0000-1111-2222-3333-4444-5555-6666-77
 
 function buildDemoVaultStatus(state: DemoState): VaultStatusInfoResponse {
   const passphraseEnabled = state.vaultPassphrase !== null
+  const biometricEnabled = state.vaultBiometricEnabled
+  const slots: VaultStatusInfoResponse['slots'] = []
+  if (biometricEnabled) {
+    slots.push({ id: 'platform-biometric', kdf_kind: 'windows_tpm_hello' })
+  }
+  if (passphraseEnabled) {
+    slots.push({ id: 'user-passphrase', kdf_kind: 'passphrase_scrypt' })
+  }
+  if (slots.length === 0) {
+    slots.push({ id: 'os-keyring', kdf_kind: 'keyring_hkdf_sha256' })
+  }
   return {
     session_state: state.vaultSessionState,
     lock_reason: state.vaultLockReason,
@@ -2433,10 +2446,14 @@ function buildDemoVaultStatus(state: DemoState): VaultStatusInfoResponse {
     cipher_version: '4.20.0 community',
     dek_fingerprint: 'DEMO-1A2B-3C4D-5E6F',
     recovery_key_backed_up_at: state.vaultRecoveryBackedUpAt,
-    slots: passphraseEnabled
-      ? [{ id: 'user-passphrase', kdf_kind: 'passphrase_scrypt' }]
-      : [{ id: 'os-keyring', kdf_kind: 'keyring_hkdf_sha256' }],
+    slots,
     passphrase_enabled: passphraseEnabled,
+    biometric_enabled: biometricEnabled,
+    biometric_available: true,
+    biometric_provider: 'windows_tpm_hello',
+    biometric_protection_tier: 'hardware_tpm',
+    biometric_tpm_present: true,
+    biometric_unavailable_reason: null,
     lock_on_startup: state.vaultLockOnStartup,
     idle_lock_minutes: state.vaultIdleLockMinutes,
     lock_on_suspend_or_screen_lock: state.vaultLockOnSuspend,
@@ -2468,8 +2485,8 @@ const vault: Record<string, DemoHandler> = {
     }
   },
   close_vault_session: (_args, { state, emit }) => {
-    if (state.vaultPassphrase === null) {
-      throw 'Set a local vault passphrase before locking Meridian.'
+    if (state.vaultPassphrase === null && !state.vaultBiometricEnabled) {
+      throw 'Enable a local vault passphrase or biometric lock before locking Meridian.'
     }
     state.vaultSessionState = 'locked'
     state.vaultLockReason = 'manual'
@@ -2480,6 +2497,16 @@ const vault: Record<string, DemoHandler> = {
     const req = request<VaultPassphraseUnlockRequest>(args)
     if (state.vaultPassphrase !== null && req.passphrase.trim() !== state.vaultPassphrase) {
       throw 'incorrect vault passphrase'
+    }
+    state.vaultSessionState = 'unlocked'
+    state.vaultLockReason = null
+    state.vaultRecoveryReason = null
+    emit('vault-state-changed', { state: 'unlocked', lock_reason: null, recovery_reason: null })
+    return buildDemoVaultStatus(state)
+  },
+  open_vault_with_biometric: (_args, { state, emit }) => {
+    if (!state.vaultBiometricEnabled && state.vaultSessionState !== 'unlocked') {
+      throw 'No platform biometric unlock slot is enrolled on this device.'
     }
     state.vaultSessionState = 'unlocked'
     state.vaultLockReason = null
@@ -2513,9 +2540,34 @@ const vault: Record<string, DemoHandler> = {
       throw 'current passphrase is incorrect'
     }
     state.vaultPassphrase = null
-    state.vaultLockOnStartup = false
-    state.vaultIdleLockMinutes = null
-    state.vaultLockOnSuspend = false
+    if (!state.vaultBiometricEnabled) {
+      state.vaultLockOnStartup = false
+      state.vaultIdleLockMinutes = null
+      state.vaultLockOnSuspend = false
+    }
+    return buildDemoVaultStatus(state)
+  },
+  set_vault_biometric: (args, { state }) => {
+    const req = request<VaultBiometricSetRequest>(args)
+    state.vaultBiometricEnabled = true
+    state.vaultLockOnStartup = req.lock_on_startup
+    return buildDemoVaultStatus(state)
+  },
+  delete_vault_biometric: (args, { state }) => {
+    const req = request<VaultBiometricRemoveRequest>(args)
+    if (
+      state.vaultPassphrase !== null &&
+      req.current_passphrase !== null &&
+      req.current_passphrase.trim() !== state.vaultPassphrase
+    ) {
+      throw 'current passphrase is incorrect'
+    }
+    state.vaultBiometricEnabled = false
+    if (state.vaultPassphrase === null) {
+      state.vaultLockOnStartup = false
+      state.vaultIdleLockMinutes = null
+      state.vaultLockOnSuspend = false
+    }
     return buildDemoVaultStatus(state)
   },
   update_vault_lock_policy: (args, { state }) => {
@@ -2533,6 +2585,7 @@ const vault: Record<string, DemoHandler> = {
     }
     const nextPass = req.new_passphrase?.trim() || null
     state.vaultPassphrase = nextPass
+    state.vaultBiometricEnabled = false
     state.vaultLockOnStartup = nextPass !== null
     state.vaultSessionState = 'unlocked'
     state.vaultLockReason = null

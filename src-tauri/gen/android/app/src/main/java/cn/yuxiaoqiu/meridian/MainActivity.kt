@@ -56,9 +56,11 @@ class MainActivity : TauriActivity() {
   external fun nativeOnCameraResult(reqId: Int, uri: String?)
   external fun nativeOnGalleryResult(reqId: Int, uri: String?)
   external fun nativeOnMediaProjectionResult(reqId: Int, granted: Boolean)
+  external fun nativeOnBiometricResult(reqId: Int, payload: String?, error: String?)
   private external fun nativeOnInsetsChanged(
     top: Float, right: Float, bottom: Float, left: Float, imeBottom: Float)
   private external fun nativeOnActivityResumed()
+  private external fun nativeOnActivityBackgrounded()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -196,6 +198,13 @@ class MainActivity : TauriActivity() {
   override fun onPause() {
     cn.yuxiaoqiu.meridian.live.LiveInteractionStore.isMainActivityForeground = false
     super.onPause()
+  }
+
+  override fun onStop() {
+    super.onStop()
+    if (!isChangingConfigurations) {
+      nativeOnActivityBackgrounded()
+    }
   }
 
   override fun onDestroy() {

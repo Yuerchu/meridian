@@ -32,12 +32,25 @@ export function VaultLockScreen({ status, onUnlocked }: VaultLockScreenProps) {
   const [newPassphrase, setNewPassphrase] = useState('')
   const [confirmPassphrase, setConfirmPassphrase] = useState('')
 
-  const [busy, setBusy] = useState<'unlock' | 'recover' | 'verify' | 'export' | null>(null)
+  const [busy, setBusy] = useState<'unlock' | 'biometric' | 'recover' | 'verify' | 'export' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [verifyResult, setVerifyResult] = useState<VaultVerifyResponse | null>(null)
   const [exportResult, setExportResult] = useState<VaultDatabaseExportResponse | null>(null)
 
   const showRecovery = isSafeMode || recoveryMode
+
+  const handleBiometricUnlock = useCallback(async () => {
+    setBusy('biometric')
+    setError(null)
+    try {
+      const next = await api.vault.unlockWithBiometric()
+      onUnlocked(next)
+    } catch (err: unknown) {
+      setError(String(err))
+    } finally {
+      setBusy(null)
+    }
+  }, [onUnlocked])
 
   const handlePassphraseUnlock = useCallback(
     async (e?: FormEvent) => {
@@ -196,36 +209,81 @@ export function VaultLockScreen({ status, onUnlocked }: VaultLockScreenProps) {
         )}
 
         {!showRecovery ? (
-          <form className="m-vault-screen__form" onSubmit={(e) => void handlePassphraseUnlock(e)}>
-            <PasswordField
-              label={t('vault.lock.passphraseLabel')}
-              autoComplete="current-password"
-              value={passphrase}
-              onChange={setPassphrase}
-              isDisabled={busy !== null}
-              autoFocus
-            />
-            <div className="m-vault-screen__actions">
-              <Button
-                type="submit"
-                variant="primary"
-                isPending={busy === 'unlock'}
-                isDisabled={busy !== null && busy !== 'unlock'}
-              >
-                {t('vault.lock.unlockAction')}
-              </Button>
-              <Button
-                variant="ghost"
-                isDisabled={busy !== null}
-                onPress={() => {
-                  setError(null)
-                  setRecoveryMode(true)
-                }}
-              >
-                {t('vault.lock.useRecoveryKey')}
-              </Button>
-            </div>
-          </form>
+          <div className="m-vault-screen__form">
+            {status.biometric_enabled && (
+              <div className="m-vault-screen__biometric">
+                <div className="m-vault-screen__actions">
+                  <Button
+                    variant="primary"
+                    icon={<ShieldKey />}
+                    isPending={busy === 'biometric'}
+                    isDisabled={busy !== null && busy !== 'biometric'}
+                    onPress={() => void handleBiometricUnlock()}
+                  >
+                    {t('vault.lock.unlockWithBiometric')}
+                  </Button>
+                  <Badge
+                    tone={
+                      status.biometric_protection_tier === 'hardware_tpm' ||
+                      status.biometric_protection_tier === 'hardware_keystore' ||
+                      status.biometric_protection_tier === 'hardware_secure_enclave'
+                        ? 'success'
+                        : 'warning'
+                    }
+                  >
+                    {t(`vault.tier.${status.biometric_protection_tier}`)}
+                  </Badge>
+                </div>
+                {!status.passphrase_enabled && (
+                  <div className="m-vault-screen__actions">
+                    <Button
+                      variant="ghost"
+                      isDisabled={busy !== null}
+                      onPress={() => {
+                        setError(null)
+                        setRecoveryMode(true)
+                      }}
+                    >
+                      {t('vault.lock.useRecoveryKey')}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(status.passphrase_enabled || !status.biometric_enabled) && (
+              <form className="m-vault-screen__form" onSubmit={(e) => void handlePassphraseUnlock(e)}>
+                <PasswordField
+                  label={t('vault.lock.passphraseLabel')}
+                  autoComplete="current-password"
+                  value={passphrase}
+                  onChange={setPassphrase}
+                  isDisabled={busy !== null}
+                  autoFocus={!status.biometric_enabled}
+                />
+                <div className="m-vault-screen__actions">
+                  <Button
+                    type="submit"
+                    variant={status.biometric_enabled ? 'secondary' : 'primary'}
+                    isPending={busy === 'unlock'}
+                    isDisabled={busy !== null && busy !== 'unlock'}
+                  >
+                    {t('vault.lock.unlockAction')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    isDisabled={busy !== null}
+                    onPress={() => {
+                      setError(null)
+                      setRecoveryMode(true)
+                    }}
+                  >
+                    {t('vault.lock.useRecoveryKey')}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
         ) : (
           <form className="m-vault-screen__form" onSubmit={(e) => void handleRecover(e)}>
             <TextField

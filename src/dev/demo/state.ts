@@ -107,6 +107,7 @@ export interface DemoState {
   vaultLockReason: string | null
   vaultRecoveryReason: string | null
   vaultPassphrase: string | null
+  vaultBiometricEnabled: boolean
   vaultLockOnStartup: boolean
   vaultIdleLockMinutes: number | null
   vaultLockOnSuspend: boolean
@@ -459,6 +460,7 @@ export function createDemoState(options: DemoOptions = {}, now = Date.now()): De
     vaultLockReason: null,
     vaultRecoveryReason: null,
     vaultPassphrase: null,
+    vaultBiometricEnabled: false,
     vaultLockOnStartup: false,
     vaultIdleLockMinutes: null,
     vaultLockOnSuspend: false,
