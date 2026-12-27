@@ -4510,7 +4510,19 @@ export interface CollectionConsentSetRequest {
   collection_enabled: boolean
 }
 
-export type VaultSlotKdfKindResponse = 'keyring_hkdf_sha256' | 'passphrase_scrypt'
+export type VaultSlotKdfKindResponse =
+  | 'keyring_hkdf_sha256'
+  | 'passphrase_scrypt'
+  | 'windows_tpm_hello'
+  | 'windows_dpapi_hello'
+  | 'android_biometric_keystore'
+  | 'macos_touch_id_keychain'
+
+export type VaultBiometricProviderResponse =
+  'windows_tpm_hello' | 'windows_dpapi_hello' | 'android_biometric_keystore' | 'macos_touch_id_keychain'
+
+export type VaultProtectionTierResponse =
+  'hardware_tpm' | 'hardware_keystore' | 'hardware_secure_enclave' | 'os_dpapi_fallback' | 'unavailable'
 
 export interface VaultSlotInfoResponse {
   id: string
@@ -4530,6 +4542,12 @@ export interface VaultStatusInfoResponse {
   recovery_key_backed_up_at: number | null
   slots: VaultSlotInfoResponse[]
   passphrase_enabled: boolean
+  biometric_enabled: boolean
+  biometric_available: boolean
+  biometric_provider: VaultBiometricProviderResponse | null
+  biometric_protection_tier: VaultProtectionTierResponse
+  biometric_tpm_present: boolean
+  biometric_unavailable_reason: string | null
   lock_on_startup: boolean
   idle_lock_minutes: number | null
   lock_on_suspend_or_screen_lock: boolean
@@ -4600,4 +4618,12 @@ export interface VaultVerifyResponse {
 export interface VaultRecoveryExportRequest {
   recovery_key: string
   destination_path: string
+}
+
+export interface VaultBiometricSetRequest {
+  lock_on_startup: boolean
+}
+
+export interface VaultBiometricRemoveRequest {
+  current_passphrase: string | null
 }

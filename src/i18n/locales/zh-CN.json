@@ -2472,5 +2472,22 @@
   "vault.recovery.exportAction": "导出明文备份…",
   "vault.recovery.backToPassphrase": "返回口令解锁",
   "vault.recovery.verifyOkTitle": "数据库完整性校验通过",
-  "vault.recovery.verifyOkBody": "PRAGMA integrity_check 正常（{{tables}} 张表，SQLCipher {{version}}，指纹 {{fingerprint}}）。"
+  "vault.recovery.verifyOkBody": "PRAGMA integrity_check 正常（{{tables}} 张表，SQLCipher {{version}}，指纹 {{fingerprint}}）。",
+  "vault.lock.unlockWithBiometric": "使用生物识别 / Windows Hello 解锁",
+  "vault.tier.hardware_tpm": "TPM 2.0 硬件绑定",
+  "vault.tier.hardware_keystore": "硬件密钥库",
+  "vault.tier.hardware_secure_enclave": "安全隔区",
+  "vault.tier.os_dpapi_fallback": "DPAPI 降级保护",
+  "vault.tier.unavailable": "不可用",
+  "settings.security.biometricLock": "生物识别 / 硬件解锁",
+  "settings.security.biometricEnabledDesc": "已启用平台生物识别密钥槽。锁定时会关闭数据库并擦除内存中的会话密钥。",
+  "settings.security.biometricAvailableDesc": "通过 Windows Hello（优先 TPM 2.0 硬件绑定，无 TPM 时自动降级 DPAPI）或 Android 硬件密钥库解锁 Meridian。",
+  "settings.security.biometricUnavailableDesc": "当前设备不支持平台生物识别硬件解锁，请使用下方本地口令锁定。",
+  "settings.security.enableBiometric": "启用生物识别",
+  "settings.security.disableBiometric": "关闭",
+  "settings.security.confirmDisableBiometric": "验证并关闭生物识别",
+  "settings.security.biometricEnabledMsg": "已启用生物识别解锁，并移除了旧的静默系统密钥链槽位。",
+  "settings.security.biometricDisabledMsg": "已关闭生物识别解锁。",
+  "settings.security.dpapiFallbackTitle": "未检测到可用 TPM 2.0，当前使用 DPAPI 降级保护",
+  "settings.security.dpapiFallbackBody": "由于本机未提供可用的 TPM 2.0 KSP，Windows Hello 当前通过用户态 DPAPI 封装密钥。如需更强的同用户进程隔离，建议同时在下方叠加本地口令。"
 }

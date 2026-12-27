@@ -134,6 +134,7 @@ pub(crate) const LOCKED_ALLOWED_COMMANDS: &[&str] = &[
     "get_platform",
     "get_vault_status",
     "open_vault_with_passphrase",
+    "open_vault_with_biometric",
     "restore_vault_with_recovery_key",
     "test_vault_database",
     "export_vault_database_with_recovery_key",

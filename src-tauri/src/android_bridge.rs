@@ -475,3 +475,36 @@ async fn handle_routed_utterance(
         }
     }
 }
+
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_nativeOnBiometricResult(
+    mut env: JNIEnv,
+    _this: JObject,
+    req_id: jint,
+    payload: JString,
+    error: JString,
+) {
+    let payload_opt = if payload.is_null() {
+        None
+    } else {
+        env.get_string(&payload).ok().map(Into::into)
+    };
+    let error_opt = if error.is_null() {
+        None
+    } else {
+        env.get_string(&error).ok().map(Into::into)
+    };
+    crate::vault_biometric::complete_android_biometric(req_id, payload_opt, error_opt);
+}
+
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_cn_yuxiaoqiu_meridian_MainActivity_nativeOnActivityBackgrounded(
+    _env: JNIEnv,
+    _this: JObject,
+) {
+    if let Some(app) = crate::APP_HANDLE.get() {
+        crate::vault_autolock::on_android_background_or_screen_off(app.clone());
+    }
+}

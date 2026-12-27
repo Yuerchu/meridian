@@ -46,8 +46,10 @@ tracing = "0.1"
 async-trait = "0.1"
 base64 = "0.23"
 mime_guess = "2"
+rand = "0.10"
 uuid = { version = "1", features = ["v4"] }
 url = "2"
+zeroize = "1"
 # Not used from Rust. `build.rs` stages the runtime libraries this crate's
 # build script unpacks, and cargo orders one build script after another only
 # for a *direct* dependency carrying a `links` key — through `meridian-core`
@@ -87,14 +89,19 @@ tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
+    "Foundation",
+    "Security_Credentials_UI",
     "Win32_Foundation",
     "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
+    "Win32_System_WinRT",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+windows-future = "0.3"
 
 # Dependencies are built without debug info in the dev profile. They are most of
 # what `cargo test` / `tauri dev` write to target/debug, which had grown to

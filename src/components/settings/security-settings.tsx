@@ -18,7 +18,7 @@ import { useCopy } from '@/hooks/use-copy'
 import type { VaultDatabaseExportResponse, VaultRecoveryKeyResponse, VaultStatusInfoResponse } from '@/types'
 import { SettingsHeader, SettingsPane } from './primitives'
 
-type PassphraseFormMode = 'none' | 'enable' | 'change' | 'disable'
+type PassphraseFormMode = 'none' | 'enable' | 'change' | 'disable' | 'disable-biometric'
 
 const IDLE_TIMEOUT_OPTIONS = ['off', '5', '15', '30', '60'] as const
 
@@ -46,6 +46,7 @@ export function SecuritySettings() {
   const [confirmPassphrase, setConfirmPassphrase] = useState('')
   const [enableStartupLock, setEnableStartupLock] = useState(true)
   const [passBusy, setPassBusy] = useState(false)
+  const [bioBusy, setBioBusy] = useState(false)
   const [policyBusy, setPolicyBusy] = useState(false)
   const [locking, setLocking] = useState(false)
 
@@ -136,6 +137,43 @@ export function SecuritySettings() {
     }
   }, [])
 
+  const handleEnableBiometric = useCallback(async () => {
+    setBioBusy(true)
+    setActionError(null)
+    setActionSuccess(null)
+    try {
+      const next = await api.vault.setBiometric({ lock_on_startup: true })
+      setStatus(next)
+      setActionSuccess(t('settings.security.biometricEnabledMsg'))
+    } catch (err: unknown) {
+      setActionError(String(err))
+    } finally {
+      setBioBusy(false)
+    }
+  }, [t])
+
+  const handleDisableBiometric = useCallback(async () => {
+    if (!status) return
+    if (status.passphrase_enabled) {
+      setActionError(null)
+      setActionSuccess(null)
+      setPassForm(passForm === 'disable-biometric' ? 'none' : 'disable-biometric')
+      return
+    }
+    setBioBusy(true)
+    setActionError(null)
+    setActionSuccess(null)
+    try {
+      const next = await api.vault.removeBiometric({ current_passphrase: null })
+      setStatus(next)
+      setActionSuccess(t('settings.security.biometricDisabledMsg'))
+    } catch (err: unknown) {
+      setActionError(String(err))
+    } finally {
+      setBioBusy(false)
+    }
+  }, [status, passForm, t])
+
   const handlePassphraseSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault()
@@ -165,6 +203,11 @@ export function SecuritySettings() {
             current_passphrase: currentPassphrase,
           })
           setActionSuccess(t('settings.security.passphraseDisabledMsg'))
+        } else if (passForm === 'disable-biometric') {
+          next = await api.vault.removeBiometric({
+            current_passphrase: currentPassphrase.trim() || null,
+          })
+          setActionSuccess(t('settings.security.biometricDisabledMsg'))
         } else {
           return
         }
@@ -210,7 +253,16 @@ export function SecuritySettings() {
   )
 
   const needsBackup = status !== null && status.db_encrypted && status.recovery_key_backed_up_at === null
+  const interactiveLockEnabled = status !== null && (status.passphrase_enabled || status.biometric_enabled)
   const idleSelectedKey = status?.idle_lock_minutes ? String(status.idle_lock_minutes) : 'off'
+  const biometricTierTone =
+    status?.biometric_protection_tier === 'hardware_tpm' ||
+    status?.biometric_protection_tier === 'hardware_keystore' ||
+    status?.biometric_protection_tier === 'hardware_secure_enclave'
+      ? 'success'
+      : status?.biometric_protection_tier === 'os_dpapi_fallback'
+        ? 'warning'
+        : 'neutral'
 
   return (
     <SettingsPane>
@@ -284,6 +336,54 @@ export function SecuritySettings() {
 
         <SettingsGroup heading={t('settings.security.lockGroup')}>
           <SettingsRow
+            label={t('settings.security.biometricLock')}
+            description={
+              status === null
+                ? undefined
+                : status.biometric_enabled
+                  ? t('settings.security.biometricEnabledDesc')
+                  : status.biometric_available
+                    ? t('settings.security.biometricAvailableDesc')
+                    : (status.biometric_unavailable_reason ?? t('settings.security.biometricUnavailableDesc'))
+            }
+          >
+            {status === null ? (
+              <Skeleton width="6rem" />
+            ) : (
+              <div className="m-security__actions">
+                <Badge tone={biometricTierTone}>{t(`vault.tier.${status.biometric_protection_tier}`)}</Badge>
+                {status.biometric_enabled ? (
+                  <>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<ShieldKey />}
+                      isPending={locking}
+                      onPress={() => void handleLockNow()}
+                    >
+                      {t('settings.security.lockNow')}
+                    </Button>
+                    <Button variant="ghost" size="sm" isPending={bioBusy} onPress={() => void handleDisableBiometric()}>
+                      {t('settings.security.disableBiometric')}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<ShieldKey />}
+                    isPending={bioBusy}
+                    isDisabled={!status.biometric_available}
+                    onPress={() => void handleEnableBiometric()}
+                  >
+                    {t('settings.security.enableBiometric')}
+                  </Button>
+                )}
+              </div>
+            )}
+          </SettingsRow>
+
+          <SettingsRow
             label={t('settings.security.passphraseLock')}
             description={
               status?.passphrase_enabled
@@ -295,15 +395,17 @@ export function SecuritySettings() {
               <Skeleton width="6rem" />
             ) : status.passphrase_enabled ? (
               <div className="m-security__actions">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon={<ShieldKey />}
-                  isPending={locking}
-                  onPress={() => void handleLockNow()}
-                >
-                  {t('settings.security.lockNow')}
-                </Button>
+                {!status.biometric_enabled && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon={<ShieldKey />}
+                    isPending={locking}
+                    onPress={() => void handleLockNow()}
+                  >
+                    {t('settings.security.lockNow')}
+                  </Button>
+                )}
                 <Button
                   variant="secondary"
                   size="sm"
@@ -343,7 +445,7 @@ export function SecuritySettings() {
             )}
           </SettingsRow>
 
-          {status?.passphrase_enabled && (
+          {interactiveLockEnabled && (
             <>
               <SettingsRow
                 label={t('settings.security.lockOnStartup')}
@@ -407,9 +509,15 @@ export function SecuritySettings() {
           )}
         </SettingsGroup>
 
+        {status?.biometric_protection_tier === 'os_dpapi_fallback' && (
+          <Alert tone="warning" heading={t('settings.security.dpapiFallbackTitle')}>
+            {t('settings.security.dpapiFallbackBody')}
+          </Alert>
+        )}
+
         {passForm !== 'none' && (
           <form className="m-security__form" onSubmit={(e) => void handlePassphraseSubmit(e)}>
-            {(passForm === 'change' || passForm === 'disable') && (
+            {(passForm === 'change' || passForm === 'disable' || passForm === 'disable-biometric') && (
               <PasswordField
                 label={t('vault.passphrase.currentLabel')}
                 autoComplete="current-password"
@@ -448,7 +556,9 @@ export function SecuritySettings() {
                   ? t('settings.security.confirmEnablePassphrase')
                   : passForm === 'change'
                     ? t('settings.security.confirmChangePassphrase')
-                    : t('settings.security.confirmDisablePassphrase')}
+                    : passForm === 'disable-biometric'
+                      ? t('settings.security.confirmDisableBiometric')
+                      : t('settings.security.confirmDisablePassphrase')}
               </Button>
               <Button variant="ghost" size="sm" isDisabled={passBusy} onPress={resetPassphraseForm}>
                 {t('common.cancel')}

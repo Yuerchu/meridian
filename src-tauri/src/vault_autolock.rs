@@ -52,7 +52,7 @@ async fn maybe_lock_on_idle(app: &tauri::AppHandle) {
     let Ok(Some(state)) = read_vault_state(&data_dir) else {
         return;
     };
-    if !state.lock_policy.passphrase_enabled {
+    if !state.lock_policy.passphrase_enabled && !state.lock_policy.biometric_enabled {
         return;
     }
     let Some(idle_minutes) = state.lock_policy.idle_lock_minutes else {
@@ -79,7 +79,9 @@ async fn maybe_lock_on_system_event(app: &tauri::AppHandle, reason: VaultLockRea
     let Ok(Some(state)) = read_vault_state(&data_dir) else {
         return;
     };
-    if !state.lock_policy.passphrase_enabled || !state.lock_policy.lock_on_suspend_or_screen_lock {
+    if (!state.lock_policy.passphrase_enabled && !state.lock_policy.biometric_enabled)
+        || !state.lock_policy.lock_on_suspend_or_screen_lock
+    {
         return;
     }
     if let Err(err) = vault_session::lock_vault(app, reason).await {
@@ -101,7 +103,9 @@ pub(crate) fn on_android_background_or_screen_off(app: tauri::AppHandle) {
     let Ok(Some(state)) = read_vault_state(&data_dir) else {
         return;
     };
-    if !state.lock_policy.passphrase_enabled || !state.lock_policy.lock_on_suspend_or_screen_lock {
+    if (!state.lock_policy.passphrase_enabled && !state.lock_policy.biometric_enabled)
+        || !state.lock_policy.lock_on_suspend_or_screen_lock
+    {
         return;
     }
     tauri::async_runtime::spawn(async move {

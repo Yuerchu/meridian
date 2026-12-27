@@ -91,6 +91,7 @@ macro_rules! with_all_commands {
             local commands::vault => open_vault_with_passphrase(
                 request: $crate::commands::vault::VaultPassphraseUnlockRequest,
             ),
+            local commands::vault => open_vault_with_biometric(),
             local commands::vault => set_vault_passphrase(
                 request: $crate::commands::vault::VaultPassphraseSetRequest,
             ),
@@ -99,6 +100,12 @@ macro_rules! with_all_commands {
             ),
             local commands::vault => delete_vault_passphrase(
                 request: $crate::commands::vault::VaultPassphraseRemoveRequest,
+            ),
+            local commands::vault => set_vault_biometric(
+                request: $crate::commands::vault::VaultBiometricSetRequest,
+            ),
+            local commands::vault => delete_vault_biometric(
+                request: $crate::commands::vault::VaultBiometricRemoveRequest,
             ),
             local commands::vault => update_vault_lock_policy(
                 request: $crate::commands::vault::VaultLockPolicyUpdateRequest,

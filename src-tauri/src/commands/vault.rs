@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use crate::ServicesExt;
+use crate::vault_biometric::{self, BiometricProtectionTier};
 use crate::vault_session::{
     self, VaultLockReason, VaultSessionSnapshot, VaultSessionStateKind, activate_unlocked_services,
     bootstrap_for_shell, emit_vault_state_changed, publish_needs_recovery, rebind_unlocked_session_secrets,
@@ -23,7 +24,9 @@ use meridian_core::secrets::vault_state::{
     update_vault_lock_policy as persist_vault_lock_policy,
 };
 use meridian_core::secrets::{
-    VaultSlotKdfKind, VaultSlotSummary, inspect_vault_slots_on_disk, recover_vault_with_recovery_key as core_recover,
+    PlatformBiometricProvider, VaultSlotKdfKind, VaultSlotSummary, inspect_biometric_slot_on_disk,
+    inspect_vault_slots_on_disk, recover_vault_with_recovery_key as core_recover,
+    unlock_vault_with_biometric_secret as core_unlock_with_biometric_secret,
     unlock_vault_with_passphrase as core_unlock_with_passphrase,
 };
 use meridian_core::util::now_ms;
@@ -33,6 +36,10 @@ use meridian_core::util::now_ms;
 pub enum VaultSlotKdfKindResponse {
     KeyringHkdfSha256,
     PassphraseScrypt,
+    WindowsTpmHello,
+    WindowsDpapiHello,
+    AndroidBiometricKeystore,
+    MacosTouchIdKeychain,
 }
 
 impl From<VaultSlotKdfKind> for VaultSlotKdfKindResponse {
@@ -40,6 +47,52 @@ impl From<VaultSlotKdfKind> for VaultSlotKdfKindResponse {
         match value {
             VaultSlotKdfKind::KeyringHkdfSha256 => Self::KeyringHkdfSha256,
             VaultSlotKdfKind::PassphraseScrypt => Self::PassphraseScrypt,
+            VaultSlotKdfKind::WindowsTpmHello => Self::WindowsTpmHello,
+            VaultSlotKdfKind::WindowsDpapiHello => Self::WindowsDpapiHello,
+            VaultSlotKdfKind::AndroidBiometricKeystore => Self::AndroidBiometricKeystore,
+            VaultSlotKdfKind::MacosTouchIdKeychain => Self::MacosTouchIdKeychain,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultBiometricProviderResponse {
+    WindowsTpmHello,
+    WindowsDpapiHello,
+    AndroidBiometricKeystore,
+    MacosTouchIdKeychain,
+}
+
+impl From<PlatformBiometricProvider> for VaultBiometricProviderResponse {
+    fn from(value: PlatformBiometricProvider) -> Self {
+        match value {
+            PlatformBiometricProvider::WindowsTpmHello => Self::WindowsTpmHello,
+            PlatformBiometricProvider::WindowsDpapiHello => Self::WindowsDpapiHello,
+            PlatformBiometricProvider::AndroidBiometricKeystore => Self::AndroidBiometricKeystore,
+            PlatformBiometricProvider::MacosTouchIdKeychain => Self::MacosTouchIdKeychain,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultProtectionTierResponse {
+    HardwareTpm,
+    HardwareKeystore,
+    HardwareSecureEnclave,
+    OsDpapiFallback,
+    Unavailable,
+}
+
+impl From<BiometricProtectionTier> for VaultProtectionTierResponse {
+    fn from(value: BiometricProtectionTier) -> Self {
+        match value {
+            BiometricProtectionTier::HardwareTpm => Self::HardwareTpm,
+            BiometricProtectionTier::HardwareKeystore => Self::HardwareKeystore,
+            BiometricProtectionTier::HardwareSecureEnclave => Self::HardwareSecureEnclave,
+            BiometricProtectionTier::OsDpapiFallback => Self::OsDpapiFallback,
+            BiometricProtectionTier::Unavailable => Self::Unavailable,
         }
     }
 }
@@ -89,6 +142,12 @@ pub struct VaultStatusInfoResponse {
     pub recovery_key_backed_up_at: Option<i64>,
     pub slots: Vec<VaultSlotInfoResponse>,
     pub passphrase_enabled: bool,
+    pub biometric_enabled: bool,
+    pub biometric_available: bool,
+    pub biometric_provider: Option<VaultBiometricProviderResponse>,
+    pub biometric_protection_tier: VaultProtectionTierResponse,
+    pub biometric_tpm_present: bool,
+    pub biometric_unavailable_reason: Option<String>,
     pub lock_on_startup: bool,
     pub idle_lock_minutes: Option<u32>,
     pub lock_on_suspend_or_screen_lock: bool,
@@ -184,6 +243,18 @@ pub struct VaultRecoveryExportRequest {
     pub destination_path: String,
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultBiometricSetRequest {
+    pub lock_on_startup: bool,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultBiometricRemoveRequest {
+    pub current_passphrase: Option<String>,
+}
+
 async fn build_vault_status_from_snapshot(snap: &VaultSessionSnapshot) -> Result<VaultStatusInfoResponse, String> {
     let data_dir = &snap.data_dir;
     let db_path = data_dir.join("meridian.db");
@@ -191,25 +262,21 @@ async fn build_vault_status_from_snapshot(snap: &VaultSessionSnapshot) -> Result
     let cipher_version = sqlcipher_version().await?;
     let state = read_vault_state(data_dir).ok().flatten();
 
-    let slots: Vec<VaultSlotInfoResponse> = match &snap.services {
-        Some(services) => services
-            .secrets
-            .list_vault_slots()
-            .await
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(Into::into)
-            .collect(),
-        None => inspect_vault_slots_on_disk(data_dir)
-            .unwrap_or_default()
-            .into_iter()
-            .map(Into::into)
-            .collect(),
+    let raw_slots: Vec<VaultSlotSummary> = match &snap.services {
+        Some(services) => services.secrets.list_vault_slots().await.map_err(|e| e.to_string())?,
+        None => inspect_vault_slots_on_disk(data_dir).unwrap_or_default(),
     };
 
-    let has_passphrase_slot = slots
+    let has_passphrase_slot = raw_slots
         .iter()
-        .any(|s| s.kdf_kind == VaultSlotKdfKindResponse::PassphraseScrypt);
+        .any(|s| s.kdf_kind == VaultSlotKdfKind::PassphraseScrypt);
+    let enrolled_biometric_provider = raw_slots.iter().find_map(|s| s.kdf_kind.biometric_provider());
+    let slots: Vec<VaultSlotInfoResponse> = raw_slots.into_iter().map(Into::into).collect();
+    let capability = vault_biometric::probe_capability().await;
+    let effective_provider = enrolled_biometric_provider.or(capability.provider);
+    let effective_tier = enrolled_biometric_provider
+        .map(vault_biometric::protection_tier_for_provider)
+        .unwrap_or(capability.protection_tier);
 
     let (format, fingerprint, backed_up_at, policy) = match state {
         Some(meta) => (
@@ -246,6 +313,12 @@ async fn build_vault_status_from_snapshot(snap: &VaultSessionSnapshot) -> Result
         recovery_key_backed_up_at: backed_up_at,
         slots,
         passphrase_enabled: has_passphrase_slot || policy.passphrase_enabled,
+        biometric_enabled: enrolled_biometric_provider.is_some(),
+        biometric_available: capability.available,
+        biometric_provider: effective_provider.map(Into::into),
+        biometric_protection_tier: effective_tier.into(),
+        biometric_tpm_present: capability.tpm_present,
+        biometric_unavailable_reason: capability.unavailable_reason,
         lock_on_startup: policy.lock_on_startup,
         idle_lock_minutes: policy.idle_lock_minutes,
         lock_on_suspend_or_screen_lock: policy.lock_on_suspend_or_screen_lock,
@@ -328,8 +401,8 @@ pub async fn export_vault_database(
 pub async fn close_vault_session(app: tauri::AppHandle) -> Result<VaultStatusInfoResponse, String> {
     let snap = vault_session::snapshot_blocking()?;
     let status = build_vault_status_from_snapshot(&snap).await?;
-    if !status.passphrase_enabled {
-        return Err("Set a local vault passphrase before locking Meridian.".into());
+    if !status.passphrase_enabled && !status.biometric_enabled {
+        return Err("Enable a local vault passphrase or biometric lock before locking Meridian.".into());
     }
     Box::pin(vault_session::lock_vault(&app, VaultLockReason::Manual)).await?;
     let after = vault_session::snapshot_blocking()?;
@@ -433,9 +506,143 @@ pub async fn delete_vault_passphrase(
         .map(|s| s.lock_policy)
         .unwrap_or_default();
     policy.passphrase_enabled = false;
-    policy.lock_on_startup = false;
-    policy.idle_lock_minutes = None;
-    policy.lock_on_suspend_or_screen_lock = false;
+    let remaining_slots = new_secrets.list_vault_slots().await.unwrap_or_default();
+    let biometric_still_enabled = remaining_slots.iter().any(|s| s.kdf_kind.is_biometric());
+    policy.biometric_enabled = biometric_still_enabled;
+    if !biometric_still_enabled {
+        policy.lock_on_startup = false;
+        policy.idle_lock_minutes = None;
+        policy.lock_on_suspend_or_screen_lock = false;
+    }
+    persist_vault_lock_policy(&data_dir, fp, policy).map_err(|e| e.to_string())?;
+
+    Box::pin(rebind_unlocked_session_secrets(&app, new_secrets)).await?;
+    let after = vault_session::snapshot_blocking()?;
+    build_vault_status_from_snapshot(&after).await
+}
+
+#[tauri::command]
+pub async fn open_vault_with_biometric(app: tauri::AppHandle) -> Result<VaultStatusInfoResponse, String> {
+    let _transition = transition_lock().lock().await;
+    let snap = vault_session::snapshot_blocking()?;
+    if snap.state == VaultSessionStateKind::Unlocked {
+        return build_vault_status_from_snapshot(&snap).await;
+    }
+    let data_dir = snap.data_dir.clone();
+    let slot = inspect_biometric_slot_on_disk(&data_dir)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "No platform biometric unlock slot is enrolled on this device.".to_string())?;
+    let unwrapped = Box::pin(vault_biometric::unlock_slot(&app, &slot)).await?;
+    let secrets = core_unlock_with_biometric_secret(data_dir.clone(), slot.provider, unwrapped)
+        .await
+        .map_err(|e| e.to_string())?;
+    let services = Box::pin(bootstrap_for_shell(&app, data_dir, Some(secrets))).await?;
+    Box::pin(activate_unlocked_services(&app, services)).await?;
+    let after = vault_session::snapshot_blocking()?;
+    build_vault_status_from_snapshot(&after).await
+}
+
+#[tauri::command]
+pub async fn set_vault_biometric(
+    app: tauri::AppHandle,
+    request: VaultBiometricSetRequest,
+) -> Result<VaultStatusInfoResponse, String> {
+    let services = app.services();
+    let data_dir = services.paths.data_dir.clone();
+    let dek = services
+        .secrets
+        .read_vault_dek()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "encrypted vault has not been initialized yet".to_string())?;
+    let fp = dek_fingerprint(&dek);
+    let prior_slot = inspect_biometric_slot_on_disk(&data_dir).ok().flatten();
+
+    let enrolled = Box::pin(vault_biometric::enroll_slot(&app)).await?;
+    let new_secrets = match services
+        .secrets
+        .enable_biometric_lock(
+            enrolled.provider,
+            enrolled.key_id.clone(),
+            enrolled.wrapped_kek_b64.clone(),
+            enrolled.unwrapped_kek_secret,
+        )
+        .await
+    {
+        Ok(mgr) => mgr,
+        Err(err) => {
+            vault_biometric::delete_slot_key(meridian_core::secrets::PlatformBiometricSlotDescriptor {
+                id: "platform-biometric".into(),
+                provider: enrolled.provider,
+                key_id: enrolled.key_id,
+                wrapped_kek: enrolled.wrapped_kek_b64,
+            })
+            .await;
+            return Err(err.to_string());
+        }
+    };
+
+    if let Some(old) = prior_slot
+        && old.key_id != enrolled.key_id
+    {
+        vault_biometric::delete_slot_key(old).await;
+    }
+
+    let mut policy = read_vault_state(&data_dir)
+        .ok()
+        .flatten()
+        .map(|s| s.lock_policy)
+        .unwrap_or_default();
+    policy.biometric_enabled = true;
+    policy.lock_on_startup = request.lock_on_startup;
+    persist_vault_lock_policy(&data_dir, fp, policy).map_err(|e| e.to_string())?;
+
+    Box::pin(rebind_unlocked_session_secrets(&app, new_secrets)).await?;
+    let after = vault_session::snapshot_blocking()?;
+    build_vault_status_from_snapshot(&after).await
+}
+
+#[tauri::command]
+pub async fn delete_vault_biometric(
+    app: tauri::AppHandle,
+    request: VaultBiometricRemoveRequest,
+) -> Result<VaultStatusInfoResponse, String> {
+    let services = app.services();
+    let data_dir = services.paths.data_dir.clone();
+    let dek = services
+        .secrets
+        .read_vault_dek()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "encrypted vault has not been initialized yet".to_string())?;
+    let fp = dek_fingerprint(&dek);
+
+    let (removed_slot, new_secrets) = services
+        .secrets
+        .disable_biometric_lock(request.current_passphrase.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(old) = removed_slot {
+        vault_biometric::delete_slot_key(old).await;
+    }
+
+    let remaining_slots = new_secrets.list_vault_slots().await.unwrap_or_default();
+    let passphrase_still_enabled = remaining_slots
+        .iter()
+        .any(|s| s.kdf_kind == VaultSlotKdfKind::PassphraseScrypt);
+
+    let mut policy = read_vault_state(&data_dir)
+        .ok()
+        .flatten()
+        .map(|s| s.lock_policy)
+        .unwrap_or_default();
+    policy.biometric_enabled = false;
+    policy.passphrase_enabled = passphrase_still_enabled;
+    if !passphrase_still_enabled {
+        policy.lock_on_startup = false;
+        policy.idle_lock_minutes = None;
+        policy.lock_on_suspend_or_screen_lock = false;
+    }
     persist_vault_lock_policy(&data_dir, fp, policy).map_err(|e| e.to_string())?;
 
     Box::pin(rebind_unlocked_session_secrets(&app, new_secrets)).await?;
@@ -452,10 +659,14 @@ pub async fn update_vault_lock_policy(
     let data_dir = services.paths.data_dir.clone();
     let slots = services.secrets.list_vault_slots().await.map_err(|e| e.to_string())?;
     let passphrase_enabled = slots.iter().any(|s| s.kdf_kind == VaultSlotKdfKind::PassphraseScrypt);
+    let biometric_enabled = slots.iter().any(|s| s.kdf_kind.is_biometric());
     if !passphrase_enabled
+        && !biometric_enabled
         && (request.lock_on_startup || request.idle_lock_minutes.is_some() || request.lock_on_suspend_or_screen_lock)
     {
-        return Err("Enable a local vault passphrase before configuring startup or auto-lock rules.".into());
+        return Err(
+            "Enable a local vault passphrase or biometric unlock before configuring startup or auto-lock rules.".into(),
+        );
     }
 
     let fp = read_vault_state(&data_dir)
@@ -465,6 +676,7 @@ pub async fn update_vault_lock_policy(
         .unwrap_or_default();
     let policy = VaultLockPolicy {
         passphrase_enabled,
+        biometric_enabled,
         lock_on_startup: request.lock_on_startup,
         idle_lock_minutes: request.idle_lock_minutes,
         lock_on_suspend_or_screen_lock: request.lock_on_suspend_or_screen_lock,
@@ -486,6 +698,7 @@ pub async fn restore_vault_with_recovery_key(
         return build_vault_status_from_snapshot(&snap).await;
     }
     let data_dir = snap.data_dir.clone();
+    let prior_biometric = inspect_biometric_slot_on_disk(&data_dir).ok().flatten();
     let new_passphrase = request
         .new_passphrase
         .map(|p| p.trim().to_owned())
@@ -494,6 +707,9 @@ pub async fn restore_vault_with_recovery_key(
     let secrets = core_recover(data_dir.clone(), request.recovery_key, new_passphrase)
         .await
         .map_err(|e| e.to_string())?;
+    if let Some(old) = prior_biometric {
+        vault_biometric::delete_slot_key(old).await;
+    }
 
     match Box::pin(bootstrap_for_shell(&app, data_dir.clone(), Some(secrets))).await {
         Ok(services) => {
@@ -605,6 +821,16 @@ mod tests {
                 "new_passphrase": null
             }))
             .is_ok()
+        );
+        assert!(serde_json::from_value::<VaultBiometricSetRequest>(json!({ "lock_on_startup": true })).is_ok());
+        assert!(serde_json::from_value::<VaultBiometricSetRequest>(json!({})).is_err());
+        assert!(serde_json::from_value::<VaultBiometricRemoveRequest>(json!({ "current_passphrase": null })).is_ok());
+        assert!(
+            serde_json::from_value::<VaultBiometricRemoveRequest>(json!({
+                "current_passphrase": null,
+                "extra": 1
+            }))
+            .is_err()
         );
     }
 }

@@ -393,6 +393,9 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
   },
   close_vault_session: { reject: true },
   open_vault_with_passphrase: { args: { request: { passphrase: 'demo-passphrase-5678' } } },
+  open_vault_with_biometric: {},
+  set_vault_biometric: { args: { request: { lock_on_startup: true } } },
+  delete_vault_biometric: { args: { request: { current_passphrase: null } } },
   delete_vault_passphrase: { args: { request: { current_passphrase: 'demo-passphrase-5678' } } },
   restore_vault_with_recovery_key: {
     args: {
