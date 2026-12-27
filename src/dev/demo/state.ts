@@ -103,6 +103,14 @@ export interface DemoState {
   modelsDevSnapshotFetchedAt: number | null
   modelsDevProfileSources: Record<string, 'manual' | 'models_dev'>
   vaultRecoveryBackedUpAt: number | null
+  vaultSessionState: 'unlocked' | 'locked' | 'needs_recovery'
+  vaultLockReason: string | null
+  vaultRecoveryReason: string | null
+  vaultPassphrase: string | null
+  vaultLockOnStartup: boolean
+  vaultIdleLockMinutes: number | null
+  vaultLockOnSuspend: boolean
+  vaultDeferIdleDuringTurn: boolean
   /** Counter for ids minted while the page is open. */
   serial: number
 }
@@ -447,6 +455,14 @@ export function createDemoState(options: DemoOptions = {}, now = Date.now()): De
       'demo-profile-haiku': 'manual',
     },
     vaultRecoveryBackedUpAt: null,
+    vaultSessionState: 'unlocked',
+    vaultLockReason: null,
+    vaultRecoveryReason: null,
+    vaultPassphrase: null,
+    vaultLockOnStartup: false,
+    vaultIdleLockMinutes: null,
+    vaultLockOnSuspend: false,
+    vaultDeferIdleDuringTurn: true,
     serial: 0,
   }
 }

@@ -64,10 +64,30 @@ const LOCAL_COMMANDS = new Set([
   'get_secret',
   'set_secret',
   'delete_secret',
+  // This device's own encrypted SQLCipher vault & lock screen (#57).
+  'get_vault_status',
+  'read_vault_recovery_key',
+  'complete_vault_recovery_backup',
+  'export_vault_database',
+  'close_vault_session',
+  'open_vault_with_passphrase',
+  'set_vault_passphrase',
+  'update_vault_passphrase',
+  'delete_vault_passphrase',
+  'update_vault_lock_policy',
+  'restore_vault_with_recovery_key',
+  'test_vault_database',
+  'export_vault_database_with_recovery_key',
 ])
 
 /** Channels emitted by this device rather than by whatever it is connected to. */
-const LOCAL_CHANNELS = new Set(['insets-changed', 'emoji-embedder-updated', 'acp-terminal-auth', 'voice-peak'])
+const LOCAL_CHANNELS = new Set([
+  'insets-changed',
+  'emoji-embedder-updated',
+  'acp-terminal-auth',
+  'voice-peak',
+  'vault-state-changed',
+])
 
 /** Every channel the current desktop protocol can put on the remote socket. */
 const REMOTE_CHANNELS = new Set([

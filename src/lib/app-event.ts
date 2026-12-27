@@ -7,6 +7,7 @@ import type {
   SandboxBackend,
   UserCommandEvent,
   UserCommandResultResponse,
+  VaultSessionStateKindResponse,
   VoiceAssistHudStateResponse,
 } from '@/types'
 
@@ -120,6 +121,12 @@ export interface VoicePeakEvent {
   peak: number
 }
 
+export interface VaultStateChangedEvent {
+  state: VaultSessionStateKindResponse
+  lock_reason: string | null
+  recovery_reason: string | null
+}
+
 export interface AppEventPayloadMap {
   'chat-stream': ChatStreamEvent
   'conversation-updated': ConversationUpdatedEvent
@@ -141,6 +148,7 @@ export interface AppEventPayloadMap {
   'acp-auth-required': AcpAuthRequiredEvent
   'acp-terminal-auth': AcpTerminalAuthEvent
   'credits-updated': CreditsUpdatedEvent
+  'vault-state-changed': VaultStateChangedEvent
 }
 
 export type AppEventChannel = keyof AppEventPayloadMap
@@ -601,6 +609,19 @@ export function parseCreditsUpdatedEvent(value: unknown): CreditsUpdatedEvent {
   }
 }
 
+function parseVaultStateChangedEvent(value: unknown): VaultStateChangedEvent {
+  const event = exactObject(value, ['state', 'lock_reason', 'recovery_reason'], 'vault-state-changed payload')
+  const state = stringValue(event.state, 'vault-state-changed payload.state')
+  if (state !== 'unlocked' && state !== 'locked' && state !== 'needs_recovery') {
+    throw new Error(`vault-state-changed payload.state is unknown: ${state}`)
+  }
+  return {
+    state,
+    lock_reason: nullableString(event.lock_reason, 'vault-state-changed payload.lock_reason'),
+    recovery_reason: nullableString(event.recovery_reason, 'vault-state-changed payload.recovery_reason'),
+  }
+}
+
 /**
  * Validate every backend-owned event at the transport boundary. The exported
  * `listen` wrapper calls this for local Tauri and remote WebSocket delivery;
@@ -651,6 +672,8 @@ export function parseAppEventPayload(channel: string, value: unknown): unknown {
       return parseAcpTerminalAuthEvent(value)
     case 'credits-updated':
       return parseCreditsUpdatedEvent(value)
+    case 'vault-state-changed':
+      return parseVaultStateChangedEvent(value)
     default:
       throw new Error(`unknown app event channel: ${channel}`)
   }

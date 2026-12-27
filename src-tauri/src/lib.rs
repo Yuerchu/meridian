@@ -20,16 +20,15 @@ mod platform;
 /// host.
 #[cfg(not(target_os = "android"))]
 mod remote;
+mod vault_autolock;
+mod vault_session;
 mod voice_assist;
 mod windows_hotkey;
 mod windows_hud;
 mod windows_pointer_overlay;
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-#[cfg(not(target_os = "android"))]
-use meridian_core::bootstrap;
 use meridian_core::services::Services;
 use meridian_core::{events, logging};
 #[cfg(desktop)]
@@ -49,35 +48,14 @@ use tauri::{Emitter, Manager};
 /// never know about.
 pub(crate) static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 
-/// The value `manage()` will hold, published the moment bootstrap returns.
-///
-/// On Android the WebView loads on its own thread and can fire IPC before
-/// `setup` has finished — the activity creates it, not the setup callback.
-/// `app.state::<Services>()` panics until `manage()` has run, and that panic
-/// crosses the JNI boundary, where unwinding is impossible: the process dies
-/// with SIGABRT before the window ever draws. Moving `manage()` up (#138) only
-/// shrank the window; this closes it. A command that arrives first waits here
-/// for bootstrap instead of panicking, and gets the real service a moment later.
-static SERVICES_SLOT: std::sync::Mutex<Option<Services>> = std::sync::Mutex::new(None);
-static SERVICES_READY: std::sync::Condvar = std::sync::Condvar::new();
-
-/// How long an IPC that beat `setup` will wait for bootstrap before giving up.
-///
-/// Bootstrap opens the database and builds the registries; it does not call
-/// out to the network, so a wait this long means it is not coming back rather
-/// than that it is slow.
-const SERVICES_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
-
-fn publish_services(services: Services) {
-    if let Ok(mut slot) = SERVICES_SLOT.lock() {
-        *slot = Some(services);
-        SERVICES_READY.notify_all();
-    }
+#[cfg(target_os = "android")]
+pub(crate) fn publish_services(services: Services) {
+    vault_session::publish_unlocked(services);
 }
 
 #[cfg(target_os = "android")]
 pub(crate) fn try_get_published_services() -> Option<Services> {
-    SERVICES_SLOT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    vault_session::try_unlocked_services()
 }
 
 /// Reaching the services from a handle.
@@ -85,32 +63,18 @@ pub(crate) fn try_get_published_services() -> Option<Services> {
 /// The handle is a service locator and nothing else here, so this is the one
 /// place that knows it — everything below takes `Services` and has no idea a
 /// window exists. Cloning is one `Arc` bump.
+///
+/// Every non-whitelisted Tauri IPC command is gated by [`vault_session::gate_invoke`]
+/// before reaching its handler, so `services()` only runs when the vault is
+/// unlocked (or waits while `Booting` during early startup).
 pub(crate) trait ServicesExt {
     fn services(&self) -> Services;
 }
 
 impl ServicesExt for tauri::AppHandle {
     fn services(&self) -> Services {
-        if let Some(services) = self.try_state::<Services>() {
-            return services.inner().clone();
-        }
-        // Setup has not reached `manage()` yet. See `SERVICES_SLOT`.
-        let deadline = std::time::Instant::now() + SERVICES_WAIT;
-        let mut slot = SERVICES_SLOT.lock().unwrap_or_else(|e| e.into_inner());
-        loop {
-            if let Some(services) = slot.as_ref() {
-                return services.clone();
-            }
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() {
-                drop(slot);
-                panic!("Services were still not registered {SERVICES_WAIT:?} after an IPC asked for them");
-            }
-            slot = SERVICES_READY
-                .wait_timeout(slot, remaining)
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
-        }
+        vault_session::require_unlocked_sync()
+            .unwrap_or_else(|err| panic!("Services requested while vault is unavailable: {err}"))
     }
 }
 
@@ -119,7 +83,7 @@ impl ServicesExt for tauri::AppHandle {
 /// Registered as critical, which is the whole of the desktop's rule: its events
 /// *are* the answer, so a window that missed one is showing a transcript that
 /// never catches up, and the turn that produced it fails rather than carrying on.
-struct WindowSink(tauri::AppHandle);
+pub(crate) struct WindowSink(pub(crate) tauri::AppHandle);
 
 impl events::EventSink for WindowSink {
     fn emit(&self, channel: &str, payload: &serde_json::Value) -> Result<(), String> {
@@ -184,147 +148,72 @@ pub fn run() {
                     .show(|_| {});
             }
             let data_dir = app.path().app_data_dir().expect("failed to resolve app data dir");
+            vault_session::set_data_dir(data_dir.clone());
 
-            // On Android, Meridian may already have booted headlessly via
-            // `MeridianVoiceInteractionService` before `MainActivity` opened.
-            // Reuse the exact same `Services` instance, attach `WindowSink`,
-            // and trigger a resync so the WebView hydrates background turns.
+            // Non-blocking vault startup (#57 Phase 3):
+            // - LockedPassphrase -> boot straight into Lock Screen (no DB opened).
+            // - NeedsRecovery (or AutoUnlock failure) -> boot into GUI Safe Mode
+            //   instead of panicking/aborting startup.
+            // - AutoUnlock -> open Services and wire listeners normally.
             #[cfg(target_os = "android")]
-            let _services = {
+            {
                 let already_booted = try_get_published_services().is_some();
-                let services = android_runtime::ensure_headless_services(data_dir)
-                    .map_err(|error| std::io::Error::other(format!("bootstrap failed: {error}")))?;
-                services
-                    .events
-                    .register(Arc::new(WindowSink(app.handle().clone())), true);
-                app.manage(services.clone());
                 if already_booted {
-                    live_updates::mark_window_resync_needed();
-                }
-                services
-            };
-
-            #[cfg(not(target_os = "android"))]
-            let services = {
-                // Registered before anything can emit, and critical: the desktop's
-                // events are its answer, so a turn whose progress never reached the
-                // window fails rather than carrying on talking to nobody.
-                let events = events::EventBus::new();
-                events.register(Arc::new(WindowSink(app.handle().clone())), true);
-
-                // The shell's one crossing from sync to async at startup. `setup`
-                // runs on the main thread, not on a runtime worker, which is what
-                // makes blocking here safe; core itself never blocks on a future.
-                let services = tauri::async_runtime::block_on(bootstrap::bootstrap(data_dir, events))
-                    .map_err(|error| std::io::Error::other(format!("bootstrap failed: {error}")))?;
-
-                // Register pluggable remote hosted agent adapters before publishing
-                // `Services` so any early IPC sees the complete adapter catalog.
-                services
-                    .remote_agents
-                    .register(Arc::new(meridian_foxline::FoxlineAdapter::new()));
-
-                // Registered immediately, before anything else, and published
-                // first: an IPC that arrived during the bootstrap above is parked
-                // on `SERVICES_SLOT` and wakes here. `manage()` alone would leave
-                // it panicking — see the note on the slot.
-                publish_services(services.clone());
-                app.manage(services.clone());
-                services
-            };
-
-            // The stored configs are read on the same crossing: three awaits
-            // inside the one `block_on`, not three crossings.
-            #[cfg(not(target_os = "android"))]
-            let hooks_config = tauri::async_runtime::block_on(meridian_core::hooks::load_config(
-                &services.db,
-                &services.secrets,
-            ))
-            .map_err(|error| std::io::Error::other(format!("invalid stored hooks config: {error}")))?;
-            #[cfg(not(target_os = "android"))]
-            let remote_config = tauri::async_runtime::block_on(async {
-                remote::migrate_legacy_token(&services.db, &services.secrets).await?;
-                remote::load_config(&services.db, &services.secrets).await
-            })
-            .map_err(|error| std::io::Error::other(format!("invalid stored remote config: {error}")))?;
-            #[cfg(not(target_os = "android"))]
-            let notify_config = tauri::async_runtime::block_on(meridian_core::notify::load_config(&services.db))
-                .map_err(|error| std::io::Error::other(format!("invalid stored notification config: {error}")))?;
-            #[cfg(not(target_os = "android"))]
-            {
-                tauri::async_runtime::block_on(commands::preference::refresh_auto_review_ready_flag(&services.db));
-                // The one thing core needs from up here: how to run a turn. The
-                // prompt queue lives below the line and has to be able to start
-                // one, and `commands::chat` is a Tauri command. Set before anything
-                // can pump, which is anything a person does.
-                let _ = services
-                    .turn_starter
-                    .set(Arc::new(commands::chat::DesktopTurns(services.clone())));
-            }
-
-            #[cfg(not(target_os = "android"))]
-            {
-                let services = services.clone();
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    handle.manage(meridian_core::hooks::maybe_start(services, hooks_config).await);
-                });
-            }
-
-            #[cfg(not(target_os = "android"))]
-            {
-                let services = services.clone();
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    handle.manage(remote::maybe_start(services, remote_config, handle.clone()).await);
-                });
-            }
-
-            // Registered even when the watcher is switched off, so the IPC
-            // commands always have something to talk to — the same arrangement
-            // the three listeners above use.
-            #[cfg(not(target_os = "android"))]
-            {
-                let services = services.clone();
-                let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    handle.manage(meridian_core::notify::maybe_start(services, notify_config).await);
-                });
-            }
-
-            #[cfg(not(target_os = "android"))]
-            {
-                let services = services.clone();
-                tauri::async_runtime::spawn(bootstrap::reconnect_mcp(services));
-            }
-
-            // Settle the containers an earlier run left: remove the ones whose
-            // conversation no longer exists, stop the ones still counting on
-            // their writable layer. This is the path that covers a crash, which
-            // the exit hook below never sees.
-            #[cfg(not(target_os = "android"))]
-            {
-                let services = services.clone();
-                tauri::async_runtime::spawn(async move {
-                    let live = meridian_core::db::sea::ops::conversation::all_ids(&services.db)
-                        .await
-                        .map_err(|e| e.to_string());
-                    match live {
-                        Ok(live) => {
-                            services.containers.reconcile(&live).await;
+                    if let Some(services) = try_get_published_services() {
+                        services
+                            .events
+                            .register(std::sync::Arc::new(WindowSink(app.handle().clone())), true);
+                        live_updates::mark_window_resync_needed();
+                    }
+                } else {
+                    match meridian_core::bootstrap::probe_vault_startup(&data_dir) {
+                        meridian_core::bootstrap::VaultStartupProbe::LockedPassphrase => {
+                            vault_session::publish_locked(data_dir, vault_session::VaultLockReason::Startup);
                         }
-                        // Reconciling against an unknown set would read as "no
-                        // conversations exist" and remove every container.
-                        Err(e) => {
-                            tracing::warn!(error = %e, "skipped container reconcile; could not list conversations")
+                        meridian_core::bootstrap::VaultStartupProbe::NeedsRecovery { reason } => {
+                            tracing::error!(%reason, "vault startup requires Safe Mode recovery");
+                            vault_session::publish_needs_recovery(data_dir, reason);
+                        }
+                        meridian_core::bootstrap::VaultStartupProbe::AutoUnlock => {
+                            match android_runtime::ensure_headless_services(data_dir.clone()) {
+                                Ok(services) => {
+                                    services
+                                        .events
+                                        .register(std::sync::Arc::new(WindowSink(app.handle().clone())), true);
+                                }
+                                Err(error) => {
+                                    tracing::error!(%error, "Android bootstrap failed; entering Safe Mode recovery");
+                                    vault_session::publish_needs_recovery(data_dir, error);
+                                }
+                            }
                         }
                     }
-                });
+                }
             }
 
             #[cfg(not(target_os = "android"))]
             {
-                desktop_voice_assist::boot(app.handle().clone(), services.clone());
+                match meridian_core::bootstrap::probe_vault_startup(&data_dir) {
+                    meridian_core::bootstrap::VaultStartupProbe::LockedPassphrase => {
+                        tracing::info!("passphrase vault lock is active; booting directly to Lock Screen");
+                        vault_session::publish_locked(data_dir, vault_session::VaultLockReason::Startup);
+                    }
+                    meridian_core::bootstrap::VaultStartupProbe::NeedsRecovery { reason } => {
+                        tracing::error!(%reason, "vault startup requires Safe Mode recovery");
+                        vault_session::publish_needs_recovery(data_dir, reason);
+                    }
+                    meridian_core::bootstrap::VaultStartupProbe::AutoUnlock => {
+                        let boot = tauri::async_runtime::block_on(async {
+                            let services = vault_session::bootstrap_for_shell(app.handle(), data_dir.clone(), None).await?;
+                            vault_session::activate_unlocked_services(app.handle(), services).await
+                        });
+                        if let Err(error) = boot {
+                            tracing::error!(%error, "desktop bootstrap failed; entering Safe Mode recovery");
+                            vault_session::publish_needs_recovery(data_dir, error);
+                        }
+                    }
+                }
+                vault_autolock::start(app.handle().clone());
             }
 
             #[cfg(desktop)]
@@ -347,7 +236,13 @@ pub fn run() {
                     .on_menu_event(|app, event| match event.id.as_ref() {
                         "voice_assist" => {
                             let app_handle = app.clone();
-                            let services = app.services();
+                            let Some(services) = vault_session::try_unlocked_services() else {
+                                if let Some(w) = app.get_webview_window("main") {
+                                    let _ = w.show();
+                                    let _ = w.set_focus();
+                                }
+                                return;
+                            };
                             tauri::async_runtime::spawn(async move {
                                 let cur = desktop_voice_assist::current_hud_state().mode;
                                 if cur == desktop_voice_assist::VoiceAssistMode::Continuous {
@@ -406,7 +301,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(with_all_commands!(make_tauri_handler))
+        .invoke_handler(vault_session::gate_invoke(with_all_commands!(make_tauri_handler)))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|handle, event| {
@@ -416,23 +311,11 @@ pub fn run() {
             // restarts. `kill_on_drop` does not cover it — `handle.exit` runs no
             // destructors.
             if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
-                // A restart is the one exit that cannot be deferred:
-                // `prevent_exit` ignores this code outright (tauri's
-                // `app.rs`), so the process is replaced as soon as this
-                // callback returns and the async path below never runs. That
-                // leaves nowhere to await, and returning without doing anything
-                // — which is what this did — hands the restart a set of live
-                // adapters that nothing will ever close again.
-                //
-                // So the cleanup happens here instead, synchronously, before
-                // the restart proceeds.
                 if *code == Some(RESTART_EXIT_CODE) {
                     #[cfg(not(target_os = "android"))]
                     stop_adapters_blocking(handle);
                     return;
                 }
-                // A second pass would be re-entering a shutdown already under
-                // way — `handle.exit` below raises this event again.
                 if SHUTTING_DOWN.swap(true, Ordering::SeqCst) {
                     return;
                 }
@@ -440,55 +323,10 @@ pub fn run() {
                 let handle = handle.clone();
                 let code = code.unwrap_or(0);
                 tauri::async_runtime::spawn(async move {
-                    let services = handle.state::<Services>();
-                    // First, and bounded: a background command left running
-                    // keeps writing to a project with nobody watching it, and
-                    // its row would never say how it ended. Each one kills its
-                    // own process tree and writes its ending.
-                    #[cfg(not(target_os = "android"))]
-                    {
-                        let stopped = services.background_tasks.stop_all();
-                        if stopped > 0 {
-                            services.background_tasks.drained(BACKGROUND_SHUTDOWN_BUDGET).await;
-                        }
-                    }
-                    services.mcp.shutdown_all(MCP_SHUTDOWN_BUDGET).await;
-                    {
-                        let remote_agents = services.remote_agents.clone();
-                        if tokio::time::timeout(std::time::Duration::from_secs(2), remote_agents.close_all())
-                            .await
-                            .is_err()
-                        {
-                            tracing::warn!("gave up waiting for remote agent sessions to close");
-                        }
-                    }
-                    // Bounded for the same reason the MCP budget is: an adapter
-                    // that will not die must not hold the window open after the
-                    // user has asked it to close. The child is killed rather
-                    // than asked politely, so this is a formality that only
-                    // matters if the OS is slow to reap.
-                    #[cfg(not(target_os = "android"))]
-                    {
-                        let acp = services.acp.clone();
-                        if tokio::time::timeout(ACP_SHUTDOWN_BUDGET, acp.close_all())
-                            .await
-                            .is_err()
-                        {
-                            tracing::warn!("gave up waiting for the ACP adapters to stop");
-                        }
-                    }
-                    // Stopped, not removed: the writable layer is what the next
-                    // launch resumes. Bounded like the rest, because a daemon
-                    // that stopped answering must not hold the window open.
-                    #[cfg(not(target_os = "android"))]
-                    {
-                        let containers = services.containers.clone();
-                        if tokio::time::timeout(CONTAINER_SHUTDOWN_BUDGET, containers.stop_owned())
-                            .await
-                            .is_err()
-                        {
-                            tracing::warn!("gave up waiting for the command containers to stop");
-                        }
+                    if let Some(services) = vault_session::try_unlocked_services() {
+                        vault_session::teardown_runtime_subsystems(&handle, &services).await;
+                        let _ = services.db.checkpoint_and_close().await;
+                        services.secrets.clear_in_memory_secrets();
                     }
                     handle.exit(code);
                 });
@@ -502,18 +340,18 @@ const RESTART_EXIT_CODE: i32 = tauri::RESTART_EXIT_CODE;
 
 /// How long background commands get to die and record it on the way out.
 #[cfg(not(target_os = "android"))]
-const BACKGROUND_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+pub(crate) const BACKGROUND_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How long the whole MCP shutdown gets. Each HTTP transport is allowed a five
 /// second DELETE of its own, so without a ceiling a handful of them would hold
 /// the window open long after the user asked it to close.
-const MCP_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
+pub(crate) const MCP_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The same, for hosted ACP adapters. Shorter because there is no graceful
 /// handshake to wait out — the child is killed and this only covers the wait
 /// for it to actually be gone.
 #[cfg(not(target_os = "android"))]
-const ACP_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+pub(crate) const ACP_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// And for stopping command containers on the way out. Each `docker stop` gets
 /// one second of grace inside (`-t 1`, the only thing between commands is
@@ -521,29 +359,14 @@ const ACP_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(
 /// that answers nothing at all is the startup reconcile's problem, not the
 /// closing window's.
 #[cfg(not(target_os = "android"))]
-const CONTAINER_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+pub(crate) const CONTAINER_SHUTDOWN_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// Stop the hosted adapters from a caller that cannot await.
-///
-/// Only the restart path needs this. Every other exit prevents itself, does the
-/// work on the async runtime and *then* exits; a restart cannot be prevented, so
-/// the choice is between blocking here and leaking the children. Blocking wins:
-/// the window is going away either way, and `std::process::exit` runs no
-/// destructors, so `kill_on_drop` will not collect them afterwards.
-///
-/// Waits on a plain channel rather than `block_on`. This runs on the event-loop
-/// thread, and `block_on` panics if it is ever called from inside the runtime —
-/// a condition that depends on how the host set the runtime up rather than on
-/// anything visible here. Handing the work to the runtime and blocking on a
-/// `std` channel cannot be wrong either way.
-///
-/// MCP servers have the identical gap on this path and are deliberately left
-/// alone: that shutdown is a protocol conversation with a five-second budget of
-/// its own, which is a different decision from killing a child, and it was not
-/// this change's to make.
 #[cfg(not(target_os = "android"))]
-fn stop_adapters_blocking(handle: &tauri::AppHandle) {
-    let acp = handle.state::<Services>().acp.clone();
+fn stop_adapters_blocking(_handle: &tauri::AppHandle) {
+    let Some(services) = vault_session::try_unlocked_services() else {
+        return;
+    };
+    let acp = services.acp.clone();
     let (done, wait) = std::sync::mpsc::channel();
     tauri::async_runtime::spawn(async move {
         let _ = tokio::time::timeout(ACP_SHUTDOWN_BUDGET, acp.close_all()).await;

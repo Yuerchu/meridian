@@ -76,6 +76,16 @@ pub(crate) fn ensure_headless_services(data_dir: PathBuf) -> Result<Services, St
     if let Some(existing) = try_get_services() {
         return Ok(existing);
     }
+    crate::vault_session::set_data_dir(data_dir.clone());
+    match meridian_core::bootstrap::probe_vault_startup(&data_dir) {
+        meridian_core::bootstrap::VaultStartupProbe::LockedPassphrase => {
+            return Err("VAULT_LOCKED: Meridian vault is locked and requires interactive passphrase unlock.".into());
+        }
+        meridian_core::bootstrap::VaultStartupProbe::NeedsRecovery { reason } => {
+            return Err(format!("VAULT_LOCKED: Meridian vault requires recovery: {reason}"));
+        }
+        meridian_core::bootstrap::VaultStartupProbe::AutoUnlock => {}
+    }
 
     logging::init_early();
     logging::install_panic_hook();

@@ -4517,13 +4517,23 @@ export interface VaultSlotInfoResponse {
   kdf_kind: VaultSlotKdfKindResponse
 }
 
+export type VaultSessionStateKindResponse = 'unlocked' | 'locked' | 'needs_recovery'
+
 export interface VaultStatusInfoResponse {
+  session_state: VaultSessionStateKindResponse
+  lock_reason: string | null
+  recovery_reason: string | null
   db_encrypted: boolean
   format: string
   cipher_version: string
   dek_fingerprint: string
   recovery_key_backed_up_at: number | null
   slots: VaultSlotInfoResponse[]
+  passphrase_enabled: boolean
+  lock_on_startup: boolean
+  idle_lock_minutes: number | null
+  lock_on_suspend_or_screen_lock: boolean
+  defer_idle_lock_during_active_turn: boolean
 }
 
 export interface VaultRecoveryKeyResponse {
@@ -4544,4 +4554,50 @@ export interface VaultDatabaseExportResponse {
   tables_verified: number
   total_rows_verified: number
   exported_bytes: number
+}
+
+export interface VaultPassphraseUnlockRequest {
+  passphrase: string
+}
+
+export interface VaultPassphraseSetRequest {
+  new_passphrase: string
+  lock_on_startup: boolean
+}
+
+export interface VaultPassphraseChangeRequest {
+  current_passphrase: string
+  new_passphrase: string
+}
+
+export interface VaultPassphraseRemoveRequest {
+  current_passphrase: string
+}
+
+export interface VaultLockPolicyUpdateRequest {
+  lock_on_startup: boolean
+  idle_lock_minutes: number | null
+  lock_on_suspend_or_screen_lock: boolean
+  defer_idle_lock_during_active_turn: boolean
+}
+
+export interface VaultRecoveryUnlockRequest {
+  recovery_key: string
+  new_passphrase: string | null
+}
+
+export interface VaultVerifyRequest {
+  recovery_key: string
+}
+
+export interface VaultVerifyResponse {
+  integrity_ok: boolean
+  cipher_version: string
+  table_count: number
+  dek_fingerprint: string
+}
+
+export interface VaultRecoveryExportRequest {
+  recovery_key: string
+  destination_path: string
 }

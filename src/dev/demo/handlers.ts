@@ -91,7 +91,16 @@ import type {
   UsageDimension,
   UserCommandRunRequest,
   VaultDatabaseExportRequest,
+  VaultLockPolicyUpdateRequest,
+  VaultPassphraseChangeRequest,
+  VaultPassphraseRemoveRequest,
+  VaultPassphraseSetRequest,
+  VaultPassphraseUnlockRequest,
   VaultRecoveryBackupConfirmRequest,
+  VaultRecoveryExportRequest,
+  VaultRecoveryUnlockRequest,
+  VaultStatusInfoResponse,
+  VaultVerifyRequest,
   WorkspaceFileReadRequest,
   WorkspaceGitDiffRequest,
   WorkspaceReferenceProbeRequest,
@@ -2411,17 +2420,34 @@ const modelsDev: Record<string, DemoHandler> = {
   },
 }
 
-const vault: Record<string, DemoHandler> = {
-  get_vault_status: (_args, { state }) => ({
+const DEMO_VAULT_RECOVERY_KEY = 'MRK1-DEMO-0000-1111-2222-3333-4444-5555-6666-7777-8888-9999-AAAA-BBBB-CCCC'
+
+function buildDemoVaultStatus(state: DemoState): VaultStatusInfoResponse {
+  const passphraseEnabled = state.vaultPassphrase !== null
+  return {
+    session_state: state.vaultSessionState,
+    lock_reason: state.vaultLockReason,
+    recovery_reason: state.vaultRecoveryReason,
     db_encrypted: true,
     format: 'sqlcipher4-rawkey-v1',
     cipher_version: '4.20.0 community',
     dek_fingerprint: 'DEMO-1A2B-3C4D-5E6F',
     recovery_key_backed_up_at: state.vaultRecoveryBackedUpAt,
-    slots: [{ id: 'os-keyring', kdf_kind: 'keyring_hkdf_sha256' }],
-  }),
+    slots: passphraseEnabled
+      ? [{ id: 'user-passphrase', kdf_kind: 'passphrase_scrypt' }]
+      : [{ id: 'os-keyring', kdf_kind: 'keyring_hkdf_sha256' }],
+    passphrase_enabled: passphraseEnabled,
+    lock_on_startup: state.vaultLockOnStartup,
+    idle_lock_minutes: state.vaultIdleLockMinutes,
+    lock_on_suspend_or_screen_lock: state.vaultLockOnSuspend,
+    defer_idle_lock_during_active_turn: state.vaultDeferIdleDuringTurn,
+  }
+}
+
+const vault: Record<string, DemoHandler> = {
+  get_vault_status: (_args, { state }) => buildDemoVaultStatus(state),
   read_vault_recovery_key: () => ({
-    recovery_key: 'MRK1-DEMO-0000-1111-2222-3333-4444-5555-6666-7777-8888-9999-AAAA-BBBB-CCCC',
+    recovery_key: DEMO_VAULT_RECOVERY_KEY,
     dek_fingerprint: 'DEMO-1A2B-3C4D-5E6F',
   }),
   complete_vault_recovery_backup: (args, { state }) => {
@@ -2430,17 +2456,107 @@ const vault: Record<string, DemoHandler> = {
       throw 'recovery key fingerprint does not match the active vault'
     }
     state.vaultRecoveryBackedUpAt = state.now
-    return {
-      db_encrypted: true,
-      format: 'sqlcipher4-rawkey-v1',
-      cipher_version: '4.20.0 community',
-      dek_fingerprint: 'DEMO-1A2B-3C4D-5E6F',
-      recovery_key_backed_up_at: state.vaultRecoveryBackedUpAt,
-      slots: [{ id: 'os-keyring', kdf_kind: 'keyring_hkdf_sha256' }],
-    }
+    return buildDemoVaultStatus(state)
   },
   export_vault_database: (args) => {
     const req = request<VaultDatabaseExportRequest>(args)
+    return {
+      destination_path: req.destination_path,
+      tables_verified: 53,
+      total_rows_verified: 412,
+      exported_bytes: 524_288,
+    }
+  },
+  close_vault_session: (_args, { state, emit }) => {
+    if (state.vaultPassphrase === null) {
+      throw 'Set a local vault passphrase before locking Meridian.'
+    }
+    state.vaultSessionState = 'locked'
+    state.vaultLockReason = 'manual'
+    emit('vault-state-changed', { state: 'locked', lock_reason: 'manual', recovery_reason: null })
+    return buildDemoVaultStatus(state)
+  },
+  open_vault_with_passphrase: (args, { state, emit }) => {
+    const req = request<VaultPassphraseUnlockRequest>(args)
+    if (state.vaultPassphrase !== null && req.passphrase.trim() !== state.vaultPassphrase) {
+      throw 'incorrect vault passphrase'
+    }
+    state.vaultSessionState = 'unlocked'
+    state.vaultLockReason = null
+    state.vaultRecoveryReason = null
+    emit('vault-state-changed', { state: 'unlocked', lock_reason: null, recovery_reason: null })
+    return buildDemoVaultStatus(state)
+  },
+  set_vault_passphrase: (args, { state }) => {
+    const req = request<VaultPassphraseSetRequest>(args)
+    if (req.new_passphrase.trim().length < 8) {
+      throw 'vault passphrase must be at least 8 characters'
+    }
+    state.vaultPassphrase = req.new_passphrase.trim()
+    state.vaultLockOnStartup = req.lock_on_startup
+    return buildDemoVaultStatus(state)
+  },
+  update_vault_passphrase: (args, { state }) => {
+    const req = request<VaultPassphraseChangeRequest>(args)
+    if (state.vaultPassphrase !== null && req.current_passphrase.trim() !== state.vaultPassphrase) {
+      throw 'current passphrase is incorrect'
+    }
+    if (req.new_passphrase.trim().length < 8) {
+      throw 'vault passphrase must be at least 8 characters'
+    }
+    state.vaultPassphrase = req.new_passphrase.trim()
+    return buildDemoVaultStatus(state)
+  },
+  delete_vault_passphrase: (args, { state }) => {
+    const req = request<VaultPassphraseRemoveRequest>(args)
+    if (state.vaultPassphrase !== null && req.current_passphrase.trim() !== state.vaultPassphrase) {
+      throw 'current passphrase is incorrect'
+    }
+    state.vaultPassphrase = null
+    state.vaultLockOnStartup = false
+    state.vaultIdleLockMinutes = null
+    state.vaultLockOnSuspend = false
+    return buildDemoVaultStatus(state)
+  },
+  update_vault_lock_policy: (args, { state }) => {
+    const req = request<VaultLockPolicyUpdateRequest>(args)
+    state.vaultLockOnStartup = req.lock_on_startup
+    state.vaultIdleLockMinutes = req.idle_lock_minutes
+    state.vaultLockOnSuspend = req.lock_on_suspend_or_screen_lock
+    state.vaultDeferIdleDuringTurn = req.defer_idle_lock_during_active_turn
+    return buildDemoVaultStatus(state)
+  },
+  restore_vault_with_recovery_key: (args, { state, emit }) => {
+    const req = request<VaultRecoveryUnlockRequest>(args)
+    if (!req.recovery_key.trim().toUpperCase().startsWith('MRK1-')) {
+      throw 'invalid Recovery Key format'
+    }
+    const nextPass = req.new_passphrase?.trim() || null
+    state.vaultPassphrase = nextPass
+    state.vaultLockOnStartup = nextPass !== null
+    state.vaultSessionState = 'unlocked'
+    state.vaultLockReason = null
+    state.vaultRecoveryReason = null
+    emit('vault-state-changed', { state: 'unlocked', lock_reason: null, recovery_reason: null })
+    return buildDemoVaultStatus(state)
+  },
+  test_vault_database: (args) => {
+    const req = request<VaultVerifyRequest>(args)
+    if (!req.recovery_key.trim().toUpperCase().startsWith('MRK1-')) {
+      throw 'invalid Recovery Key format'
+    }
+    return {
+      integrity_ok: true,
+      cipher_version: '4.20.0 community',
+      table_count: 53,
+      dek_fingerprint: 'DEMO-1A2B-3C4D-5E6F',
+    }
+  },
+  export_vault_database_with_recovery_key: (args) => {
+    const req = request<VaultRecoveryExportRequest>(args)
+    if (!req.recovery_key.trim().toUpperCase().startsWith('MRK1-')) {
+      throw 'invalid Recovery Key format'
+    }
     return {
       destination_path: req.destination_path,
       tables_verified: 53,

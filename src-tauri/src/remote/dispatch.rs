@@ -207,6 +207,9 @@ macro_rules! make_dispatch {
             cmd: &str,
             args: &serde_json::Value,
         ) -> Result<serde_json::Value, String> {
+            // Refuse every remote call while the host vault is locked or in
+            // Safe Mode recovery (#57 Phase 3).
+            crate::vault_session::require_unlocked_sync()?;
             // Before the table, not inside it: what this refuses is an argument
             // to a command that is otherwise perfectly reachable.
             guard_preference(cmd, args)?;
@@ -638,12 +641,22 @@ mod tests {
             "select_camera_photo",
             "select_gallery_image",
             "resolve_file_name",
-            // Local encrypted vault status, Recovery Key reveal/backup, and
-            // explicit plaintext DB export (#57) never cross a remote socket.
+            // Local encrypted vault status, Recovery Key reveal/backup,
+            // passphrase lock/unlock/recovery, and explicit plaintext DB export
+            // (#57) never cross a remote socket.
             "get_vault_status",
             "read_vault_recovery_key",
             "complete_vault_recovery_backup",
             "export_vault_database",
+            "close_vault_session",
+            "open_vault_with_passphrase",
+            "set_vault_passphrase",
+            "update_vault_passphrase",
+            "delete_vault_passphrase",
+            "update_vault_lock_policy",
+            "restore_vault_with_recovery_key",
+            "test_vault_database",
+            "export_vault_database_with_recovery_key",
             // Runs the user's configured editor command template — a program
             // launch on this machine, which a socket must not be able to ask
             // for.

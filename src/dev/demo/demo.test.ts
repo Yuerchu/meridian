@@ -377,6 +377,46 @@ const SAMPLES: Record<string, { args?: DemoArgs; reject?: true }> = {
   read_vault_recovery_key: {},
   complete_vault_recovery_backup: { args: { request: { confirmed_fingerprint: 'DEMO-1A2B-3C4D-5E6F' } } },
   export_vault_database: { args: { request: { destination_path: 'C:\\temp\\meridian-backup.db' } } },
+  set_vault_passphrase: { args: { request: { new_passphrase: 'demo-passphrase-1234', lock_on_startup: true } } },
+  update_vault_passphrase: {
+    args: { request: { current_passphrase: 'demo-passphrase-1234', new_passphrase: 'demo-passphrase-5678' } },
+  },
+  update_vault_lock_policy: {
+    args: {
+      request: {
+        lock_on_startup: true,
+        idle_lock_minutes: 15,
+        lock_on_suspend_or_screen_lock: true,
+        defer_idle_lock_during_active_turn: true,
+      },
+    },
+  },
+  close_vault_session: { reject: true },
+  open_vault_with_passphrase: { args: { request: { passphrase: 'demo-passphrase-5678' } } },
+  delete_vault_passphrase: { args: { request: { current_passphrase: 'demo-passphrase-5678' } } },
+  restore_vault_with_recovery_key: {
+    args: {
+      request: {
+        recovery_key: 'MRK1-DEMO-0000-1111-2222-3333-4444-5555-6666-7777-8888-9999-AAAA-BBBB-CCCC',
+        new_passphrase: null,
+      },
+    },
+  },
+  test_vault_database: {
+    args: {
+      request: {
+        recovery_key: 'MRK1-DEMO-0000-1111-2222-3333-4444-5555-6666-7777-8888-9999-AAAA-BBBB-CCCC',
+      },
+    },
+  },
+  export_vault_database_with_recovery_key: {
+    args: {
+      request: {
+        recovery_key: 'MRK1-DEMO-0000-1111-2222-3333-4444-5555-6666-7777-8888-9999-AAAA-BBBB-CCCC',
+        destination_path: 'C:\\temp\\meridian-recovery.db',
+      },
+    },
+  },
   list_tools: {},
   list_skills: {},
   invoke_skill_rescan: {},
