@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/error-message'
-import type { CompactCircuitBreakerState, ConversationAgentKind } from '@/types'
+import type {
+  CompactCircuitBreakerState,
+  ContextCacheUsageResponse,
+  ContextTokenBreakdownResponse,
+  ConversationAgentKind,
+} from '@/types'
 
 export interface ContextUsageView {
   messageCount: number
@@ -19,6 +24,8 @@ export interface ContextUsageView {
   /** `agent` / `explore` for a delegated run, `claude_code` for a hosted
    *  session, null for an ordinary conversation. */
   agentKind: ConversationAgentKind | null
+  breakdown?: ContextTokenBreakdownResponse
+  lastTurnCache?: ContextCacheUsageResponse | null
 }
 
 /**
@@ -71,6 +78,8 @@ export function useContextInfo(
               compactBreaker: info.circuit_breaker_state,
               model: info.model,
               agentKind: info.agent_kind,
+              breakdown: info.breakdown,
+              lastTurnCache: info.last_turn_cache,
             },
           })
         })

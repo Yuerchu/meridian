@@ -9,7 +9,7 @@
     --ui-popover-min-width: 0px;
   }
   .m-context-gauge__panel-2-body {
-    width: min(calc(16rem - 2 * var(--space-3) - 2px), calc(100vw - 2 * var(--space-4) - 2 * var(--space-3) - 2px));
+    width: min(calc(20rem - 2 * var(--space-3) - 2px), calc(100vw - 2 * var(--space-4) - 2 * var(--space-3) - 2px));
   }
   .m-context-gauge__trigger {
     display: inline-flex;
@@ -75,13 +75,249 @@
   .m-context-gauge__details {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-2);
     font: var(--text-caption);
     font-variant-numeric: tabular-nums;
   }
 
+  .m-context-gauge__header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .m-context-gauge__title-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .m-context-gauge__title {
+    color: var(--text-secondary);
+  }
+
+  .m-context-gauge__summary-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .m-context-gauge__used {
+    font: var(--text-small-medium);
+    color: var(--text-primary);
+  }
+
+  .m-context-gauge__figures {
+    color: var(--text-secondary);
+  }
+
+  .m-context-gauge__bar {
+    display: flex;
+    width: 100%;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+    background: var(--surface-muted);
+    gap: 1px;
+  }
+
+  .m-context-gauge__segment {
+    flex-basis: 0;
+    min-width: 2px;
+    height: 100%;
+  }
+
+  .m-context-gauge__segment[data-category='messages'],
+  .m-context-gauge__dot[data-category='messages'] {
+    background: var(--ctx-seg-messages);
+  }
+
+  .m-context-gauge__segment[data-category='system_prompt'],
+  .m-context-gauge__dot[data-category='system_prompt'] {
+    background: var(--ctx-seg-system-prompt);
+  }
+
+  .m-context-gauge__segment[data-category='system_tools'],
+  .m-context-gauge__dot[data-category='system_tools'] {
+    background: var(--ctx-seg-system-tools);
+  }
+
+  .m-context-gauge__segment[data-category='sub_agents'],
+  .m-context-gauge__dot[data-category='sub_agents'] {
+    background: var(--ctx-seg-sub-agents);
+  }
+
+  .m-context-gauge__segment[data-category='skills'],
+  .m-context-gauge__dot[data-category='skills'] {
+    background: var(--ctx-seg-skills);
+  }
+
+  .m-context-gauge__segment[data-category='plugins'],
+  .m-context-gauge__dot[data-category='plugins'] {
+    background: var(--ctx-seg-plugins);
+  }
+
+  .m-context-gauge__segment[data-category='rules'],
+  .m-context-gauge__dot[data-category='rules'] {
+    background: var(--ctx-seg-rules);
+  }
+
+  .m-context-gauge__segment[data-category='free'],
+  .m-context-gauge__dot[data-category='free'] {
+    background: var(--ctx-seg-free);
+  }
+
+  .m-context-gauge__segment[data-category='cache-hit'],
+  .m-context-gauge__dot[data-category='cache-hit'] {
+    background: var(--ctx-seg-cache-hit);
+  }
+
+  .m-context-gauge__segment[data-category='cache-miss'],
+  .m-context-gauge__dot[data-category='cache-miss'] {
+    background: var(--ctx-seg-cache-miss);
+  }
+
+  .m-context-gauge__list {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-1) * 1.5);
+  }
+
+  .m-context-gauge__group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .m-context-gauge__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    color: var(--text-primary);
+  }
+
+  .m-context-gauge__row--expandable {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    border-radius: var(--radius-xs);
+  }
+
+  .m-context-gauge__row--expandable[data-hovered]:not([data-disabled]) {
+    color: var(--text-primary);
+  }
+
+  .m-context-gauge__row--expandable[data-focus-visible] {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .m-context-gauge__row--muted {
+    color: var(--text-secondary);
+  }
+
+  .m-context-gauge__label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .m-context-gauge__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  .m-context-gauge__chevron {
+    color: var(--text-secondary);
+    transition: transform var(--dur-fast) var(--ease-standard);
+    transform: rotate(-90deg);
+  }
+
+  .m-context-gauge__chevron[data-expanded] {
+    transform: rotate(0deg);
+  }
+
+  .m-context-gauge__values {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    flex-shrink: 0;
+  }
+
+  .m-context-gauge__tok {
+    color: var(--text-secondary);
+  }
+
+  .m-context-gauge__pct {
+    min-width: 3rem;
+    text-align: right;
+    color: var(--text-primary);
+  }
+
+  .m-context-gauge__row--muted .m-context-gauge__pct {
+    color: var(--text-secondary);
+  }
+
+  .m-context-gauge__sublist {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-left: calc(var(--space-3) + var(--space-1));
+  }
+
+  .m-context-gauge__subrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+  }
+
+  .m-context-gauge__sublabel {
+    min-width: 0;
+  }
+
+  .m-context-gauge__subrow .m-context-gauge__pct {
+    color: var(--text-secondary);
+  }
+
+  .m-context-gauge__cache {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .m-context-gauge__divider {
+    height: 1px;
+    background: var(--border-subtle);
+  }
+
+  .m-context-gauge__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .m-context-gauge__meta {
+    color: var(--text-secondary);
+  }
+
   .m-context-gauge__model {
     color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .m-context-gauge__hosted-note {

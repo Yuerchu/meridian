@@ -450,15 +450,52 @@ const conversations: Record<string, DemoHandler> = {
     const id = request<{ conversation_id: string }>(args).conversation_id
     const convo = state.conversations.find((c) => c.id === id)
     const count = state.threads[id]?.all.length ?? 0
+    const userTokens = 1_200 + count * 200
+    const assistantTokens = 4_800 + count * 400
+    const toolTokens = 6_400 + count * 300
+    const messagesTokens = userTokens + assistantTokens + toolTokens
+    const systemPrompt = 2_600
+    const systemTools = 2_400
+    const subAgents = 400
+    const skills = 350
+    const plugins = 150
+    const rules = 100
+    const estimated = messagesTokens + systemPrompt + systemTools + subAgents + skills + plugins + rules
+    const contextLimit = 200_000
     return {
-      estimated_tokens: 18_400 + count * 900,
-      context_limit: 200_000,
+      estimated_tokens: estimated,
+      context_limit: contextLimit,
       compact_threshold: 160_000,
       auto_compact_enabled: true,
       circuit_breaker_state: 'closed',
       message_count: count,
       model: 'claude-sonnet-5',
       agent_kind: convo?.agent_kind ?? null,
+      breakdown: {
+        messages: messagesTokens,
+        messages_detail: {
+          user: userTokens,
+          assistant: assistantTokens,
+          tool: toolTokens,
+          media: 0,
+          summary: 0,
+        },
+        system_prompt: systemPrompt,
+        system_tools: systemTools,
+        sub_agents: subAgents,
+        skills,
+        plugins,
+        rules,
+        free: Math.max(0, contextLimit - estimated),
+      },
+      last_turn_cache:
+        count > 0
+          ? {
+              input_tokens: estimated,
+              cache_read_tokens: Math.round(estimated * 0.88),
+              uncached_input_tokens: estimated - Math.round(estimated * 0.88),
+            }
+          : null,
     }
   },
   get_todo_list: (args, { state }) =>

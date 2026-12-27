@@ -6,10 +6,10 @@ use crate::commands::model_config::RequiredNullable;
 use meridian_core::agent::engine;
 use meridian_core::agent::turn_record;
 use meridian_core::agent::{
-    CompactCircuitBreaker, TokenBudget, build_file_access, build_messages_with_context_items, do_compact,
-    file_access_prompt, instruction_budget, load_project_instructions, persist_todo_injection, persisted_user_message,
-    plan_todo_injection, resolve_file_uris_in_messages, resolve_sticker_parts_in_messages, trailing_with_memory,
-    trim_to_context_limit,
+    CompactCircuitBreaker, CompactOptions, TokenBudget, build_file_access, build_messages_with_context_items,
+    do_compact_with_options, file_access_prompt, instruction_budget, load_project_instructions, persist_todo_injection,
+    persisted_user_message, plan_todo_injection, resolve_file_uris_in_messages, resolve_sticker_parts_in_messages,
+    trailing_with_memory, trim_to_context_limit,
 };
 use meridian_core::db;
 use meridian_core::db::entity::assistant;
@@ -720,6 +720,41 @@ mod command_contract_tests {
             Some("new-default".to_string())
         );
     }
+
+    #[test]
+    fn queued_turn_inherits_last_assistant_model_on_active_path() {
+        let mut a1 = super::db::sea::ops::message::new_row("m1", "c1", "assistant", "first", 1);
+        a1.provider_id = Some("p-openai".into());
+        a1.model_id = Some("gpt-6.3-astra".into());
+        let u2 = super::db::sea::ops::message::new_row("m2", "c1", "user", "queued follow-up", 2);
+        let path = vec![a1, u2];
+        assert_eq!(
+            super::last_path_assistant_model(&path),
+            Some(("p-openai".to_string(), "gpt-6.3-astra".to_string()))
+        );
+        // Empty provider_id or model_id is ignored rather than overriding with an incomplete pair.
+        let mut incomplete = super::db::sea::ops::message::new_row("m3", "c1", "assistant", "partial", 3);
+        incomplete.provider_id = Some("".into());
+        incomplete.model_id = Some("gpt-6.3-astra".into());
+        assert_eq!(super::last_path_assistant_model(&[incomplete]), None);
+    }
+}
+
+/// The `(provider_id, model_id)` that actually answered last on a conversation's
+/// active branch. Used by backend-initiated turns (queued follow-ups and
+/// background-task wakeups) that carry no explicit composer override so they
+/// continue on the conversation's active model instead of reverting to the
+/// assistant's default.
+fn last_path_assistant_model(path: &[db::entity::message::Model]) -> Option<(String, String)> {
+    path.iter().rev().find_map(|m| {
+        if m.role != "assistant" {
+            return None;
+        }
+        match (m.provider_id.as_deref(), m.model_id.as_deref()) {
+            (Some(pid), Some(mid)) if !pid.is_empty() && !mid.is_empty() => Some((pid.to_string(), mid.to_string())),
+            _ => None,
+        }
+    })
 }
 
 /// The queue's way into an ordinary turn.
@@ -1284,31 +1319,65 @@ async fn chat_inner(
     let mut stored_context_items = load_message_context_items(&services.db, &ctx).await?;
 
     // Cancel any pending idle warm / expiry compaction timer before this turn
-    // touches the conversation.
-    services.cache_lifecycle.cancel(&conversation_id);
+    // touches the conversation, keeping the warm prefix snapshot in case
+    // pre-turn auto-compaction fires right below.
+    let pre_turn_warm_prefix = services.cache_lifecycle.take_warm_prefix(&conversation_id);
 
-    // Resolve provider config (with optional overrides). When the conversation
-    // has no assistant row (for example a native Kanban reviewer started in a
-    // database with no default assistant), `conv.pin_model(None)` had nothing
-    // to rewrite, so fall back to the conversation's pinned `(provider, model)`
-    // pair whenever the caller did not supply explicit overrides.
-    let (effective_provider_override, effective_model_override) = match (
-        provider_override.as_deref(),
-        model_override.as_deref(),
-        assistant.as_ref(),
-        pinned_pair.as_ref(),
-    ) {
-        (None, None, None, Some((p, m))) => (Some(p.as_str()), Some(m.clone())),
-        _ => (provider_override.as_deref(), model_override.clone()),
+    // Resolve provider config (with optional overrides).
+    //
+    // Priority:
+    // 1. Explicit per-turn `(provider_override, model_override)` from the caller.
+    // 2. Conversation's `pinned_pair` when there is no assistant row (e.g. a
+    //    native Kanban reviewer in a DB with no default assistant).
+    // 3. When a queued follow-up (`DesktopTurns::start`) or background wakeup
+    //    (`DesktopTurns::start_unprompted`) starts a turn with no explicit
+    //    model/provider/assistant overrides on an unpinned conversation, inherit
+    //    the `(provider_id, model_id)` that actually answered last on `ctx.path`
+    //    so follow-up turns stay on the active model and keep its prompt cache
+    //    instead of silently reverting to the assistant's default model.
+    // 4. The bound assistant's default provider/model.
+    let inherited_pair =
+        if provider_override.is_none() && model_override.is_none() && assistant_id.is_none() && pinned_pair.is_none() {
+            last_path_assistant_model(&ctx.path)
+        } else {
+            None
+        };
+    let resolved = match inherited_pair {
+        Some((pid, mid)) => match meridian_core::agent::resolve_with_overrides(
+            secrets,
+            &services.db,
+            assistant.as_ref(),
+            Some(mid),
+            Some(&pid),
+        )
+        .await
+        {
+            Ok(resolved) => resolved,
+            Err(_) => {
+                meridian_core::agent::resolve_with_overrides(secrets, &services.db, assistant.as_ref(), None, None)
+                    .await?
+            }
+        },
+        None => {
+            let (effective_provider_override, effective_model_override) = match (
+                provider_override.as_deref(),
+                model_override.as_deref(),
+                assistant.as_ref(),
+                pinned_pair.as_ref(),
+            ) {
+                (None, None, None, Some((p, m))) => (Some(p.as_str()), Some(m.clone())),
+                _ => (provider_override.as_deref(), model_override.clone()),
+            };
+            meridian_core::agent::resolve_with_overrides(
+                secrets,
+                &services.db,
+                assistant.as_ref(),
+                effective_model_override,
+                effective_provider_override,
+            )
+            .await?
+        }
     };
-    let resolved = meridian_core::agent::resolve_with_overrides(
-        secrets,
-        &services.db,
-        assistant.as_ref(),
-        effective_model_override,
-        effective_provider_override,
-    )
-    .await?;
     // Filled in now rather than declared at entry: which model a turn actually
     // used is the first thing a provider error needs explaining.
     tracing::Span::current().record("model", resolved.model.as_str());
@@ -1577,13 +1646,15 @@ async fn chat_inner(
     let context_limit = turn_params.context_limit;
     let max_output = turn_params.max_output;
     let model_config = turn_params.model_config;
-    let mut budget = TokenBudget::new(
+    let mut budget = TokenBudget::new_with_caps(
         &resolved.provider_type,
         &model,
+        &turn_params.caps,
         context_limit,
         max_output,
         turn_params.compact_threshold,
     );
+    budget.set_tools_tokens(&tool_defs);
 
     // The backend resolves the token again to validate the structured copy.
     // This ensures a stale or forged DTO cannot attach a path the message did
@@ -1753,13 +1824,17 @@ async fn chat_inner(
                 &turn_id,
                 TurnPhase::Compacting,
                 None,
-                Box::pin(do_compact(
+                Box::pin(do_compact_with_options(
                     &services.db,
                     secrets,
                     &conversation_id,
                     assistant.as_ref(),
                     keep_recent,
-                    None,
+                    CompactOptions {
+                        custom_instructions: None,
+                        warm_prefix: pre_turn_warm_prefix,
+                        cancel: Some(&cancel),
+                    },
                 )),
             )
             .await;
@@ -2314,24 +2389,38 @@ async fn chat_inner(
 
     if stop_reason == ChatStopReason::EndTurn
         && clear_context_plan.is_none()
-        && let (Some(ttl), Some(snapshot)) = (cache_ttl_duration, last_round)
+        && let Some(snapshot) = last_round
     {
-        let seed = meridian_core::agent::cache_lifecycle::IdleCacheSeed::from_turn(
-            assistant.as_ref(),
-            resolved_compact_threshold,
+        services.cache_lifecycle.record_warm_prefix(
             conversation_id.clone(),
-            turn_id.clone(),
-            Arc::clone(&provider),
-            Some(resolved.provider_id.clone()),
-            Some(resolved.provider_name.clone()),
-            model.clone(),
-            base_prices,
-            ttl,
-            keep_recent,
-            context_limit,
-            snapshot,
+            meridian_core::agent::cache_lifecycle::WarmPrefixRecord {
+                provider: Arc::clone(&provider),
+                provider_id: Some(resolved.provider_id.clone()),
+                provider_name: Some(resolved.provider_name.clone()),
+                model_id: model.clone(),
+                keep_recent,
+                context_limit,
+                snapshot: snapshot.clone(),
+            },
         );
-        services.cache_lifecycle.arm(services.clone(), seed);
+        if let Some(ttl) = cache_ttl_duration {
+            let seed = meridian_core::agent::cache_lifecycle::IdleCacheSeed::from_turn(
+                assistant.as_ref(),
+                resolved_compact_threshold,
+                conversation_id.clone(),
+                turn_id.clone(),
+                Arc::clone(&provider),
+                Some(resolved.provider_id.clone()),
+                Some(resolved.provider_name.clone()),
+                model.clone(),
+                base_prices,
+                ttl,
+                keep_recent,
+                context_limit,
+                snapshot,
+            );
+            services.cache_lifecycle.arm(services.clone(), seed);
+        }
     }
 
     let clear_context_follow_up = clear_context_plan.map(|clear_plan| ClearContextFollowUp {

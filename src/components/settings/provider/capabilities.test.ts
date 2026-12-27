@@ -11,15 +11,17 @@ import { safeThreshold, triFrom, triTo } from './capabilities'
  * headroom at a twentieth of the window capped at 8k, never below half.
  */
 describe('safeThreshold', () => {
-  it('reserves room for the reply and a little headroom', () => {
-    // 128000 - 4096 - 6400
-    expect(safeThreshold(128_000, 4_096)).toBe(117_504)
-    // 200000 - 16000 - 8000
-    expect(safeThreshold(200_000, 16_000)).toBe(176_000)
+  it('reserves room for the reply and caps at 85% of the window', () => {
+    // 128000 - 4096 - 6400 = 117504, capped at 85% = 108800
+    expect(safeThreshold(128_000, 4_096)).toBe(108_800)
+    // 200000 - 16000 - 8000 = 176000, capped at 85% = 170000
+    expect(safeThreshold(200_000, 16_000)).toBe(170_000)
+    // 1_000_000 - 32000 - 8000 = 960000, capped at 85% = 850000
+    expect(safeThreshold(1_000_000, 64_000)).toBe(850_000)
   })
 
   it('caps the reserve, so a huge output ceiling cannot eat the window', () => {
-    // 256000 - min(128000, 32000) - min(12800, 8000)
+    // 256000 - min(128000, 32000) - min(12800, 8000) = 216000 (below 85% = 217600)
     expect(safeThreshold(256_000, 128_000)).toBe(216_000)
   })
 
@@ -33,8 +35,8 @@ describe('safeThreshold', () => {
   })
 
   it('divides the way the Rust does, towards zero', () => {
-    // 100 - 0 - min(5, 8000) = 95, and half is 50.
-    expect(safeThreshold(100, 0)).toBe(95)
+    // min(100 - 0 - 5, floor(100 * 85 / 100)) = 85, and half is 50.
+    expect(safeThreshold(100, 0)).toBe(85)
   })
 })
 

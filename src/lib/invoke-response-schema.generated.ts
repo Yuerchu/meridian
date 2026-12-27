@@ -248,50 +248,50 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "get_conversation_snapshot": {
       "kind": "ref",
-      "id": 162
+      "id": 166
     },
     "get_dream_config": {
       "kind": "ref",
-      "id": 220
+      "id": 224
     },
     "get_hooks_config": {
       "kind": "ref",
-      "id": 223
+      "id": 227
     },
     "get_hooks_status": {
       "kind": "ref",
-      "id": 224
+      "id": 228
     },
     "get_journal_blame": {
       "kind": "ref",
-      "id": 225
+      "id": 229
     },
     "get_log_settings": {
       "kind": "ref",
-      "id": 230
+      "id": 234
     },
     "get_manage_storage_status": {
       "kind": "boolean"
     },
     "get_mcp_default_policy": {
       "kind": "ref",
-      "id": 233
+      "id": 237
     },
     "get_media_generation": {
       "kind": "ref",
-      "id": 237
+      "id": 241
     },
     "get_memory_enums": {
       "kind": "ref",
-      "id": 238
+      "id": 242
     },
     "get_model_config": {
       "kind": "ref",
-      "id": 243
+      "id": 247
     },
     "get_models_dev_status": {
       "kind": "ref",
-      "id": 244
+      "id": 248
     },
     "get_plan_review": {
       "kind": "ref",
@@ -306,35 +306,35 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "get_prefix_bound_thinking_impact": {
       "kind": "ref",
-      "id": 245
+      "id": 249
     },
     "get_provider_balance": {
       "kind": "ref",
-      "id": 246
+      "id": 250
     },
     "get_provider_capabilities": {
       "kind": "ref",
-      "id": 250
+      "id": 254
     },
     "get_provider_local_model": {
       "kind": "ref",
-      "id": 256
+      "id": 260
     },
     "get_remote_agent_auth_status": {
       "kind": "ref",
-      "id": 271
+      "id": 275
     },
     "get_remote_agent_session": {
       "kind": "ref",
-      "id": 277
+      "id": 281
     },
     "get_remote_config": {
       "kind": "ref",
-      "id": 279
+      "id": 283
     },
     "get_remote_status": {
       "kind": "ref",
-      "id": 280
+      "id": 284
     },
     "get_secret": {
       "kind": "ref",
@@ -342,19 +342,19 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "get_todo_list": {
       "kind": "ref",
-      "id": 281
+      "id": 285
     },
     "get_usage_cache_misses": {
       "kind": "ref",
-      "id": 288
+      "id": 292
     },
     "get_usage_report": {
       "kind": "ref",
-      "id": 289
+      "id": 293
     },
     "get_user_command_result": {
       "kind": "ref",
-      "id": 291
+      "id": 295
     },
     "get_vault_status": {
       "kind": "ref",
@@ -362,194 +362,194 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "get_voice_assist_config": {
       "kind": "ref",
-      "id": 295
+      "id": 299
     },
     "get_voice_assist_hud_state": {
       "kind": "ref",
-      "id": 299
+      "id": 303
     },
     "get_voice_model_status": {
       "kind": "ref",
-      "id": 303
+      "id": 307
     },
     "get_window_insets": {
       "kind": "ref",
-      "id": 304
+      "id": 308
     },
     "get_workspace_git_diff": {
       "kind": "ref",
-      "id": 305
+      "id": 309
     },
     "get_workspace_git_status": {
       "kind": "ref",
-      "id": 306
+      "id": 310
     },
     "get_workspace_root": {
       "kind": "ref",
-      "id": 313
+      "id": 317
     },
     "import_acp_session": {
       "kind": "ref",
-      "id": 318
+      "id": 322
     },
     "import_voice_model": {
       "kind": "ref",
-      "id": 303
+      "id": 307
     },
     "invoke_conversation_compaction": {
       "kind": "null"
     },
     "invoke_models_dev_sync": {
       "kind": "ref",
-      "id": 319
+      "id": 323
     },
     "invoke_skill_rescan": {
       "kind": "ref",
-      "id": 320
+      "id": 324
     },
     "invoke_user_command": {
       "kind": "ref",
-      "id": 292
+      "id": 296
     },
     "list_acp_agents": {
       "kind": "ref",
-      "id": 321
+      "id": 325
     },
     "list_acp_sessions": {
       "kind": "ref",
-      "id": 322
+      "id": 326
     },
     "list_assistants": {
       "kind": "ref",
-      "id": 324
+      "id": 328
     },
     "list_background_task_counts": {
       "kind": "ref",
-      "id": 325
+      "id": 329
     },
     "list_background_tasks": {
       "kind": "ref",
-      "id": 327
+      "id": 331
     },
     "list_board_locks": {
       "kind": "ref",
-      "id": 332
+      "id": 336
     },
     "list_board_task_reviews": {
       "kind": "ref",
-      "id": 334
+      "id": 338
     },
     "list_board_tasks": {
       "kind": "ref",
-      "id": 338
+      "id": 342
     },
     "list_conversations": {
       "kind": "ref",
-      "id": 339
+      "id": 343
     },
     "list_custom_tools": {
       "kind": "ref",
-      "id": 340
+      "id": 344
     },
     "list_dream_runs": {
       "kind": "ref",
-      "id": 341
+      "id": 345
     },
     "list_journal_versions": {
       "kind": "ref",
-      "id": 345
+      "id": 349
     },
     "list_live_acp_sessions": {
       "kind": "ref",
-      "id": 349
+      "id": 353
     },
     "list_live_remote_agent_sessions": {
       "kind": "ref",
-      "id": 350
+      "id": 354
     },
     "list_log_files": {
       "kind": "ref",
-      "id": 351
+      "id": 355
     },
     "list_logical_models": {
       "kind": "ref",
-      "id": 353
+      "id": 357
     },
     "list_mcp_connection_statuses": {
       "kind": "ref",
-      "id": 361
+      "id": 365
     },
     "list_mcp_servers": {
       "kind": "ref",
-      "id": 364
+      "id": 368
     },
     "list_mcp_tools": {
       "kind": "ref",
-      "id": 365
+      "id": 369
     },
     "list_media_generations": {
       "kind": "ref",
-      "id": 368
+      "id": 372
     },
     "list_memories": {
       "kind": "ref",
-      "id": 369
+      "id": 373
     },
     "list_memory_subjects": {
       "kind": "ref",
-      "id": 370
+      "id": 374
     },
     "list_model_configs": {
       "kind": "ref",
-      "id": 372
+      "id": 376
     },
     "list_model_profiles": {
       "kind": "ref",
-      "id": 373
+      "id": 377
     },
     "list_pending_approvals": {
       "kind": "ref",
-      "id": 169
+      "id": 173
     },
     "list_plan_revisions": {
       "kind": "ref",
-      "id": 374
+      "id": 378
     },
     "list_projects": {
       "kind": "ref",
-      "id": 375
+      "id": 379
     },
     "list_provider_catalog": {
       "kind": "ref",
-      "id": 376
+      "id": 380
     },
     "list_provider_models": {
       "kind": "ref",
-      "id": 391
+      "id": 395
     },
     "list_providers": {
       "kind": "ref",
-      "id": 393
+      "id": 397
     },
     "list_queued_prompts": {
       "kind": "ref",
-      "id": 394
+      "id": 398
     },
     "list_remote_addresses": {
       "kind": "ref",
-      "id": 395
+      "id": 399
     },
     "list_remote_agent_adapters": {
       "kind": "ref",
-      "id": 396
+      "id": 400
     },
     "list_remote_agent_sessions": {
       "kind": "ref",
-      "id": 398
+      "id": 402
     },
     "list_remote_agents": {
       "kind": "ref",
-      "id": 401
+      "id": 405
     },
     "list_saf_roots": {
       "kind": "ref",
@@ -557,27 +557,27 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "list_skill_bindings": {
       "kind": "ref",
-      "id": 404
+      "id": 408
     },
     "list_skills": {
       "kind": "ref",
-      "id": 320
+      "id": 324
     },
     "list_system_fonts": {
       "kind": "ref",
-      "id": 405
+      "id": 409
     },
     "list_tools": {
       "kind": "ref",
-      "id": 406
+      "id": 410
     },
     "list_usage_gaps": {
       "kind": "ref",
-      "id": 410
+      "id": 414
     },
     "list_workspace_entries": {
       "kind": "ref",
-      "id": 414
+      "id": 418
     },
     "open_acp_session": {
       "kind": "string"
@@ -590,7 +590,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "open_remote_agent_session": {
       "kind": "ref",
-      "id": 416
+      "id": 420
     },
     "open_voice_assist_conversation": {
       "kind": "null"
@@ -600,45 +600,45 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "read_background_task_output": {
       "kind": "ref",
-      "id": 417
+      "id": 421
     },
     "read_journal_version": {
       "kind": "ref",
-      "id": 418
+      "id": 422
     },
     "read_local_image_preview": {
       "kind": "ref",
-      "id": 419
+      "id": 423
     },
     "read_logs": {
       "kind": "ref",
-      "id": 420
+      "id": 424
     },
     "read_message_context_item": {
       "kind": "ref",
-      "id": 426
+      "id": 430
     },
     "read_skill_body": {
       "kind": "string"
     },
     "read_vault_recovery_key": {
       "kind": "ref",
-      "id": 427
+      "id": 431
     },
     "read_workspace_file": {
       "kind": "ref",
-      "id": 428
+      "id": 432
     },
     "reset_hooks_token": {
       "kind": "string"
     },
     "reset_prefix_bound_thinking": {
       "kind": "ref",
-      "id": 429
+      "id": 433
     },
     "reset_remote_token": {
       "kind": "ref",
-      "id": 279
+      "id": 283
     },
     "resolve_file_name": {
       "kind": "string"
@@ -649,22 +649,22 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "resolve_workspace_ref": {
       "kind": "ref",
-      "id": 430
+      "id": 434
     },
     "restore_dream_run": {
       "kind": "ref",
-      "id": 432
+      "id": 436
     },
     "restore_memories": {
       "kind": "number"
     },
     "search_conversations": {
       "kind": "ref",
-      "id": 433
+      "id": 437
     },
     "search_workspace_refs": {
       "kind": "ref",
-      "id": 436
+      "id": 440
     },
     "select_camera_photo": {
       "kind": "ref",
@@ -707,11 +707,11 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "set_dream_config": {
       "kind": "ref",
-      "id": 220
+      "id": 224
     },
     "set_hooks_config": {
       "kind": "ref",
-      "id": 223
+      "id": 227
     },
     "set_log_level": {
       "kind": "null"
@@ -722,7 +722,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "set_mcp_default_policy": {
       "kind": "ref",
-      "id": 233
+      "id": 237
     },
     "set_mcp_server_policy": {
       "kind": "ref",
@@ -742,7 +742,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "set_models_dev_config": {
       "kind": "ref",
-      "id": 244
+      "id": 248
     },
     "set_phone_use_config": {
       "kind": "ref",
@@ -750,7 +750,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "set_plan_review_draft": {
       "kind": "ref",
-      "id": 438
+      "id": 442
     },
     "set_preference": {
       "kind": "null"
@@ -763,7 +763,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "set_remote_config": {
       "kind": "ref",
-      "id": 279
+      "id": 283
     },
     "set_secret": {
       "kind": "null"
@@ -773,11 +773,11 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "set_skill_binding": {
       "kind": "ref",
-      "id": 404
+      "id": 408
     },
     "set_voice_assist_config": {
       "kind": "ref",
-      "id": 295
+      "id": 299
     },
     "set_voice_assist_hud_focusable": {
       "kind": "null"
@@ -787,22 +787,22 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "start_acp_terminal_auth": {
       "kind": "ref",
-      "id": 439
+      "id": 443
     },
     "start_board_task": {
       "kind": "ref",
-      "id": 440
+      "id": 444
     },
     "start_board_task_review": {
       "kind": "ref",
-      "id": 335
+      "id": 339
     },
     "start_chat": {
       "kind": "null"
     },
     "start_dream_run": {
       "kind": "ref",
-      "id": 342
+      "id": 346
     },
     "start_hooks": {
       "kind": "null"
@@ -815,11 +815,11 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "start_remote": {
       "kind": "ref",
-      "id": 280
+      "id": 284
     },
     "start_remote_agent_auth": {
       "kind": "ref",
-      "id": 275
+      "id": 279
     },
     "start_shizuku_authorization": {
       "kind": "boolean"
@@ -844,7 +844,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "stop_background_task": {
       "kind": "ref",
-      "id": 328
+      "id": 332
     },
     "stop_chat": {
       "kind": "null"
@@ -857,7 +857,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "stop_remote": {
       "kind": "ref",
-      "id": 280
+      "id": 284
     },
     "stop_remote_agent_turn": {
       "kind": "null"
@@ -873,14 +873,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "stop_voice_recording": {
       "kind": "ref",
-      "id": 441
+      "id": 445
     },
     "submit_approval_decision": {
       "kind": "null"
     },
     "submit_plan_review_decision": {
       "kind": "ref",
-      "id": 443
+      "id": 447
     },
     "submit_voice_assist_text": {
       "kind": "null"
@@ -894,11 +894,11 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "test_acp_agent": {
       "kind": "ref",
-      "id": 444
+      "id": 448
     },
     "test_local_model": {
       "kind": "ref",
-      "id": 256
+      "id": 260
     },
     "test_provider_key": {
       "kind": "boolean"
@@ -914,7 +914,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "test_workspace_ref": {
       "kind": "ref",
-      "id": 448
+      "id": 452
     },
     "update_acp_agent": {
       "kind": "ref",
@@ -960,7 +960,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "update_models_dev_batch_prices": {
       "kind": "ref",
-      "id": 449
+      "id": 453
     },
     "update_project": {
       "kind": "ref",
@@ -979,7 +979,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
     },
     "upload_message_file": {
       "kind": "ref",
-      "id": 450
+      "id": 454
     }
   },
   "definitions": [
@@ -1618,6 +1618,34 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "schema": {
             "kind": "ref",
             "id": 21
+          }
+        },
+        "file_token_estimate": {
+          "optional": true,
+          "schema": {
+            "kind": "union",
+            "variants": [
+              {
+                "kind": "null"
+              },
+              {
+                "kind": "number"
+              }
+            ]
+          }
+        },
+        "image_token_estimate": {
+          "optional": true,
+          "schema": {
+            "kind": "union",
+            "variants": [
+              {
+                "kind": "null"
+              },
+              {
+                "kind": "number"
+              }
+            ]
           }
         },
         "interleaved_reasoning_field": {
@@ -6597,11 +6625,18 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
             "kind": "boolean"
           }
         },
-        "circuit_breaker_state": {
+        "breakdown": {
           "optional": false,
           "schema": {
             "kind": "ref",
             "id": 161
+          }
+        },
+        "circuit_breaker_state": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 163
           }
         },
         "compact_threshold": {
@@ -6622,6 +6657,13 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
             "kind": "number"
           }
         },
+        "last_turn_cache": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 164
+          }
+        },
         "message_count": {
           "optional": false,
           "schema": {
@@ -6632,6 +6674,103 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "string"
+          }
+        }
+      },
+      "additional": null
+    },
+    {
+      "kind": "object",
+      "fields": {
+        "free": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "messages": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "messages_detail": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 162
+          }
+        },
+        "plugins": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "rules": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "skills": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "sub_agents": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "system_prompt": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "system_tools": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        }
+      },
+      "additional": null
+    },
+    {
+      "kind": "object",
+      "fields": {
+        "assistant": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "media": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "summary": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "tool": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "user": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
           }
         }
       },
@@ -6655,13 +6794,49 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       ]
     },
     {
+      "kind": "union",
+      "variants": [
+        {
+          "kind": "null"
+        },
+        {
+          "kind": "ref",
+          "id": 165
+        }
+      ]
+    },
+    {
+      "kind": "object",
+      "fields": {
+        "cache_read_tokens": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "input_tokens": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        },
+        "uncached_input_tokens": {
+          "optional": false,
+          "schema": {
+            "kind": "number"
+          }
+        }
+      },
+      "additional": null
+    },
+    {
       "kind": "object",
       "fields": {
         "acp_notices": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 163
+            "id": 167
           }
         },
         "conversation": {
@@ -6675,35 +6850,35 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 169
+            "id": 173
           }
         },
         "plan_reviews": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 174
+            "id": 178
           }
         },
         "sub_agent_runs": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 176
+            "id": 180
           }
         },
         "tree": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 180
+            "id": 184
           }
         },
         "turns": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 212
+            "id": 216
           }
         }
       },
@@ -6713,7 +6888,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 164
+        "id": 168
       }
     },
     {
@@ -6723,14 +6898,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 165
+            "id": 169
           }
         },
         "category": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 167
+            "id": 171
           }
         },
         "conversation_id": {
@@ -6781,7 +6956,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 168
+            "id": 172
           }
         },
         "title": {
@@ -6810,7 +6985,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 166
+        "id": 170
       }
     },
     {
@@ -6876,7 +7051,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 170
+        "id": 174
       }
     },
     {
@@ -6935,7 +7110,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 171
+            "id": 175
           }
         },
         "sub_conversation_id": {
@@ -6962,7 +7137,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 172
+          "id": 176
         }
       ]
     },
@@ -6973,7 +7148,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 173
+            "id": 177
           }
         },
         "origin_call_id": {
@@ -7008,7 +7183,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 175
+        "id": 179
       }
     },
     {
@@ -7076,7 +7251,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 177
+        "id": 181
       }
     },
     {
@@ -7086,7 +7261,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 178
+            "id": 182
           }
         },
         "conversation_id": {
@@ -7120,7 +7295,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 179
+            "id": 183
           }
         },
         "steps": {
@@ -7191,7 +7366,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 181
+            "id": 185
           }
         },
         "head_message_id": {
@@ -7205,7 +7380,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 183
+            "id": 187
           }
         }
       },
@@ -7215,7 +7390,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 182
+        "id": 186
       }
     },
     {
@@ -7253,7 +7428,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 184
+        "id": 188
       }
     },
     {
@@ -7263,7 +7438,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 185
+            "id": 189
           }
         },
         "cache_read_tokens": {
@@ -7297,7 +7472,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 194
+            "id": 198
           }
         },
         "conversation_id": {
@@ -7377,7 +7552,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 197
+            "id": 201
           }
         },
         "reasoning_content": {
@@ -7391,7 +7566,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 198
+            "id": 202
           }
         },
         "sender_id": {
@@ -7411,7 +7586,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 199
+            "id": 203
           }
         },
         "tool_call_id": {
@@ -7425,28 +7600,28 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 200
+            "id": 204
           }
         },
         "tool_diffs": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 204
+            "id": 208
           }
         },
         "tool_media": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 208
+            "id": 212
           }
         },
         "tool_outcome": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 211
+            "id": 215
           }
         },
         "ttft_ms": {
@@ -7474,7 +7649,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 186
+          "id": 190
         }
       ]
     },
@@ -7483,7 +7658,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "fields": {},
       "additional": {
         "kind": "ref",
-        "id": 187
+        "id": 191
       }
     },
     {
@@ -7493,14 +7668,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 188
+            "id": 192
           }
         },
         "evidence": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 189
+            "id": 193
           }
         },
         "model": {
@@ -7514,7 +7689,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 191
+            "id": 195
           }
         },
         "rationale": {
@@ -7528,14 +7703,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 192
+            "id": 196
           }
         },
         "stage": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 193
+            "id": 197
           }
         }
       },
@@ -7569,7 +7744,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 190
+        "id": 194
       }
     },
     {
@@ -7651,7 +7826,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 195
+        "id": 199
       }
     },
     {
@@ -7680,7 +7855,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 196
+            "id": 200
           }
         },
         "line_count": {
@@ -7806,7 +7981,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 201
+          "id": 205
         }
       ]
     },
@@ -7814,7 +7989,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 202
+        "id": 206
       }
     },
     {
@@ -7824,7 +7999,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 203
+            "id": 207
           }
         },
         "id": {
@@ -7869,7 +8044,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 205
+          "id": 209
         }
       ]
     },
@@ -7878,14 +8053,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "fields": {},
       "additional": {
         "kind": "ref",
-        "id": 206
+        "id": 210
       }
     },
     {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 207
+        "id": 211
       }
     },
     {
@@ -7924,7 +8099,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 209
+        "id": 213
       }
     },
     {
@@ -7934,7 +8109,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 210
+            "id": 214
           }
         },
         "mime_type": {
@@ -8004,7 +8179,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 213
+        "id": 217
       }
     },
     {
@@ -8034,7 +8209,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 214
+            "id": 218
           }
         },
         "phase_tool": {
@@ -8054,21 +8229,21 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 215
+            "id": 219
           }
         },
         "trigger": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 216
+            "id": 220
           }
         },
         "usage": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 217
+            "id": 221
           }
         }
       },
@@ -8156,7 +8331,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 218
+          "id": 222
         }
       ]
     },
@@ -8260,7 +8435,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 219
+            "id": 223
           }
         },
         "server_tool_calls": {
@@ -8388,7 +8563,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 221
+            "id": 225
           }
         }
       },
@@ -8402,7 +8577,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 222
+          "id": 226
         }
       ]
     },
@@ -8538,7 +8713,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 226
+            "id": 230
           }
         },
         "truncated": {
@@ -8554,7 +8729,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 227
+        "id": 231
       }
     },
     {
@@ -8577,7 +8752,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 228
+            "id": 232
           }
         },
         "model_id": {
@@ -8591,7 +8766,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 229
+            "id": 233
           }
         },
         "start_line": {
@@ -8708,14 +8883,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 231
+            "id": 235
           }
         },
         "levels": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 232
+            "id": 236
           }
         },
         "max_file_bytes": {
@@ -8758,7 +8933,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 231
+        "id": 235
       }
     },
     {
@@ -8768,21 +8943,21 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 234
+            "id": 238
           }
         },
         "loading": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 235
+            "id": 239
           }
         },
         "scope": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 236
+            "id": 240
           }
         }
       },
@@ -8858,28 +9033,28 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 239
+            "id": 243
           }
         },
         "origins": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 240
+            "id": 244
           }
         },
         "scopes": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 241
+            "id": 245
           }
         },
         "visibilities": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 242
+            "id": 246
           }
         }
       },
@@ -8984,7 +9159,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 247
+          "id": 251
         }
       ]
     },
@@ -8995,7 +9170,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 248
+            "id": 252
           }
         },
         "is_available": {
@@ -9011,7 +9186,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 249
+        "id": 253
       }
     },
     {
@@ -9067,21 +9242,21 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 251
+            "id": 255
           }
         },
         "default_verbosity": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 252
+            "id": 256
           }
         },
         "deferred_tool_mode": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 253
+            "id": 257
           }
         },
         "fast_mode_headers": {
@@ -9091,11 +9266,25 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
             "id": 21
           }
         },
+        "file_token_estimate": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 1
+          }
+        },
+        "image_token_estimate": {
+          "optional": false,
+          "schema": {
+            "kind": "ref",
+            "id": 1
+          }
+        },
         "interleaved_reasoning_field": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 254
+            "id": 258
           }
         },
         "max_context_tokens": {
@@ -9211,7 +9400,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 255
+            "id": 259
           }
         }
       },
@@ -9349,7 +9538,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 257
+            "id": 261
           }
         },
         "file_name": {
@@ -9374,7 +9563,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 259
+            "id": 263
           }
         },
         "max_context_tokens": {
@@ -9402,21 +9591,21 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 260
+            "id": 264
           }
         },
         "requested_backend": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 266
+            "id": 270
           }
         },
         "resolved_backend": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 267
+            "id": 271
           }
         },
         "revision": {
@@ -9435,7 +9624,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 268
+            "id": 272
           }
         },
         "supports_function_calling": {
@@ -9460,7 +9649,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 257
+            "id": 261
           }
         }
       },
@@ -9474,7 +9663,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 258
+          "id": 262
         }
       ]
     },
@@ -9505,7 +9694,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 261
+        "id": 265
       }
     },
     {
@@ -9515,21 +9704,21 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 262
+            "id": 266
           }
         },
         "npu_brand": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 263
+            "id": 267
           }
         },
         "preferred_backends": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 264
+            "id": 268
           }
         },
         "soc_name": {
@@ -9595,7 +9784,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 265
+        "id": 269
       }
     },
     {
@@ -9664,7 +9853,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 269
+          "id": 273
         }
       ]
     },
@@ -9675,7 +9864,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 270
+            "id": 274
           }
         },
         "temperature": {
@@ -9723,14 +9912,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 272
+            "id": 276
           }
         },
         "active_challenge": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 274
+            "id": 278
           }
         },
         "adapter_kind": {
@@ -9750,7 +9939,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 276
+            "id": 280
           }
         }
       },
@@ -9764,7 +9953,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 273
+          "id": 277
         }
       ]
     },
@@ -9801,7 +9990,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 275
+          "id": 279
         }
       ]
     },
@@ -9874,7 +10063,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 278
+          "id": 282
         }
       ]
     },
@@ -10014,7 +10203,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 282
+          "id": 286
         }
       ]
     },
@@ -10025,14 +10214,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 283
+            "id": 287
           }
         },
         "list": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 286
+            "id": 290
           }
         }
       },
@@ -10042,7 +10231,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 284
+        "id": 288
       }
     },
     {
@@ -10088,7 +10277,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 285
+            "id": 289
           }
         }
       },
@@ -10136,7 +10325,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 287
+            "id": 291
           }
         },
         "title": {
@@ -10207,7 +10396,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 290
+        "id": 294
       }
     },
     {
@@ -10399,7 +10588,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 292
+          "id": 296
         }
       ]
     },
@@ -10466,14 +10655,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 293
+            "id": 297
           }
         },
         "status": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 294
+            "id": 298
           }
         },
         "stderr": {
@@ -10587,7 +10776,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 296
+            "id": 300
           }
         },
         "pointer_feedback": {
@@ -10600,14 +10789,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 297
+            "id": 301
           }
         },
         "toggle_shortcut": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 298
+            "id": 302
           }
         }
       },
@@ -10695,7 +10884,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 296
+            "id": 300
           }
         },
         "final_transcript": {
@@ -10708,7 +10897,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 300
+            "id": 304
           }
         },
         "partial_transcript": {
@@ -10727,7 +10916,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 301
+            "id": 305
           }
         },
         "phase": {
@@ -10789,7 +10978,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 302
+          "id": 306
         }
       ]
     },
@@ -10914,15 +11103,15 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "variants": [
         {
           "kind": "ref",
-          "id": 307
-        },
-        {
-          "kind": "ref",
           "id": 311
         },
         {
           "kind": "ref",
-          "id": 312
+          "id": 315
+        },
+        {
+          "kind": "ref",
+          "id": 316
         }
       ]
     },
@@ -10940,7 +11129,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 308
+            "id": 312
           }
         },
         "state": {
@@ -10957,7 +11146,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 309
+        "id": 313
       }
     },
     {
@@ -10980,7 +11169,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 310
+            "id": 314
           }
         }
       },
@@ -11046,19 +11235,19 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "variants": [
         {
           "kind": "ref",
-          "id": 314
+          "id": 318
         },
         {
           "kind": "ref",
-          "id": 315
+          "id": 319
         },
         {
           "kind": "ref",
-          "id": 316
+          "id": 320
         },
         {
           "kind": "ref",
-          "id": 317
+          "id": 321
         }
       ]
     },
@@ -11222,7 +11411,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 323
+        "id": 327
       }
     },
     {
@@ -11275,7 +11464,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 326
+        "id": 330
       }
     },
     {
@@ -11300,7 +11489,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 328
+        "id": 332
       }
     },
     {
@@ -11357,7 +11546,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 329
+            "id": 333
           }
         },
         "notified": {
@@ -11382,7 +11571,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 330
+            "id": 334
           }
         },
         "started_at": {
@@ -11395,7 +11584,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 331
+            "id": 335
           }
         }
       },
@@ -11456,7 +11645,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 333
+        "id": 337
       }
     },
     {
@@ -11499,7 +11688,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 335
+        "id": 339
       }
     },
     {
@@ -11547,7 +11736,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 336
+            "id": 340
           }
         },
         "model_id": {
@@ -11575,7 +11764,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 337
+            "id": 341
           }
         },
         "summary": {
@@ -11665,7 +11854,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 342
+        "id": 346
       }
     },
     {
@@ -11752,7 +11941,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 343
+            "id": 347
           }
         },
         "summary": {
@@ -11766,7 +11955,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 344
+            "id": 348
           }
         },
         "turns_reviewed": {
@@ -11816,7 +12005,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 346
+        "id": 350
       }
     },
     {
@@ -11879,14 +12068,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 347
+            "id": 351
           }
         },
         "origin": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 229
+            "id": 233
           }
         },
         "project_id": {
@@ -11906,7 +12095,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 348
+            "id": 352
           }
         },
         "tool_name": {
@@ -12008,7 +12197,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 352
+        "id": 356
       }
     },
     {
@@ -12033,7 +12222,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 354
+        "id": 358
       }
     },
     {
@@ -12043,7 +12232,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 355
+            "id": 359
           }
         },
         "profile": {
@@ -12060,7 +12249,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 356
+        "id": 360
       }
     },
     {
@@ -12077,7 +12266,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 357
+            "id": 361
           }
         },
         "created_at": {
@@ -12188,15 +12377,15 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "variants": [
         {
           "kind": "ref",
-          "id": 358
+          "id": 362
         },
         {
           "kind": "ref",
-          "id": 359
+          "id": 363
         },
         {
           "kind": "ref",
-          "id": 360
+          "id": 364
         }
       ]
     },
@@ -12257,7 +12446,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 362
+        "id": 366
       }
     },
     {
@@ -12273,7 +12462,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 363
+            "id": 367
           }
         },
         "tool_count": {
@@ -12313,7 +12502,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 366
+        "id": 370
       }
     },
     {
@@ -12359,7 +12548,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 367
+            "id": 371
           }
         },
         "server_id": {
@@ -12384,14 +12573,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 234
+            "id": 238
           }
         },
         "loading": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 235
+            "id": 239
           }
         },
         "needs_always_reapproval": {
@@ -12404,7 +12593,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 236
+            "id": 240
           }
         }
       },
@@ -12428,7 +12617,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 371
+        "id": 375
       }
     },
     {
@@ -12512,7 +12701,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 377
+        "id": 381
       }
     },
     {
@@ -12522,7 +12711,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 378
+            "id": 382
           }
         },
         "balance": {
@@ -12535,14 +12724,14 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 382
+            "id": 386
           }
         },
         "domains": {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 387
+            "id": 391
           }
         },
         "icon": {
@@ -12561,7 +12750,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 388
+            "id": 392
           }
         },
         "name": {
@@ -12581,7 +12770,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 390
+            "id": 394
           }
         }
       },
@@ -12591,7 +12780,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 379
+        "id": 383
       }
     },
     {
@@ -12601,7 +12790,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 380
+            "id": 384
           }
         },
         "credential_kind": {
@@ -12615,7 +12804,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 381
+            "id": 385
           }
         },
         "id": {
@@ -12693,7 +12882,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 383
+        "id": 387
       }
     },
     {
@@ -12716,7 +12905,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 384
+            "id": 388
           }
         },
         "label": {
@@ -12729,7 +12918,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 385
+            "id": 389
           }
         },
         "placeholder": {
@@ -12801,7 +12990,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 386
+        "id": 390
       }
     },
     {
@@ -12833,7 +13022,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 389
+        "id": 393
       }
     },
     {
@@ -12893,7 +13082,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 392
+        "id": 396
       }
     },
     {
@@ -12959,7 +13148,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 397
+        "id": 401
       }
     },
     {
@@ -13001,7 +13190,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 399
+            "id": 403
           }
         },
         "total": {
@@ -13017,7 +13206,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 400
+        "id": 404
       }
     },
     {
@@ -13069,7 +13258,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 402
+            "id": 406
           }
         },
         "total": {
@@ -13085,7 +13274,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 403
+        "id": 407
       }
     },
     {
@@ -13143,7 +13332,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 407
+        "id": 411
       }
     },
     {
@@ -13179,7 +13368,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 408
+            "id": 412
           }
         },
         "server_name": {
@@ -13193,7 +13382,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 409
+            "id": 413
           }
         }
       },
@@ -13239,7 +13428,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 411
+            "id": 415
           }
         },
         "total": {
@@ -13255,7 +13444,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 412
+        "id": 416
       }
     },
     {
@@ -13265,7 +13454,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 413
+            "id": 417
           }
         },
         "content_chars": {
@@ -13374,7 +13563,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 415
+        "id": 419
       }
     },
     {
@@ -13475,7 +13664,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 328
+            "id": 332
           }
         },
         "total_bytes": {
@@ -13524,7 +13713,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 421
+            "id": 425
           }
         },
         "files_scanned": {
@@ -13538,7 +13727,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 425
+            "id": 429
           }
         },
         "scan_truncated": {
@@ -13554,7 +13743,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 422
+        "id": 426
       }
     },
     {
@@ -13564,7 +13753,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 423
+            "id": 427
           }
         },
         "fields": {
@@ -13585,7 +13774,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 424
+            "id": 428
           }
         },
         "line": {
@@ -13683,7 +13872,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
         },
         {
           "kind": "ref",
-          "id": 423
+          "id": 427
         }
       ]
     },
@@ -13700,7 +13889,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 195
+            "id": 199
           }
         }
       },
@@ -13791,7 +13980,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 431
+            "id": 435
           }
         },
         "line_count": {
@@ -13870,7 +14059,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 434
+        "id": 438
       }
     },
     {
@@ -13892,7 +14081,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 435
+            "id": 439
           }
         },
         "snippet": {
@@ -13928,7 +14117,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 437
+        "id": 441
       }
     },
     {
@@ -14050,7 +14239,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 442
+            "id": 446
           }
         },
         "text": {
@@ -14112,7 +14301,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 445
+            "id": 449
           }
         },
         "close_session": {
@@ -14184,7 +14373,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "kind": "array",
       "item": {
         "kind": "ref",
-        "id": 446
+        "id": 450
       }
     },
     {
@@ -14221,7 +14410,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 447
+            "id": 451
           }
         },
         "name": {
@@ -14260,7 +14449,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 431
+            "id": 435
           }
         },
         "path": {
@@ -14295,11 +14484,11 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
       "variants": [
         {
           "kind": "ref",
-          "id": 451
+          "id": 455
         },
         {
           "kind": "ref",
-          "id": 453
+          "id": 457
         }
       ]
     },
@@ -14310,7 +14499,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 452
+            "id": 456
           }
         },
         "type": {
@@ -14342,7 +14531,7 @@ export const invokeResponseSchemaDocument: InvokeResponseSchemaDocument = {
           "optional": false,
           "schema": {
             "kind": "ref",
-            "id": 454
+            "id": 458
           }
         },
         "type": {

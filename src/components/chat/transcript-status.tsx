@@ -1,11 +1,32 @@
 import './transcript-status.css'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ThinkingState } from '@/components/yuerchu-ui/components/thinking-state/thinking-state'
+import { useFormatDuration } from '@/components/yuerchu-ui/lib/format'
 import { MessageScrollerItem } from '@/components/ui/message-scroller'
 import { Bubble, BubbleContent } from '@/components/yuerchu-ui/components/chat-bubble/chat-bubble'
 import { ErrorAlert } from '@/components/ui/error-alert'
 import { AcpNoticeBubble } from './acp-notice-bubble'
 import type { AcpSessionNoticeInfoResponse } from '@/types'
+
+function CompactingStatus() {
+  const { t } = useTranslation()
+  const { formatDuration } = useFormatDuration()
+  const [elapsed, setElapsed] = useState(0)
+  const startRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    startRef.current = Date.now()
+    const tick = () => setElapsed(Math.floor((Date.now() - startRef.current!) / 1000))
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const label =
+    elapsed >= 1 ? t('chat.compact.inProgressFor', { time: formatDuration(elapsed) }) : t('chat.compact.inProgress')
+
+  return <span className="m-transcript-status__compacting-label">{label}</span>
+}
 
 /**
  * The rows that sit under the last turn: a compaction in progress, the error
@@ -79,7 +100,7 @@ export function TranscriptStatus({
             aria-label={t('chat.compact.inProgress')}
             className="m-transcript-status__compacting"
           >
-            <ThinkingState status="thinking" />
+            <CompactingStatus />
           </div>
         </MessageScrollerItem>
       )}

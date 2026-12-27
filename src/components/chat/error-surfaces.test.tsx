@@ -85,6 +85,12 @@ describe('transcript status', () => {
     await userEvent.click(within(alert).getByRole('button', { name: i18n.t('common.retry') }))
     expect(onRetryTodos).toHaveBeenCalledTimes(1)
   })
+
+  it('labels compaction in progress with compaction copy rather than thinking copy', () => {
+    render(<TranscriptStatus compacting={true} error={null} redactionNotice={null} />)
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent(i18n.t('chat.compact.inProgress'))
+  })
 })
 
 describe('context gauge', () => {

@@ -25,6 +25,8 @@ function caps(supported: ThinkingEffort[] = []): ProviderCapabilitiesInfoRespons
     supported_cache_ttls: [],
     default_cache_ttl: null,
     default_cache_ttl_secs: null,
+    image_token_estimate: null,
+    file_token_estimate: null,
   }
 }
 

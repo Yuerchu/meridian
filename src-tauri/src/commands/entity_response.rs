@@ -217,6 +217,10 @@ pub struct ProviderCapabilityOverrides {
     default_cache_ttl_secs: OverrideField<Option<u32>>,
     #[serde(skip_serializing_if = "OverrideField::is_unset")]
     deferred_tool_mode: OverrideField<meridian_core::provider::DeferredToolMode>,
+    #[serde(skip_serializing_if = "OverrideField::is_unset")]
+    image_token_estimate: OverrideField<Option<u32>>,
+    #[serde(skip_serializing_if = "OverrideField::is_unset")]
+    file_token_estimate: OverrideField<Option<u32>>,
 }
 
 impl ProviderCapabilityOverrides {

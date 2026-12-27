@@ -232,8 +232,8 @@ function ChatViewInner({
       return
     }
     const turnId = useConversationStore.getState().sessions[conversationId]?.activeTurnId ?? null
-    api.chat.stop({ conversation_id: conversationId, turn_id: turnId }).catch(failed)
-  }, [conversationId, isAcpAgent, isRemoteAgent, reportFailure, shellTurnId])
+    api.chat.stop({ conversation_id: conversationId, turn_id: compacting && !streaming ? null : turnId }).catch(failed)
+  }, [compacting, conversationId, isAcpAgent, isRemoteAgent, reportFailure, shellTurnId, streaming])
 
   // Incrementally reconcile remote hosted conversation history when opening it.
   useEffect(() => {
@@ -1063,9 +1063,9 @@ function ChatViewInner({
             onSubmit={handleSubmit}
             onVoiceSend={handleVoiceSend}
             onStop={handleStop}
-            disabled={streaming || !!shellTurnId || commandPending}
+            disabled={streaming || !!shellTurnId || compacting || commandPending}
             awaitingApproval={awaitingApproval}
-            streaming={streaming || !!shellTurnId}
+            streaming={streaming || !!shellTurnId || compacting}
             steerable={shellTurnId ? false : steerable}
             queueing={queueing}
             todos={activeTodos}

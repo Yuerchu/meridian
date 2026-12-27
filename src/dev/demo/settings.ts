@@ -256,6 +256,8 @@ export const CAPABILITIES: ProviderCapabilitiesInfoResponse = {
   supported_cache_ttls: ['5m', '1h'],
   default_cache_ttl: '5m',
   default_cache_ttl_secs: null,
+  image_token_estimate: null,
+  file_token_estimate: null,
   supports_remote_compaction: false,
   responses_lite: false,
   deferred_tool_mode: 'none',
