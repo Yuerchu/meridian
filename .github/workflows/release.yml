@@ -20,6 +20,13 @@ on:
         description: Build the Android APK
         type: boolean
         default: true
+      msi:
+        # Opt-in: the NSIS exe is the primary installer and the only one that
+        # runs cleanup-legacy-ime.nsh (MSI cannot run NSIS hooks). MSI exists
+        # for Windows Installer consumers (msiexec /qn, Intune, GPO).
+        description: Also build the Windows MSI (in addition to the NSIS exe)
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ inputs.tag || github.ref }}
@@ -130,6 +137,17 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: pnpm litert:fetch && pnpm litert:check
 
+      # libsqlite3-sys/bundled-sqlcipher-vendored-openssl runs `openssl-src`,
+      # which invokes Perl to generate MSVC nmake rules. Git for Windows puts
+      # MSYS perl on PATH ahead of Strawberry Perl; MSYS paths break nmake.
+      - name: Configure Strawberry Perl for vendored OpenSSL (SQLCipher)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\Strawberry\perl\bin\perl.exe') {
+            'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
       - name: TypeScript check
         run: pnpm typecheck
 
@@ -209,6 +227,14 @@ jobs:
         shell: bash
         run: bash .github/scripts/require-sherpa-libs.sh
 
+      - name: Configure Strawberry Perl for vendored OpenSSL (SQLCipher)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\Strawberry\perl\bin\perl.exe') {
+            'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -233,7 +259,7 @@ jobs:
           # failure there arrives as the bare string "failed to run
           # linuxdeploy" with the reason thrown away. Any other level takes the
           # branch that reports it (`linuxdeploy.rs`, `run_appimage_bundler`).
-          args: --target ${{ matrix.target }}${{ matrix.os == 'ubuntu-latest' && ' --verbose' || '' }}
+          args: --target ${{ matrix.target }}${{ matrix.os == 'ubuntu-latest' && ' --verbose' || '' }}${{ matrix.os == 'windows-latest' && (inputs.msi && ' --bundles nsis,msi' || ' --bundles nsis') || '' }}
           # The demo-fixture check on `dist/` is not a step here: it is the
           # last command of `pnpm build`, which is `beforeBuildCommand`, so a
           # contaminated bundle fails the build before anything is packaged
@@ -325,9 +351,12 @@ jobs:
           # No SHERPA_ONNX_LIB_DIR: from 1.13.8 sherpa-onnx-sys downloads the
           # Android libraries itself and copies them into the app's
           # src/main/jniLibs, where gradle packages them.
+          export ANDROID_NDK_ROOT=$NDK
+          export PATH="$TOOLCHAIN:$PATH"
           export CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android34-clang
           export CXX_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android34-clang++
           export AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar
+          export RANLIB_aarch64_linux_android=$TOOLCHAIN/llvm-ranlib
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android34-clang
           # `tauri.android.conf.json` does not override `beforeBuildCommand`,
           # so this runs `pnpm build` too — and with it the demo-fixture check,

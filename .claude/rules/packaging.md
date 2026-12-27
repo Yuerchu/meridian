@@ -61,6 +61,14 @@ before it looks for its own archive — then stamps the old libraries with the
 new version. CI is not exposed: rust-cache keys on `Cargo.lock`, so an upgrade
 is a cold cache there.
 
+### Windows installer formats
+
+The release workflow builds the NSIS `.exe` only by default. The WiX `.msi`
+is opt-in through the `msi` workflow_dispatch input (`--bundles nsis,msi`), for
+Windows Installer consumers (msiexec /qn, Intune, GPO). An MSI artifact never
+runs `cleanup-legacy-ime.nsh` — MSI cannot run NSIS installer hooks — so a
+machine upgraded through the MSI alone keeps any legacy TSF registrations.
+
 ### Legacy input-method upgrade cleanup
 
 Meridian no longer bundles an input method (FastIME is now distributed as a

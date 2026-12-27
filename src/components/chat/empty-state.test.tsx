@@ -55,6 +55,10 @@ vi.mock('@/api', () => ({
       set: vi.fn((request: { revision: number }) => Promise.resolve({ applied: true, revision: request.revision })),
       delete: vi.fn((request: { revision: number }) => Promise.resolve({ applied: true, revision: request.revision })),
     },
+    voice: {
+      cancelRecording: vi.fn(() => Promise.resolve()),
+      stopPrewarm: vi.fn(() => Promise.resolve()),
+    },
   },
 }))
 

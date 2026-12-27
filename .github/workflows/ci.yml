@@ -103,6 +103,17 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: pnpm litert:fetch && pnpm litert:check
 
+      # libsqlite3-sys/bundled-sqlcipher-vendored-openssl runs `openssl-src`,
+      # which invokes Perl to generate MSVC nmake rules. Pin Strawberry Perl so
+      # Git's MSYS perl is never chosen ahead of it on windows-latest.
+      - name: Configure Strawberry Perl for vendored OpenSSL (SQLCipher)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\Strawberry\perl\bin\perl.exe') {
+            'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
       # Style gates run on the Linux leg only: they are platform-independent,
       # and a Windows minute costs twice a Linux one.
       - name: Prettier check
@@ -248,9 +259,12 @@ jobs:
         run: |
           NDK=$ANDROID_NDK_LATEST_HOME
           TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          export ANDROID_NDK_ROOT=$NDK
+          export PATH="$TOOLCHAIN:$PATH"
           export CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android34-clang
           export CXX_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android34-clang++
           export AR_aarch64_linux_android=$TOOLCHAIN/llvm-ar
+          export RANLIB_aarch64_linux_android=$TOOLCHAIN/llvm-ranlib
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLCHAIN/aarch64-linux-android34-clang
           cargo check --target aarch64-linux-android
 
