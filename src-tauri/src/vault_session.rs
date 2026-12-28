@@ -20,7 +20,9 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use meridian_core::events;
 use meridian_core::secrets::SecretsManager;
 use meridian_core::services::Services;
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
+#[cfg(not(target_os = "android"))]
+use tauri::Manager;
 
 /// Event channel emitted whenever the vault transitions between `unlocked`,
 /// `locked`, and `needs_recovery`. The frontend listens to this event to wipe
@@ -426,6 +428,8 @@ pub(crate) async fn activate_unlocked_services(app: &tauri::AppHandle, services:
 /// remote agents, ACP adapters, containers) with bounded budgets.
 /// Shared between [`lock_vault`] and `ExitRequested`.
 pub(crate) async fn teardown_runtime_subsystems(app: &tauri::AppHandle, services: &Services) {
+    #[cfg(target_os = "android")]
+    let _ = app;
     // Cancel any live turns first so they stop issuing DB writes.
     let cancelled_turns = services.turns.cancel_all_turns();
     if cancelled_turns > 0 {

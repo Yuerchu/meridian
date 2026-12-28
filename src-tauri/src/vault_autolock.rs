@@ -11,13 +11,16 @@
 //! - **Android**: exposes [`on_android_background_or_screen_off`] so lifecycle
 //!   hooks lock the vault when configured.
 
+#[cfg(not(target_os = "android"))]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(target_os = "android"))]
 use std::time::Duration;
 
 use meridian_core::secrets::vault_state::read_vault_state;
 
 use crate::vault_session::{self, VaultLockReason};
 
+#[cfg(not(target_os = "android"))]
 static MONITOR_STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Start the background auto-lock monitor once per process on desktop platforms.
