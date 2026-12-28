@@ -37,6 +37,7 @@ describe('invoke response schema', () => {
       tool_name: 'run_command',
       arguments: '{}',
       retry: { kind: 'settings_unreadable', reason: 'database is locked', origin_call_id: 'p' },
+      acp_escalation: null,
       asked_at: 1_700_000_000_000,
       bubbled: false,
       parent_call_id: null,

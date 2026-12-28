@@ -170,10 +170,14 @@ function hostedRow(value: string): Pick<ModeRow, 'icon' | 'tone'> {
     case 'default':
       return { icon: Hammer, tone: 'default' }
     case 'acceptedits':
+    case 'accept-edits':
       return { icon: ChevronsRight, tone: 'warning' }
+    case 'auto':
+      return { icon: ShieldCheck, tone: 'info' }
     case 'plan':
       return { icon: Compass, tone: 'info' }
     case 'bypasspermissions':
+    case 'dontask':
       return { icon: ShieldCheck, tone: 'warning' }
     default:
       return { icon: Cpu, tone: 'default' }

@@ -140,6 +140,7 @@ impl DesktopApprovals {
                     tool_name: tc.name.clone(),
                     arguments: tc.arguments.clone(),
                     retry: retry.clone(),
+                    acp_escalation: None,
                     asked_at,
                     bubble: self.bubble.clone(),
                     expires_at: ttl.map(|ttl| std::time::Instant::now() + ttl),
@@ -181,6 +182,7 @@ impl DesktopApprovals {
                 sub_conversation_id: b.sub_conversation_id.clone(),
             }),
             retry,
+            acp_escalation: None,
             asked_at,
         };
         if let Err(e) = services.events.emit_chat(event) {

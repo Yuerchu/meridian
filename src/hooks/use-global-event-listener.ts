@@ -231,6 +231,7 @@ export function useGlobalEventListener() {
                 subConversationId: p.delegation.sub_conversation_id,
               }
             : undefined,
+          p.acp_escalation ?? undefined,
         )
         // On Android, `AndroidLiveUpdateSink` posts the native actionable
         // approval/question banner + Live Update directly from Rust; skip the

@@ -113,6 +113,41 @@ describe('HostedModeChip', () => {
     render(<HostedModeChip option={option} busy onSelect={() => {}} />)
     expect(screen.getByRole('button', { name: /^Permission mode/ })).toBeDisabled()
   })
+
+  it('renders Antigravity kebab-case accept-edits and auto modes with translated labels and tones', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const agyOption: AcpConfigOptionInfoResponse = {
+      id: 'mode',
+      name: 'Mode',
+      description: null,
+      category: 'mode',
+      type: 'select',
+      current_value: 'auto',
+      options: [
+        { value: 'default', name: 'Default', description: 'Ask before edits and commands.' },
+        { value: 'accept-edits', name: 'Accept edits', description: 'Approve workspace edits.' },
+        { value: 'auto', name: 'Auto', description: 'Approve edits and safe commands.' },
+        { value: 'plan', name: 'Plan', description: 'Plan carefully first.' },
+      ],
+    }
+
+    render(<HostedModeChip option={agyOption} onSelect={onSelect} />)
+    const chip = screen.getByRole('button', {
+      name: `${i18n.t('chat.acp.knob.mode')}: ${i18n.t('chat.acp.value.mode.auto')}`,
+    })
+    expect(chip.querySelector('[data-tone="info"]')).not.toBeNull()
+
+    await user.click(chip)
+    const menu = await screen.findByRole('menu')
+    const acceptEditsRow = within(menu).getByRole('menuitemradio', {
+      name: new RegExp(`^${i18n.t('chat.acp.value.mode.accept-edits')}`),
+    })
+    expect(acceptEditsRow.querySelector('[data-tone="warning"]')).not.toBeNull()
+
+    await user.click(acceptEditsRow)
+    expect(onSelect).toHaveBeenCalledWith('accept-edits')
+  })
 })
 
 describe('ModeChip, when one of its two writes is refused', () => {

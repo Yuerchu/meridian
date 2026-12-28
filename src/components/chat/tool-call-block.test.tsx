@@ -1290,6 +1290,27 @@ describe('as bubble blocks', () => {
     expect(usePlanReviewStore.getState().activeReviewId).toBe('review-2')
   })
 
+  it('renders ACP automatic-review escalation context on a pending approval card', () => {
+    const { container } = render(
+      <ToolCallBlock
+        data={{
+          ...toolCall('run_command', { CommandLine: 'echo hi' }, 'pending'),
+          approval_id: 'appr-agy-1',
+          acp_escalation: {
+            mode: 'accept-edits',
+            trigger_type: 'default_fallback',
+            reason: null,
+          },
+        }}
+      />,
+    )
+    const notice = container.querySelector('[data-slot="acp-approval-escalation"]')
+    expect(notice).not.toBeNull()
+    expect(notice).toHaveTextContent(i18n.t('chat.tool.acpAutoReviewEscalated'))
+    expect(notice).toHaveTextContent(i18n.t('chat.acp.value.mode.accept-edits'))
+    expect(notice).toHaveTextContent(i18n.t('chat.tool.acpAutoReviewTrigger.default_fallback'))
+  })
+
   it('unifies a search into one key whatever its state', () => {
     const { container, rerender } = inBubble(
       <ToolCallBlock data={toolCall('web_search', { query: 'weather forecast' }, 'running')} />,

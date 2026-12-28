@@ -1680,6 +1680,7 @@ export interface AcpCheckResponse {
   http_mcp: boolean
   supports_logout: boolean
   supports_terminal_auth: boolean
+  supports_auto_review: boolean
   auth_methods: AcpAuthMethodInfoResponse[]
   error: string | null
 }
@@ -1766,6 +1767,8 @@ export interface ToolCallDisplay {
    *  because the sandbox refused it, or because the settings that say where it
    *  runs could not be read. The retry reuses the original call id. */
   retry?: ApprovalEscalation
+  /** Escalation context reported by a hosted ACP agent's automatic reviewer. */
+  acp_escalation?: AcpApprovalEscalation
   /** Set on a `run_agent` call once its run exists. */
   sub_agent?: SubAgentRunDisplay
   /** A question the delegated run is asking. It belongs to a tool call in
@@ -2188,6 +2191,8 @@ export interface PendingApprovalInfoResponse {
   /** Non-null only when this asks to run an already-asked call outside the
    *  sandbox — the same value the announcing event carried. */
   retry: ApprovalRetry | null
+  /** Escalation context reported by a hosted ACP agent's automatic reviewer. */
+  acp_escalation: AcpApprovalEscalation | null
   /** When the backend registered the question, in epoch milliseconds — the
    *  same value its announcing event carried. */
   asked_at: number
@@ -2215,6 +2220,14 @@ export interface ApprovalRetry extends ApprovalEscalation {
   /** The call this retries. Currently equals the provider call id — a retry
    *  reuses it. */
   origin_call_id: string
+}
+
+/** Escalation context reported by a hosted ACP agent's automatic reviewer
+ *  (for example Antigravity's `_meta.antigravity.autoReview`). */
+export interface AcpApprovalEscalation {
+  mode: string | null
+  trigger_type: string | null
+  reason: string | null
 }
 
 export type ApprovalDecisionInput =
@@ -3784,6 +3797,7 @@ export type ChatStreamEvent =
       conversation_id: string
       delegation: { parent_call_id: string; sub_conversation_id: string } | null
       retry: ApprovalRetry | null
+      acp_escalation: AcpApprovalEscalation | null
       /** When the backend registered the question, in epoch milliseconds. */
       asked_at: number
     }

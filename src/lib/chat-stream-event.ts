@@ -197,6 +197,13 @@ function requireApprovalRetry(value: unknown, label: string): void {
   requireClosedString(retry.kind, ['sandbox_denied', 'settings_unreadable'], `${label}.kind`)
 }
 
+function requireAcpApprovalEscalation(value: unknown, label: string): void {
+  const escalation = requireShape(value, ['mode', 'trigger_type', 'reason'], [], label)
+  requireNullableString(escalation, 'mode', label)
+  requireNullableString(escalation, 'trigger_type', label)
+  requireNullableString(escalation, 'reason', label)
+}
+
 function requireAutoReviewVerdict(value: unknown, label: string): void {
   const verdict = requireShape(
     value,
@@ -344,6 +351,7 @@ export function parseChatStreamEvent(value: unknown): ChatStreamEvent {
           'conversation_id',
           'delegation',
           'retry',
+          'acp_escalation',
           'asked_at',
         ],
         [],
@@ -357,6 +365,9 @@ export function parseChatStreamEvent(value: unknown): ChatStreamEvent {
       )
       if (event.delegation !== null) requireApprovalDelegation(event.delegation, 'tool_approval_req event.delegation')
       if (event.retry !== null) requireApprovalRetry(event.retry, 'tool_approval_req event.retry')
+      if (event.acp_escalation !== null) {
+        requireAcpApprovalEscalation(event.acp_escalation, 'tool_approval_req event.acp_escalation')
+      }
       break
     }
     case 'tool_approval_expired': {
