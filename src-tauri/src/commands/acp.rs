@@ -342,6 +342,7 @@ pub struct AcpCheckResponse {
     pub http_mcp: bool,
     pub supports_logout: bool,
     pub supports_terminal_auth: bool,
+    pub supports_auto_review: bool,
     pub auth_methods: Vec<AcpAuthMethodInfoResponse>,
     /// Present exactly when `ok` is false. Carries the adapter's own stderr,
     /// which is where "command not found" and a stack trace both end up.
@@ -910,6 +911,7 @@ pub async fn test_acp_agent(app: tauri::AppHandle, request: AcpAgentTestRequest)
                 http_mcp: report.http_mcp,
                 supports_logout: report.supports_logout,
                 supports_terminal_auth: report.supports_terminal_auth,
+                supports_auto_review: report.supports_auto_review,
                 auth_methods: report.auth_methods.into_iter().map(Into::into).collect(),
                 error: None,
             }),
@@ -924,6 +926,7 @@ pub async fn test_acp_agent(app: tauri::AppHandle, request: AcpAgentTestRequest)
                 http_mcp: false,
                 supports_logout: false,
                 supports_terminal_auth: false,
+                supports_auto_review: false,
                 auth_methods: Vec::new(),
                 error: Some(e),
             }),

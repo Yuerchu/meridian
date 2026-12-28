@@ -192,6 +192,8 @@ pub struct PendingApprovalInfoResponse {
     /// Set when this asks to run an already-asked call outside the sandbox:
     /// the same value the announcing event carried.
     pub retry: Option<meridian_core::events::ApprovalRetry>,
+    /// Escalation context from a hosted ACP agent's automatic reviewer.
+    pub acp_escalation: Option<meridian_core::events::AcpApprovalEscalation>,
     /// When the question was registered, in Unix milliseconds — the same
     /// value its announcing event carried, so a queue rebuilt from this list
     /// says when each question was asked instead of saying nothing.
@@ -263,6 +265,7 @@ fn views_for(
                 tool_name: p.tool_name.clone(),
                 arguments: p.arguments.clone(),
                 retry: p.retry.clone(),
+                acp_escalation: p.acp_escalation.clone(),
                 asked_at: p.asked_at,
                 bubbled: p.bubble.is_some(),
                 parent_call_id: None,
@@ -307,6 +310,7 @@ fn answerable_view(id: &str, p: &meridian_core::state::PendingApproval) -> Pendi
         tool_name: p.tool_name.clone(),
         arguments: p.arguments.clone(),
         retry: p.retry.clone(),
+        acp_escalation: p.acp_escalation.clone(),
         asked_at: p.asked_at,
         // Answerable is exactly what `bubbled` denies, so this view never is.
         bubbled: false,
@@ -368,6 +372,7 @@ mod tests {
                 tool_name: "run_command".into(),
                 arguments: r#"{"command":"cargo test --all"}"#.into(),
                 retry: None,
+                acp_escalation: None,
                 asked_at: ASKED_AT,
                 bubble,
                 // These views are about what a card says, not about when it

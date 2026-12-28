@@ -6,6 +6,7 @@ import { parseTodoArgs, toDrafts, type TodoArgs } from '@/components/chat/todo-l
 import { planReviewToolStatus } from '@/lib/plan-review-status'
 import { parseJsonText, requireExactKeys, requireKnownKeys, requireRecord } from '@/lib/strict-json'
 import type {
+  AcpApprovalEscalation,
   ApprovalEscalation,
   ApprovalRetry,
   AutoReviewVerdictInfoResponse,
@@ -585,6 +586,7 @@ export function hydrateBlocks(
             approval_id: stillWaiting?.bubbled ? undefined : stillWaiting?.approval_id,
             plan_review_id: planReview?.review_id,
             retry: escalationOf(stillWaiting?.retry),
+            acp_escalation: stillWaiting?.acp_escalation ?? undefined,
             sub_agent: run?.spawned_turn_id
               ? {
                   conversation_id: run.conversation_id,
@@ -635,6 +637,7 @@ function approvalCard(p: {
   arguments: string
   approval_id: string
   retry: ApprovalRetry | null
+  acp_escalation?: AcpApprovalEscalation | null
 }): Extract<ContentBlock, { type: 'tool_call' }> {
   return {
     type: 'tool_call',
@@ -645,6 +648,7 @@ function approvalCard(p: {
       status: 'pending',
       approval_id: p.approval_id,
       retry: escalationOf(p.retry),
+      acp_escalation: p.acp_escalation ?? undefined,
     },
   }
 }
@@ -1550,6 +1554,7 @@ export interface ConversationStore {
      *  named by this, and the question goes inside it — `callId` names a tool
      *  in the sub-agent's conversation, which this row never called. */
     bubble?: { parentCallId: string; subConversationId?: string },
+    acpEscalation?: AcpApprovalEscalation,
   ) => void
   handlePlanReviewEvent: (event: PlanReviewEventInfo) => void
   /** A delegated run now exists. Arrives as soon as its conversation is
@@ -2300,7 +2305,18 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
     )
   },
 
-  handleToolApproval: (convId, messageId, approvalId, callId, toolName, args, askedAt, retry, bubble) => {
+  handleToolApproval: (
+    convId,
+    messageId,
+    approvalId,
+    callId,
+    toolName,
+    args,
+    askedAt,
+    retry,
+    bubble,
+    acpEscalation,
+  ) => {
     const escalation = escalationOf(retry)
     set(
       produce((state: ConversationStore) => {
@@ -2394,6 +2410,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
           card.data.status = 'pending'
           card.data.approval_id = approvalId
           card.data.retry = escalation
+          card.data.acp_escalation = acpEscalation
           return
         }
         // **Nothing matched, and a question with no card is one nobody can
@@ -2420,6 +2437,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
             stray.data.status = 'pending'
             stray.data.approval_id = approvalId
             stray.data.retry = escalation
+            stray.data.acp_escalation = acpEscalation
             const slot = session.pendingApprovals[approvalId] ?? session.pendingAsks[approvalId]
             if (slot) slot.messageId = row.id
             return
@@ -2434,6 +2452,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
               arguments: args,
               approval_id: approvalId,
               retry: retry ?? null,
+              acp_escalation: acpEscalation ?? null,
             }),
           ]
         }
@@ -2752,6 +2771,7 @@ export const useConversationStore = create<ConversationStore>((set, get) => ({
                 if (block.data.status === 'pending') block.data.status = 'approved'
                 block.data.approval_id = undefined
                 block.data.retry = undefined
+                block.data.acp_escalation = undefined
               }
             }
           }

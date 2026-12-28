@@ -12,10 +12,14 @@
 //!   `PassphraseScrypt`; macOS Touch ID `SecAccessControl` slot is reserved for
 //!   macOS bundle builds).
 
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use base64::Engine as _;
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use meridian_core::secrets::{PlatformBiometricProvider, PlatformBiometricSlotDescriptor};
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use rand::TryRng;
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use rand::rngs::SysRng;
 use zeroize::Zeroizing;
 
@@ -62,6 +66,7 @@ pub fn protection_tier_for_provider(provider: PlatformBiometricProvider) -> Biom
     }
 }
 
+#[cfg(any(target_os = "windows", target_os = "android"))]
 fn generate_slot_kek_secret() -> Result<Zeroizing<[u8; 32]>, String> {
     let mut secret = Zeroizing::new([0_u8; 32]);
     let mut rng = SysRng;
@@ -695,41 +700,28 @@ mod android_impl {
         }
     }
 
-    fn with_env<T>(f: impl FnOnce(&mut JNIEnv, &JObject) -> Result<T, String>) -> Result<T, String> {
-        let jvm = meridian_core::android_bridge::jvm().ok_or("Android JVM not initialized")?;
-        let ctx = meridian_core::android_bridge::app_context().ok_or("Android context not initialized")?;
-        let mut env = jvm
-            .attach_current_thread()
-            .map_err(|e| format!("JNI attach failed: {e}"))?;
-        f(&mut env, ctx.as_obj())
+    fn with_env<T>(f: impl FnOnce(&mut JNIEnv, &JObject) -> Result<T, jni::errors::Error>) -> Result<T, String> {
+        meridian_core::android_bridge::with_env(f)
     }
 
-    fn bridge_class<'a>(env: &mut JNIEnv<'a>, context: &JObject<'a>) -> Result<JClass<'a>, String> {
+    fn bridge_class<'a>(env: &mut JNIEnv<'a>, context: &JObject) -> Result<JClass<'a>, jni::errors::Error> {
         if let Some(global) = BRIDGE_REF.get() {
-            let local = env
-                .new_local_ref(global.as_obj())
-                .map_err(|e| format!("failed to localize BiometricVaultBridge class: {e}"))?;
+            let local = env.new_local_ref(global.as_obj())?;
             return Ok(JClass::from(local));
         }
         let loader = env
-            .call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])
-            .and_then(|v| v.l())
-            .map_err(|e| format!("getClassLoader failed: {e}"))?;
-        let name = env
-            .new_string(BRIDGE_CLASS)
-            .map_err(|e| format!("new_string failed: {e}"))?;
+            .call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+            .l()?;
+        let name = env.new_string(BRIDGE_CLASS)?;
         let cls_obj = env
             .call_method(
                 &loader,
                 "loadClass",
                 "(Ljava/lang/String;)Ljava/lang/Class;",
                 &[JValue::Object(&name)],
-            )
-            .and_then(|v| v.l())
-            .map_err(|e| format!("loadClass({BRIDGE_CLASS}) failed: {e}"))?;
-        let global = env
-            .new_global_ref(&cls_obj)
-            .map_err(|e| format!("new_global_ref failed: {e}"))?;
+            )?
+            .l()?;
+        let global = env.new_global_ref(&cls_obj)?;
         let _ = BRIDGE_REF.set(global);
         Ok(JClass::from(cls_obj))
     }
@@ -743,14 +735,10 @@ mod android_impl {
                     "probeAvailability",
                     "(Landroid/content/Context;)Ljava/lang/String;",
                     &[JValue::Object(context)],
-                )
-                .and_then(|v| v.l())
-                .map_err(|e| format!("probeAvailability JNI call failed: {e}"))?;
+                )?
+                .l()?;
             let jstr = JString::from(res);
-            let text: String = env
-                .get_string(&jstr)
-                .map_err(|e| format!("get_string failed: {e}"))?
-                .into();
+            let text: String = env.get_string(&jstr)?.into();
             Ok(text)
         });
         match status {
@@ -791,12 +779,10 @@ mod android_impl {
         let launch = tokio::task::spawn_blocking(move || {
             with_env(|env, context| {
                 let cls = bridge_class(env, context)?;
-                let j_alias = env.new_string(&key_id_clone).map_err(|e| e.to_string())?;
-                let j_secret = env.new_string(secret_b64.as_str()).map_err(|e| e.to_string())?;
-                let j_title = env.new_string("Enable Biometric Unlock").map_err(|e| e.to_string())?;
-                let j_subtitle = env
-                    .new_string("Protect your Meridian vault with Android hardware Keystore")
-                    .map_err(|e| e.to_string())?;
+                let j_alias = env.new_string(&key_id_clone)?;
+                let j_secret = env.new_string(secret_b64.as_str())?;
+                let j_title = env.new_string("Enable Biometric Unlock")?;
+                let j_subtitle = env.new_string("Protect your Meridian vault with Android hardware Keystore")?;
                 env.call_static_method(
                     &cls,
                     "enroll",
@@ -808,8 +794,7 @@ mod android_impl {
                         JValue::Object(&j_title),
                         JValue::Object(&j_subtitle),
                     ],
-                )
-                .map_err(|e| format!("BiometricVaultBridge.enroll failed: {e}"))?;
+                )?;
                 Ok(())
             })
         })
@@ -850,12 +835,10 @@ mod android_impl {
         let launch = tokio::task::spawn_blocking(move || {
             with_env(|env, context| {
                 let cls = bridge_class(env, context)?;
-                let j_alias = env.new_string(&alias).map_err(|e| e.to_string())?;
-                let j_wrapped = env.new_string(&wrapped).map_err(|e| e.to_string())?;
-                let j_title = env.new_string("Unlock Meridian").map_err(|e| e.to_string())?;
-                let j_subtitle = env
-                    .new_string("Authenticate to unlock your encrypted vault")
-                    .map_err(|e| e.to_string())?;
+                let j_alias = env.new_string(&alias)?;
+                let j_wrapped = env.new_string(&wrapped)?;
+                let j_title = env.new_string("Unlock Meridian")?;
+                let j_subtitle = env.new_string("Authenticate to unlock your encrypted vault")?;
                 env.call_static_method(
                     &cls,
                     "unlock",
@@ -867,8 +850,7 @@ mod android_impl {
                         JValue::Object(&j_title),
                         JValue::Object(&j_subtitle),
                     ],
-                )
-                .map_err(|e| format!("BiometricVaultBridge.unlock failed: {e}"))?;
+                )?;
                 Ok(())
             })
         })
@@ -906,9 +888,8 @@ mod android_impl {
         }
         let _ = with_env(|env, context| {
             let cls = bridge_class(env, context)?;
-            let j_alias = env.new_string(&slot.key_id).map_err(|e| e.to_string())?;
-            env.call_static_method(&cls, "deleteKey", "(Ljava/lang/String;)V", &[JValue::Object(&j_alias)])
-                .map_err(|e| e.to_string())?;
+            let j_alias = env.new_string(&slot.key_id)?;
+            env.call_static_method(&cls, "deleteKey", "(Ljava/lang/String;)V", &[JValue::Object(&j_alias)])?;
             Ok(())
         });
     }

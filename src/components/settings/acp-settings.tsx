@@ -270,6 +270,7 @@ export function AcpSettings() {
         http_mcp: false,
         supports_logout: false,
         supports_terminal_auth: false,
+        supports_auto_review: false,
         auth_methods: [],
         error: String(err),
       }
@@ -511,6 +512,11 @@ export function AcpSettings() {
                 {check.supports_terminal_auth && (
                   <Badge size="sm" tone="accent">
                     Terminal Auth
+                  </Badge>
+                )}
+                {check.supports_auto_review && (
+                  <Badge size="sm" tone="success">
+                    Auto Review
                   </Badge>
                 )}
                 {check.supports_logout && (

@@ -201,6 +201,7 @@ export function startReplay(
       tool_name: 'run_command',
       arguments: cmd.function.arguments,
       retry: null,
+      acp_escalation: null,
       asked_at: askedAt,
       bubbled: false,
       parent_call_id: null,
@@ -216,6 +217,7 @@ export function startReplay(
       conversation_id: conversationId,
       delegation: null,
       retry: null,
+      acp_escalation: null,
       asked_at: askedAt,
     })
 

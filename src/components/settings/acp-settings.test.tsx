@@ -100,6 +100,7 @@ describe('AcpSettings', () => {
       http_mcp: true,
       supports_logout: true,
       supports_terminal_auth: true,
+      supports_auto_review: true,
       auth_methods: [
         {
           id: 'terminal-login',
@@ -125,5 +126,6 @@ describe('AcpSettings', () => {
     expect(await screen.findByText(/Antigravity 1.5.22/)).toBeInTheDocument()
     expect(screen.getByText('MCP HTTP')).toBeInTheDocument()
     expect(screen.getByText('Terminal Auth')).toBeInTheDocument()
+    expect(screen.getByText('Auto Review')).toBeInTheDocument()
   })
 })

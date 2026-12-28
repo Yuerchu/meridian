@@ -63,6 +63,7 @@ const validEvents: ChatStreamEvent[] = [
     conversation_id: 'c1',
     delegation: { parent_call_id: 'parent-1', sub_conversation_id: 'sub-1' },
     retry: { kind: 'sandbox_denied', reason: 'sandbox denied', origin_call_id: 'origin-1' },
+    acp_escalation: { mode: 'accept-edits', trigger_type: 'default_fallback', reason: null },
     asked_at: 1_700_000_000_000,
   },
   {
@@ -252,8 +253,13 @@ describe('parseChatStreamEvent', () => {
       conversation_id: 'c1',
       delegation: null,
       retry: null,
+      acp_escalation: null,
       asked_at: 1_700_000_000_000,
     }
+    expect(() => parseChatStreamEvent({ ...approval, acp_escalation: undefined })).toThrow('acp_escalation')
+    expect(() => parseChatStreamEvent({ ...approval, acp_escalation: { mode: 'auto', trigger_type: null } })).toThrow(
+      'reason',
+    )
     expect(() => parseChatStreamEvent({ ...approval, asked_at: undefined })).toThrow('asked_at')
     expect(() => parseChatStreamEvent({ ...approval, asked_at: '1700000000000' })).toThrow('asked_at')
     expect(() => parseChatStreamEvent({ ...approval, retry: { reason: 'x', origin_call_id: 'call-1' } })).toThrow(

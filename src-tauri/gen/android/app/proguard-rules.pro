@@ -31,6 +31,9 @@
 -keep class cn.yuxiaoqiu.meridian.PhoneUseBridge {
   public static <methods>;
 }
+-keep class cn.yuxiaoqiu.meridian.BiometricVaultBridge {
+  public static <methods>;
+}
 -keep class cn.yuxiaoqiu.meridian.voice.VoiceAssistBridge {
   public static <methods>;
 }

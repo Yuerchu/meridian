@@ -56,6 +56,7 @@ import {
   List,
   ListCheck,
   Send,
+  ShieldCheck,
   SkipForward,
   TriangleAlert,
   X,
@@ -98,7 +99,13 @@ import { MarkdownContent } from './markdown-content'
 import { MediaResult } from './media-result'
 import { CopyButton } from '@/components/ui/copy-button'
 import { useConversationStore } from '@/stores/conversation-store'
-import type { ApprovalEscalation, ApprovalRetryKind, AutoReviewVerdictInfoResponse, ToolCallDisplay } from '@/types'
+import type {
+  AcpApprovalEscalation,
+  ApprovalEscalation,
+  ApprovalRetryKind,
+  AutoReviewVerdictInfoResponse,
+  ToolCallDisplay,
+} from '@/types'
 import { titleIfTruncated } from '@/lib/truncation'
 
 function joinClasses(...parts: (string | false | null | undefined)[]): string {
@@ -1292,11 +1299,14 @@ export function escalationAllowKey(kind: ApprovalRetryKind) {
 export function PendingApproval({
   approvalId,
   retry,
+  acpEscalation,
   onAnswered,
 }: {
   approvalId: string
   /** Set when this asks to run an already-asked call outside the sandbox. */
   retry?: ApprovalEscalation
+  /** Escalation context reported by a hosted ACP agent's automatic reviewer. */
+  acpEscalation?: AcpApprovalEscalation
   /** Called once an answer is accepted. Ordinary approvals need nothing here —
    *  the tool result that follows retires the card — but a delegated run's
    *  result is emitted on its own conversation, which the card's session
@@ -1358,6 +1368,16 @@ export function PendingApproval({
   }
 
   if (ui === 'idle') {
+    const acpModeLabel = acpEscalation?.mode
+      ? t(`chat.acp.value.mode.${acpEscalation.mode.toLowerCase()}`, { defaultValue: acpEscalation.mode })
+      : null
+    const acpTriggerDetail = acpEscalation?.reason
+      ? acpEscalation.reason
+      : acpEscalation?.trigger_type === 'default_fallback'
+        ? t('chat.tool.acpAutoReviewTrigger.default_fallback')
+        : acpEscalation?.trigger_type
+          ? t('chat.tool.acpAutoReviewTrigger.generic', { trigger: acpEscalation.trigger_type })
+          : null
     const escalationNotice = isEscalation ? (
       <div data-slot="approval-escalation" className="m-tool-call-block__notice-line">
         <TriangleAlert data-tone="warning" className="m-tool-call-block__icon-sm" />
@@ -1370,6 +1390,15 @@ export function PendingApproval({
               {retry.reason}
             </span>
           )}
+        </span>
+      </div>
+    ) : acpEscalation ? (
+      <div data-slot="acp-approval-escalation" className="m-tool-call-block__notice-line">
+        <ShieldCheck className="m-tool-call-block__icon-sm" />
+        <span data-slot="acp-approval-escalation-text">
+          {t('chat.tool.acpAutoReviewEscalated')}
+          {acpModeLabel ? ` · ${t('chat.tool.acpAutoReviewMode', { mode: acpModeLabel })}` : ''}
+          {acpTriggerDetail ? ` — ${acpTriggerDetail}` : ''}
         </span>
       </div>
     ) : undefined
@@ -3051,7 +3080,12 @@ export function ToolCallBlock({
                       why the user is being asked at all. */}
                   {data.auto_review && <AutoReviewNotice verdict={data.auto_review} />}
                   {pendingRow && (
-                    <PendingApproval key={data.approval_id} approvalId={data.approval_id!} retry={data.retry} />
+                    <PendingApproval
+                      key={data.approval_id}
+                      approvalId={data.approval_id!}
+                      retry={data.retry}
+                      acpEscalation={data.acp_escalation}
+                    />
                   )}
                   <CardOutcome
                     status={data.status}
