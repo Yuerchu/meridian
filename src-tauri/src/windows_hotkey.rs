@@ -10,6 +10,8 @@
 //! All state transitions live in the platform-agnostic [`HotkeyStateMachine`]
 //! so the timing, double-tap, and chord logic are pinned by unit tests.
 
+#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
+
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -158,6 +160,7 @@ impl HotkeyStateMachine {
         }
     }
 
+    #[allow(dead_code)]
     pub fn set_config(&mut self, config: HotkeyConfig) {
         self.config = config;
         self.ptt_down_at = None;

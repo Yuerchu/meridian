@@ -12,10 +12,14 @@
 //!   `PassphraseScrypt`; macOS Touch ID `SecAccessControl` slot is reserved for
 //!   macOS bundle builds).
 
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use base64::Engine as _;
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use meridian_core::secrets::{PlatformBiometricProvider, PlatformBiometricSlotDescriptor};
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use rand::TryRng;
+#[cfg(any(target_os = "windows", target_os = "android"))]
 use rand::rngs::SysRng;
 use zeroize::Zeroizing;
 
@@ -62,6 +66,7 @@ pub fn protection_tier_for_provider(provider: PlatformBiometricProvider) -> Biom
     }
 }
 
+#[cfg(any(target_os = "windows", target_os = "android"))]
 fn generate_slot_kek_secret() -> Result<Zeroizing<[u8; 32]>, String> {
     let mut secret = Zeroizing::new([0_u8; 32]);
     let mut rng = SysRng;

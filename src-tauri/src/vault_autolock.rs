@@ -71,7 +71,7 @@ async fn maybe_lock_on_idle(app: &tauri::AppHandle) {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "windows")]
 async fn maybe_lock_on_system_event(app: &tauri::AppHandle, reason: VaultLockReason) {
     let Some(data_dir) = vault_session::data_dir() else {
         return;

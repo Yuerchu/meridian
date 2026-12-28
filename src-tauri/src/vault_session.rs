@@ -40,7 +40,9 @@ pub enum VaultLockReason {
     Startup,
     Manual,
     Idle,
+    #[allow(dead_code)] // constructed on Windows system events
     ScreenLock,
+    #[allow(dead_code)] // constructed on Windows system events
     Suspend,
     #[allow(dead_code)] // constructed on Android lifecycle transitions
     Background,
