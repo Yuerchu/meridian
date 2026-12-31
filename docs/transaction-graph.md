@@ -239,8 +239,8 @@
 | `src-tauri/src/commands/conversation.rs` › `apply_conversation_update` | sea-write | conversation |
 | `src-tauri/src/commands/conversation.rs` › `assemble_system_prompt` | sea-read | cached_model, mcp_server, model_config, plan, plan_review, preference, provider, skill_binding |
 | `src-tauri/src/commands/conversation.rs` › `create_conversation` | sea-write | assistant, conversation |
+| `src-tauri/src/commands/conversation.rs` › `delete_conversation_inner` | sea-write | board_task, board_task_review, conversation |
 | `src-tauri/src/commands/conversation.rs` › `delete_conversation_tree` | sea-write | conversation |
-| `src-tauri/src/commands/conversation.rs` › `delete_conversation` | sea-write | board_task, board_task_review, conversation |
 | `src-tauri/src/commands/conversation.rs` › `get_conversation_context_inner` | sea-read | assistant, conversation, message, message_context_item, project |
 | `src-tauri/src/commands/conversation.rs` › `invoke_conversation_compaction` | sea-read | assistant, conversation |
 | `src-tauri/src/commands/conversation.rs` › `prepare_conversation_trees_delete` | sea-read | conversation |

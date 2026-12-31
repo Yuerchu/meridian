@@ -496,9 +496,11 @@ pub(crate) async fn prepare_conversation_trees_delete(
 /// external processes have been stopped.
 #[tauri::command]
 pub async fn delete_conversation(app: tauri::AppHandle, request: ConversationDeleteRequest) -> Result<(), String> {
-    let id = request.id;
     let services = app.services();
+    Box::pin(delete_conversation_inner(services, request.id)).await
+}
 
+async fn delete_conversation_inner(services: meridian_core::services::Services, id: String) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
         Box::pin(delete_conversation_tree(&services, &id)).await
