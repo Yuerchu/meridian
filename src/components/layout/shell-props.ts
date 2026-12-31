@@ -43,8 +43,8 @@ export interface ShellProps {
   /** These and the two project handlers reject on failure; the sidebar reports it. */
   onDelete: (id: string) => Promise<void>
   onRename: (id: string, newTitle: string) => Promise<void>
-  onTogglePin: (id: string) => Promise<void>
-  onToggleArchive: (id: string) => Promise<void>
+  onTogglePin: (id: string, pinned: boolean) => Promise<void>
+  onToggleArchive: (id: string, archived: boolean) => Promise<void>
   /** Refile a conversation under another project, or under none (`null`). */
   onMoveToProject: (id: string, projectId: string | null) => Promise<string | null>
   onSelectProject: (id: string | null) => void

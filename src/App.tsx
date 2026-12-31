@@ -319,20 +319,16 @@ function UnlockedApp() {
   )
 
   const handleTogglePin = useCallback(
-    async (id: string) => {
-      const conv = conversations.find((c) => c.id === id)
-      if (!conv) return
-      await api.conversations.update({ id, is_pinned: !conv.is_pinned })
+    async (id: string, pinned: boolean) => {
+      await api.conversations.update({ id, is_pinned: pinned })
       await refreshConversations()
     },
-    [conversations, refreshConversations],
+    [refreshConversations],
   )
 
   const handleToggleArchive = useCallback(
-    async (id: string) => {
-      const conv = conversations.find((c) => c.id === id)
-      if (!conv) return
-      const updated = await api.conversations.update({ id, is_archived: !conv.is_archived })
+    async (id: string, archived: boolean) => {
+      const updated = await api.conversations.update({ id, is_archived: archived })
       await refreshConversations()
       if (updated.is_archived) {
         const split = useSplitLayoutStore.getState()

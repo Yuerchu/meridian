@@ -91,8 +91,8 @@ async function exportConversation(
  * render of the popover had nothing in it. A builder has no state to share.
  */
 export function useConversationActions(args: {
-  onTogglePin: (id: string) => void
-  onToggleArchive: (id: string) => void
+  onTogglePin: (id: string, pinned: boolean) => void
+  onToggleArchive: (id: string, archived: boolean) => void
   onRequestRename: (id: string) => void
   /** Open the move-to-project picker for this conversation. */
   onRequestMove: (id: string) => void
@@ -155,13 +155,13 @@ export function useConversationActions(args: {
         key: 'pin',
         icon: Bookmark,
         label: conversation.is_pinned ? t('contextMenu.unpin') : t('contextMenu.pin'),
-        run: () => onTogglePin(conversation.id),
+        run: () => onTogglePin(conversation.id, !conversation.is_pinned),
       },
       {
         key: 'archive',
         icon: Archive,
         label: conversation.is_archived ? t('contextMenu.unarchive') : t('contextMenu.archive'),
-        run: () => onToggleArchive(conversation.id),
+        run: () => onToggleArchive(conversation.id, !conversation.is_archived),
       },
       {
         key: 'rename',

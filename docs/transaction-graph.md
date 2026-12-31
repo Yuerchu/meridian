@@ -3,7 +3,7 @@
 由 `node scripts/check-transaction-graph.mjs --write` 生成，不要手改。
 规则与用途见脚本头注释；SeaORM 迁移按这里的连通分量和事务根分期。
 
-- 事务根（非测试）：302
+- 事务根（非测试）：305
 - Diesel ops 调用点（db/ops 之外）：0
 - Diesel API 引用：0
 
@@ -46,10 +46,13 @@
 | `src-tauri/crates/core/src/acp/session.rs` › `revise_stored` | sea-write | message |
 | `src-tauri/crates/core/src/acp/session.rs` › `settle` | sea-write | acp_context_delivery |
 | `src-tauri/crates/core/src/acp/session.rs` › `settle` | sea-write | board_task |
-| `src-tauri/crates/core/src/acp/session.rs` › `write_interjections` | sea-write | queue |
+| `src-tauri/crates/core/src/acp/session.rs` › `write_interjections` | sea-nested | audit, memory, message, model_config, model_profile, provider, queue |
+| `src-tauri/crates/core/src/acp/session.rs` › `write_interjections` | sea-write | audit, memory, message, model_config, model_profile, provider, queue |
 | `src-tauri/crates/core/src/acp/session.rs` › `write_plan` | sea-write | plan, todo |
 | `src-tauri/crates/core/src/acp/session.rs` › `write_prompt_row` | sea-write | audit, conversation, memory, message, message_context_item, model_config, model_profile, provider, queue, queued_prompt_context_item, turn |
-| `src-tauri/crates/core/src/acp/session.rs` › `write_row` | sea-write | message |
+| `src-tauri/crates/core/src/acp/session.rs` › `write_row` | sea-nested | audit, memory, message, model_config, model_profile, provider |
+| `src-tauri/crates/core/src/acp/session.rs` › `write_row` | sea-nested | message |
+| `src-tauri/crates/core/src/acp/session.rs` › `write_row` | sea-write | audit, memory, message, model_config, model_profile, provider |
 | `src-tauri/crates/core/src/agent/auto_review/mod.rs` › `record` | sea-nested | audit, memory, model_config, model_profile, provider |
 | `src-tauri/crates/core/src/agent/auto_review/mod.rs` › `record` | sea-nested | message |
 | `src-tauri/crates/core/src/agent/auto_review/mod.rs` › `record` | sea-write | audit, memory, message, model_config, model_profile, provider |
@@ -73,7 +76,7 @@
 | `src-tauri/crates/core/src/agent/dream/mod.rs` › `run_four_phases` | sea-write | dream, memory |
 | `src-tauri/crates/core/src/agent/engine/transcript.rs` › `append_tool_result` | sea-write | audit, memory, message, model_config, model_profile, provider |
 | `src-tauri/crates/core/src/agent/engine/transcript.rs` › `begin_assistant` | sea-write | audit, memory, message, model_config, model_profile, provider |
-| `src-tauri/crates/core/src/agent/engine/transcript.rs` › `complete_assistant` | sea-nested | audit, memory, model_config, model_profile, provider |
+| `src-tauri/crates/core/src/agent/engine/transcript.rs` › `complete_assistant_in` | sea-nested | audit, memory, model_config, model_profile, provider |
 | `src-tauri/crates/core/src/agent/engine/transcript.rs` › `complete_assistant` | sea-write | audit, memory, message, model_config, model_profile, provider |
 | `src-tauri/crates/core/src/agent/engine/transcript.rs` › `splice_tool_result` | sea-write | message |
 | `src-tauri/crates/core/src/agent/engine/transcript.rs` › `write_steering_as` | sea-write | audit, memory, message, model_config, model_profile, provider |
@@ -208,8 +211,7 @@
 | `src-tauri/src/commands/board.rs` › `attach` | sea-write | acp_session, board_task, board_task_review, conversation, message, project |
 | `src-tauri/src/commands/board.rs` › `create` | sea-write | board_task, project |
 | `src-tauri/src/commands/board.rs` › `delete_board_review_config` | sea-write | board_task_review |
-| `src-tauri/src/commands/board.rs` › `delete` | sea-write | board_task |
-| `src-tauri/src/commands/board.rs` › `detach_attached_card_on_conversation_delete` | sea-write | board_task |
+| `src-tauri/src/commands/board.rs` › `delete` | sea-write | board_task, board_task_review, conversation |
 | `src-tauri/src/commands/board.rs` › `remove_worktree` | sea-write | board_task |
 | `src-tauri/src/commands/board.rs` › `set_review_config` | sea-write | board_task_review, project, provider |
 | `src-tauri/src/commands/board.rs` › `start` | sea-write | assistant, board_task, conversation |
@@ -237,10 +239,11 @@
 | `src-tauri/src/commands/conversation.rs` › `apply_conversation_update` | sea-write | conversation |
 | `src-tauri/src/commands/conversation.rs` › `assemble_system_prompt` | sea-read | cached_model, mcp_server, model_config, plan, plan_review, preference, provider, skill_binding |
 | `src-tauri/src/commands/conversation.rs` › `create_conversation` | sea-write | assistant, conversation |
-| `src-tauri/src/commands/conversation.rs` › `delete_conversation_tree` | sea-read | conversation |
 | `src-tauri/src/commands/conversation.rs` › `delete_conversation_tree` | sea-write | conversation |
+| `src-tauri/src/commands/conversation.rs` › `delete_conversation` | sea-write | board_task, board_task_review, conversation |
 | `src-tauri/src/commands/conversation.rs` › `get_conversation_context_inner` | sea-read | assistant, conversation, message, message_context_item, project |
 | `src-tauri/src/commands/conversation.rs` › `invoke_conversation_compaction` | sea-read | assistant, conversation |
+| `src-tauri/src/commands/conversation.rs` › `prepare_conversation_trees_delete` | sea-read | conversation |
 | `src-tauri/src/commands/conversation.rs` › `reset_prefix_bound_thinking` | sea-write | message |
 | `src-tauri/src/commands/conversation.rs` › `search_conversations` | sea-read | conversation |
 | `src-tauri/src/commands/logs.rs` › `set_log_level` | sea-write | preference |
