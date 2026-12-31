@@ -108,28 +108,36 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: test-${{ matrix.label }}
-          # `sherpa-onnx-sys` unpacks its prebuilt libraries here and returns early
-          # if the directory exists. Without this the cache restores the build
-          # script's fingerprint but not its output: the script never re-runs, the
-          # libraries are never re-downloaded, and the linker is handed a `-L` for a
-          # path that is gone.
-          cache-directories: src-tauri/target/sherpa-onnx-prebuilt
+
+      - name: Cache sherpa-onnx prebuilt libraries
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-${{ matrix.label }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            sherpa-onnx-${{ matrix.label }}-
+
+      - name: Restore sherpa-onnx runtime libraries into target/debug
+        shell: bash
+        run: |
+          if [ -d src-tauri/target/sherpa-onnx-prebuilt ]; then
+            mkdir -p src-tauri/target/debug
+            find src-tauri/target/sherpa-onnx-prebuilt -path '*/lib/*' \( -type f -o -type l \) \
+              \( -name '*.so*' -o -name '*.dll' -o -name '*.dylib' \) \
+              -exec cp -P {} src-tauri/target/debug/ \; 2>/dev/null || true
+          fi
 
       - name: Free runner disk
         if: matrix.os == 'ubuntu-latest'
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy \
-            /usr/share/swift /usr/local/graalvm /usr/local/julia* \
-            /usr/local/lib/heroku /usr/local/aws-cli /opt/microsoft/powershell
-          docker image prune -af 2>/dev/null || true
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           df -h /
 
       - name: Install Linux dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
 
       - run: pnpm install
 
@@ -199,27 +207,36 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: build-${{ matrix.target }}
-          # Beside the triple, not under it: sherpa-onnx-sys puts its cache in
-          # the nearest ancestor of OUT_DIR named `target`, which `--target`
-          # does not move. The guard step below covers a miss either way, but
-          # only by re-downloading.
-          cache-directories: src-tauri/target/sherpa-onnx-prebuilt
+
+      - name: Cache sherpa-onnx prebuilt libraries
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-${{ matrix.label }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            sherpa-onnx-${{ matrix.label }}-
+
+      - name: Restore sherpa-onnx runtime libraries into target release dir
+        shell: bash
+        run: |
+          if [ -d src-tauri/target/sherpa-onnx-prebuilt ]; then
+            mkdir -p "src-tauri/target/${{ matrix.target }}/release"
+            find src-tauri/target/sherpa-onnx-prebuilt -path '*/lib/*' \( -type f -o -type l \) \
+              \( -name '*.so*' -o -name '*.dll' -o -name '*.dylib' \) \
+              -exec cp -P {} "src-tauri/target/${{ matrix.target }}/release/" \; 2>/dev/null || true
+          fi
 
       - name: Free runner disk
         if: matrix.os == 'ubuntu-latest'
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy \
-            /usr/share/swift /usr/local/graalvm /usr/local/julia* \
-            /usr/local/lib/heroku /usr/local/aws-cli /opt/microsoft/powershell
-          docker image prune -af 2>/dev/null || true
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           df -h /
 
       - name: Install Linux dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
 
       - run: pnpm install
 
@@ -315,9 +332,14 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: build-android-aarch64
-          # sherpa-onnx-sys downloads the Android libraries itself (from
-          # 1.13.8) and unpacks them here, whatever the --target.
-          cache-directories: src-tauri/target/sherpa-onnx-prebuilt
+
+      - name: Cache sherpa-onnx prebuilt libraries (Android)
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-android-aarch64-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            sherpa-onnx-android-aarch64-
 
       - name: Drop a half-restored sherpa-onnx unpack
         run: bash .github/scripts/require-sherpa-libs.sh

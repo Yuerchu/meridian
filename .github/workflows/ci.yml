@@ -21,34 +21,92 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    # Skipped when dispatched only to regenerate the visual baselines; see `visual`.
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.update_visual_baselines) }}
-    strategy:
-      fail-fast: false
-      # No macOS. A macOS minute bills at ten, and it was buying coverage of a
-      # platform this project does not ship: the bundle links sherpa-onnx
-      # dynamically and carries none of it, so it builds cleanly into something
-      # that cannot start — see the Packaging section in CLAUDE.md. Release
-      # still has it behind an explicit choice, for working on exactly that.
-      #
-      # Linux stays. It bills at one, it is the only place the Rust tests run
-      # off Windows, and it is the AppImage's platform.
-      matrix:
-        include:
-          - os: windows-latest
-            label: windows-x64
-          - os: ubuntu-latest
-            label: linux-x64
+  # Classifies what changed so pure-frontend PRs skip the 10+ minute Rust
+  # toolchain builds while push-to-main always runs the full matrix.
+  # Required status checks (`Test (linux-x64)`, `Test (windows-x64)`,
+  # `Check (android-aarch64)`) remain preserved via lightweight gate jobs.
+  changes:
+    runs-on: ubuntu-latest
+    name: Detect changes
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      visual: ${{ steps.filter.outputs.visual }}
+      update_visual_only: ${{ steps.filter.outputs.update_visual_only }}
 
-    runs-on: ${{ matrix.os }}
-    name: Test (${{ matrix.label }})
+    steps:
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          UPDATE_VISUAL: ${{ inputs.update_visual_baselines }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$UPDATE_VISUAL" = "true" ]; then
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+            echo "visual=true" >> "$GITHUB_OUTPUT"
+            echo "update_visual_only=true" >> "$GITHUB_OUTPUT"
+            echo "Mode: update visual baselines only"
+            exit 0
+          fi
+
+          echo "update_visual_only=false" >> "$GITHUB_OUTPUT"
+          echo "frontend=true" >> "$GITHUB_OUTPUT"
+
+          # Always run the full suite on main pushes and plain manual dispatches.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "visual=true" >> "$GITHUB_OUTPUT"
+            echo "Mode: full suite ($EVENT_NAME)"
+            exit 0
+          fi
+
+          FILES=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename' || true)
+          if [ -z "$FILES" ]; then
+            echo "::warning::Could not determine PR changed files; running full suite"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "visual=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if printf '%s\n' "$FILES" | grep -qE '^(src-tauri(/|$)|rust-toolchain\.toml$|\.github/workflows/ci\.yml$|\.github/scripts/|scripts/fetch-litert-runtime\.mjs$)'; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "Rust/CI changes detected -> running Rust & Android jobs"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+            echo "No Rust changes detected -> skipping Rust & Android jobs"
+          fi
+
+          if printf '%s\n' "$FILES" | grep -qvE '^(src-tauri(/|$)|docs/|.*\.md$)' || printf '%s\n' "$FILES" | grep -qE '^\.github/workflows/ci\.yml$'; then
+            echo "visual=true" >> "$GITHUB_OUTPUT"
+            echo "Frontend/visual changes detected -> running Visual job"
+          else
+            echo "visual=false" >> "$GITHUB_OUTPUT"
+            echo "Pure Rust/docs changes -> skipping Visual job"
+          fi
+
+  # Frontend lint, contract checks, and Vitest run once on Linux (platform-
+  # independent) and in parallel with Rust jobs instead of blocking them or
+  # duplicating Vitest on Windows (where minutes bill at 2x).
+  frontend:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.update_visual_only != 'true' && needs.changes.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    name: Frontend (linux-x64)
 
     steps:
       - uses: actions/checkout@v4
         with:
-          # src-tauri/crates is the meridian-core submodule; without it every
-          # `meridian_core::` import is unresolved.
+          # Contract, schema, txgraph, and rust-default checks read
+          # `src-tauri/crates/core/src`.
           submodules: recursive
 
       - uses: pnpm/action-setup@v4
@@ -57,6 +115,83 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+
+      - run: pnpm install
+
+      - name: Prettier check
+        run: pnpm format:check
+
+      - name: TypeScript check
+        run: pnpm typecheck
+
+      - name: ESLint
+        run: pnpm lint
+
+      - name: Stylelint
+        run: pnpm lint:css
+
+      # The local rules and selectors that ESLint runs above are themselves
+      # pinned to fixtures; a selector that stops matching is invisible to
+      # `pnpm lint` and only this step notices.
+      - name: Lint rule fixtures
+        run: pnpm lint:rules
+
+      # src/components/yuerchu-ui is a verbatim copy of a private library; CI has no
+      # checkout of it, so this checks the copy against its own ledger: hashes, no
+      # strays, imports resolve, dependencies declared.
+      - name: Yuerchu UI copy
+        run: pnpm ui:check
+
+      - name: No invented domain defaults (core)
+        run: node scripts/check-rust-invented-default.mjs src-tauri/crates/core/src
+
+      # A transaction must stay on one pool while Diesel and SeaORM coexist, and
+      # a Diesel transaction must not reach another `immediate_transaction`.
+      # Pre-commit runs the same check; this is the one `--no-verify` skips.
+      - name: Transaction graph
+        run: pnpm txgraph:check
+
+      # Core runs inside someone else's runtime; the sync-to-async crossing is
+      # the shell's setup and meridiand's main, once each, never in core.
+      - name: No block_on in core
+        run: pnpm blockon:check
+
+      # Every production child process spawned on Windows must pass CREATE_NO_WINDOW
+      # (0x08000000) so the GUI app does not flash console windows.
+      - name: Windows CREATE_NO_WINDOW
+        run: pnpm nowindow:check
+
+      # The model/DTO contract: layer names, strict first-party objects, Decimal
+      # money, exact invoke responses, and where a SeaORM entity may live.
+      # Pre-commit runs the same check; this is the one `--no-verify` skips.
+      - name: Model contracts
+        run: pnpm contracts:check
+
+      # schema-data.ts against the schema snapshot the core migrations build —
+      # the half of the canvas a machine can check. Pre-commit runs the same.
+      - name: Schema canvas
+        run: pnpm schema:check
+
+      # provider_catalog.json against the ProviderType / ApiFormat enums and the
+      # snapshot's api_format default. Pre-commit runs the same.
+      - name: Provider catalog
+        run: pnpm catalog:check
+
+      - name: Frontend tests
+        run: pnpm test
+
+  # Rust formatting & Clippy run in parallel with `rust-linux` and `frontend`
+  # so lint time overlaps test time instead of stacking sequentially.
+  rust-clippy:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.update_visual_only != 'true' && needs.changes.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    name: Clippy (linux-x64)
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       # Installs what rust-toolchain.toml names, clippy and rustfmt included,
       # so the version lives in one place. A floating `stable` here let a new
@@ -67,125 +202,34 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-          key: test-${{ matrix.label }}
-          # `sherpa-onnx-sys` unpacks its prebuilt libraries here and returns early
-          # if the directory exists. Without this the cache restores the build
-          # script's fingerprint but not its output: the script never re-runs, the
-          # libraries are never re-downloaded, and the linker is handed a `-L` for a
-          # path that is gone.
-          cache-directories: src-tauri/target/sherpa-onnx-prebuilt
+          key: clippy-linux-x64
 
-      # The shell's debug build is ~500 crates of tauri and webkit, and the
-      # core's own test build recompiles another ~120 under its own feature
-      # set. Together they overran the 14 GB the runner leaves free — the
-      # linker died with SIGBUS and `No space left on device` — the first time
-      # the Linux leg got this far. The runner image carries toolchains this
-      # job never touches; dropping them frees ~25 GB.
-      - name: Free runner disk
-        if: matrix.os == 'ubuntu-latest'
+      # Cache `sherpa-onnx-prebuilt` in a separate action *after*
+      # `swatinem/rust-cache`: GitHub Actions runs post-steps in LIFO order, so
+      # this saves the prebuilt libs *before* rust-cache's clean pass prunes
+      # `src-tauri/target`. Otherwise every warm run loses the `.so` files and
+      # triggers cascading recompiles of `sherpa-onnx-sys -> meridian-core`.
+      - name: Cache sherpa-onnx prebuilt libraries
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-linux-x64-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            sherpa-onnx-linux-x64-
+
+      - name: Restore sherpa-onnx runtime libraries into target/debug
+        shell: bash
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy \
-            /usr/share/swift /usr/local/graalvm /usr/local/julia* \
-            /usr/local/lib/heroku /usr/local/aws-cli /opt/microsoft/powershell
-          docker image prune -af 2>/dev/null || true
-          df -h /
+          if [ -d src-tauri/target/sherpa-onnx-prebuilt ]; then
+            mkdir -p src-tauri/target/debug
+            find src-tauri/target/sherpa-onnx-prebuilt -path '*/lib/*' \( -type f -o -type l \) \
+              -name '*.so*' -exec cp -P {} src-tauri/target/debug/ \; 2>/dev/null || true
+          fi
 
       - name: Install Linux dependencies
-        if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
-
-      - run: pnpm install
-
-      - name: Prepare pinned LiteRT-LM runtime
-        if: matrix.os == 'windows-latest'
-        run: pnpm litert:fetch && pnpm litert:check
-
-      # libsqlite3-sys/bundled-sqlcipher-vendored-openssl runs `openssl-src`,
-      # which invokes Perl to generate MSVC nmake rules. Pin Strawberry Perl so
-      # Git's MSYS perl is never chosen ahead of it on windows-latest.
-      - name: Configure Strawberry Perl for vendored OpenSSL (SQLCipher)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          if (Test-Path 'C:\Strawberry\perl\bin\perl.exe') {
-            'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          }
-
-      # Style gates run on the Linux leg only: they are platform-independent,
-      # and a Windows minute costs twice a Linux one.
-      - name: Prettier check
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm format:check
-
-      - name: TypeScript check
-        run: pnpm typecheck
-
-      - name: ESLint
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm lint
-
-      - name: Stylelint
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm lint:css
-
-      # The local rules and selectors that ESLint runs above are themselves
-      # pinned to fixtures; a selector that stops matching is invisible to
-      # `pnpm lint` and only this step notices.
-      - name: Lint rule fixtures
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm lint:rules
-
-      # src/components/yuerchu-ui is a verbatim copy of a private library; CI has no
-      # checkout of it, so this checks the copy against its own ledger: hashes, no
-      # strays, imports resolve, dependencies declared.
-      - name: Yuerchu UI copy
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm ui:check
-
-      - name: No invented domain defaults (core)
-        if: matrix.os == 'ubuntu-latest'
-        run: node scripts/check-rust-invented-default.mjs src-tauri/crates/core/src
-
-      # A transaction must stay on one pool while Diesel and SeaORM coexist, and
-      # a Diesel transaction must not reach another `immediate_transaction`.
-      # Pre-commit runs the same check; this is the one `--no-verify` skips.
-      - name: Transaction graph
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm txgraph:check
-
-      # Core runs inside someone else's runtime; the sync-to-async crossing is
-      # the shell's setup and meridiand's main, once each, never in core.
-      - name: No block_on in core
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm blockon:check
-
-      # Every production child process spawned on Windows must pass CREATE_NO_WINDOW
-      # (0x08000000) so the GUI app does not flash console windows.
-      - name: Windows CREATE_NO_WINDOW
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm nowindow:check
-
-      # The model/DTO contract: layer names, strict first-party objects, Decimal
-      # money, exact invoke responses, and where a SeaORM entity may live.
-      # Pre-commit runs the same check; this is the one `--no-verify` skips.
-      - name: Model contracts
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm contracts:check
-
-      # schema-data.ts against the schema snapshot the core migrations build —
-      # the half of the canvas a machine can check. Pre-commit runs the same.
-      - name: Schema canvas
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm schema:check
-
-      # provider_catalog.json against the ProviderType / ApiFormat enums and the
-      # snapshot's api_format default. Pre-commit runs the same.
-      - name: Provider catalog
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm catalog:check
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
 
       # The shell and the core are two workspaces — `src-tauri/crates` is the
       # meridian-core submodule, excluded from the shell's workspace — so every
@@ -193,31 +237,89 @@ jobs:
       # `--target-dir`, which is what keeps the second from rebuilding the
       # dependency tree the first already built.
       - name: rustfmt check
-        if: matrix.os == 'ubuntu-latest'
         working-directory: src-tauri
         run: cargo fmt --all --check
 
       - name: rustfmt check (core)
-        if: matrix.os == 'ubuntu-latest'
         working-directory: src-tauri/crates
         run: cargo fmt --all --check
-
-      - name: Frontend tests
-        run: pnpm test
 
       - name: Drop a half-restored sherpa-onnx unpack
         shell: bash
         run: bash .github/scripts/require-sherpa-libs.sh
 
       - name: Clippy
-        if: matrix.os == 'ubuntu-latest'
         working-directory: src-tauri
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Clippy (core)
-        if: matrix.os == 'ubuntu-latest'
         working-directory: src-tauri/crates
         run: cargo clippy --workspace --all-targets --target-dir ../target -- -D warnings
+
+  rust-linux:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.update_visual_only != 'true' && needs.changes.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    name: Rust (linux-x64)
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: test-linux-x64
+
+      - name: Cache sherpa-onnx prebuilt libraries
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-linux-x64-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            sherpa-onnx-linux-x64-
+
+      # `cap_compile_fail` (trybuild) builds its own target directory under
+      # `src-tauri/crates/target/tests/trybuild` (~480 crates incl. vendored
+      # OpenSSL + SQLCipher). Caching it separately avoids rebuilding from
+      # scratch on every CI run (~3-4 min saved on Linux).
+      - name: Cache trybuild target
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/crates/target/tests/trybuild
+          key: trybuild-linux-x64-${{ hashFiles('src-tauri/crates/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            trybuild-linux-x64-
+
+      - name: Restore sherpa-onnx runtime libraries into target/debug
+        shell: bash
+        run: |
+          if [ -d src-tauri/target/sherpa-onnx-prebuilt ]; then
+            mkdir -p src-tauri/target/debug
+            find src-tauri/target/sherpa-onnx-prebuilt -path '*/lib/*' \( -type f -o -type l \) \
+              -name '*.so*' -exec cp -P {} src-tauri/target/debug/ \; 2>/dev/null || true
+          fi
+
+      # Free only the largest unused toolchains (~18 GB in ~15-20s instead of
+      # 2m30s removing a dozen small directories and pruning docker images) so
+      # the debug build and linker never hit ENOSPC/SIGBUS.
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h /
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev
+
+      - name: Drop a half-restored sherpa-onnx unpack
+        shell: bash
+        run: bash .github/scripts/require-sherpa-libs.sh
 
       - name: Rust tests
         working-directory: src-tauri
@@ -227,34 +329,184 @@ jobs:
         working-directory: src-tauri/crates
         run: cargo test --workspace --target-dir ../target
 
-  android-check:
-    # Skipped when dispatched only to regenerate the visual baselines; see `visual`.
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.update_visual_baselines) }}
-    runs-on: ubuntu-latest
-    name: Check (android-aarch64)
+  # No macOS. A macOS minute bills at ten, and it was buying coverage of a
+  # platform this project does not ship: the bundle links sherpa-onnx
+  # dynamically and carries none of it, so it builds cleanly into something
+  # that cannot start — see the Packaging section in CLAUDE.md.
+  rust-windows:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.update_visual_only != 'true' && needs.changes.outputs.rust == 'true' }}
+    runs-on: windows-latest
+    name: Rust (windows-x64)
 
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
+      # Only Node is needed for `scripts/fetch-litert-runtime.mjs` (stdlib only,
+      # no `pnpm install` or frontend tests on Windows).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: test-windows-x64
+
+      - name: Cache sherpa-onnx prebuilt libraries
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-windows-x64-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            sherpa-onnx-windows-x64-
+
+      - name: Cache LiteRT-LM runtime download
+        uses: actions/cache@v4
+        with:
+          path: .cache/litert-runtime
+          key: litert-windows-x64-${{ hashFiles('src-tauri/crates/litert-lm/runtime-manifest.json') }}
+
+      - name: Restore sherpa-onnx runtime libraries into target/debug
+        shell: bash
+        run: |
+          if [ -d src-tauri/target/sherpa-onnx-prebuilt ]; then
+            mkdir -p src-tauri/target/debug
+            find src-tauri/target/sherpa-onnx-prebuilt -path '*/lib/*' -type f \
+              -name '*.dll' -exec cp {} src-tauri/target/debug/ \; 2>/dev/null || true
+          fi
+
+      - name: Prepare pinned LiteRT-LM runtime
+        run: node scripts/fetch-litert-runtime.mjs && node scripts/fetch-litert-runtime.mjs --check
+
+      # libsqlite3-sys/bundled-sqlcipher-vendored-openssl runs `openssl-src`,
+      # which invokes Perl to generate MSVC nmake rules. Pin Strawberry Perl so
+      # Git's MSYS perl is never chosen ahead of it on windows-latest.
+      - name: Configure Strawberry Perl for vendored OpenSSL (SQLCipher)
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\Strawberry\perl\bin\perl.exe') {
+            'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+      - name: Drop a half-restored sherpa-onnx unpack
+        shell: bash
+        run: bash .github/scripts/require-sherpa-libs.sh
+
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test
+
+      # `cap_compile_fail` (trybuild) tests OS-independent compile-time type
+      # guarantees and takes ~8 min on Windows to rebuild vendored OpenSSL +
+      # SQLCipher in trybuild's separate target dir. Linux already covers it.
+      - name: Rust tests (core)
+        working-directory: src-tauri/crates
+        run: cargo test --workspace --target-dir ../target -- --skip capabilities_refuse_writes_they_do_not_carry
+
+  # Required status check aggregator for `Test (linux-x64)` (ruleset-pinned name).
+  test-linux:
+    needs: [changes, frontend, rust-clippy, rust-linux]
+    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.update_visual_baselines) }}
+    runs-on: ubuntu-latest
+    name: Test (linux-x64)
+
+    steps:
+      - name: Verify Linux checks
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUST_CHANGED: ${{ needs.changes.outputs.rust }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          CLIPPY_RESULT: ${{ needs.rust-clippy.result }}
+          RUST_RESULT: ${{ needs.rust-linux.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES_RESULT rust_changed=$RUST_CHANGED frontend=$FRONTEND_RESULT clippy=$CLIPPY_RESULT rust=$RUST_RESULT"
+          [ "$CHANGES_RESULT" = "success" ] || exit 1
+          [ "$FRONTEND_RESULT" = "success" ] || exit 1
+          if [ "$RUST_CHANGED" = "true" ]; then
+            [ "$CLIPPY_RESULT" = "success" ] || exit 1
+            [ "$RUST_RESULT" = "success" ] || exit 1
+          else
+            [ "$CLIPPY_RESULT" = "skipped" ] || [ "$CLIPPY_RESULT" = "success" ] || exit 1
+            [ "$RUST_RESULT" = "skipped" ] || [ "$RUST_RESULT" = "success" ] || exit 1
+          fi
+
+  # Required status check aggregator for `Test (windows-x64)` (ruleset-pinned name).
+  test-windows:
+    needs: [changes, rust-windows]
+    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.update_visual_baselines) }}
+    runs-on: ubuntu-latest
+    name: Test (windows-x64)
+
+    steps:
+      - name: Verify Windows checks
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUST_CHANGED: ${{ needs.changes.outputs.rust }}
+          RUST_RESULT: ${{ needs.rust-windows.result }}
+        run: |
+          set -euo pipefail
+          echo "changes=$CHANGES_RESULT rust_changed=$RUST_CHANGED rust_windows=$RUST_RESULT"
+          [ "$CHANGES_RESULT" = "success" ] || exit 1
+          if [ "$RUST_CHANGED" = "true" ]; then
+            [ "$RUST_RESULT" = "success" ] || exit 1
+          else
+            [ "$RUST_RESULT" = "skipped" ] || [ "$RUST_RESULT" = "success" ] || exit 1
+          fi
+
+  # Required status check (`Check (android-aarch64)`). Skips heavy steps in ~3s
+  # when no Rust/CI files changed so required status checks always report success.
+  android-check:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.update_visual_only != 'true' }}
+    runs-on: ubuntu-latest
+    name: Check (android-aarch64)
+
+    steps:
+      - name: Skip notice
+        if: needs.changes.outputs.rust != 'true'
+        run: echo "No Rust changes in this PR; skipping Android cargo check."
+
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        if: needs.changes.outputs.rust == 'true'
         run: |
           rustup toolchain install
           rustup target add aarch64-linux-android
 
       - uses: swatinem/rust-cache@v2
+        if: needs.changes.outputs.rust == 'true'
         with:
           workspaces: src-tauri -> target
           key: check-android-aarch64
-          # sherpa-onnx-sys downloads the Android libraries itself (from
-          # 1.13.8) and unpacks them here, whatever the --target.
-          cache-directories: src-tauri/target/sherpa-onnx-prebuilt
+
+      - name: Cache sherpa-onnx prebuilt libraries (Android)
+        if: needs.changes.outputs.rust == 'true'
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-onnx-prebuilt
+          key: sherpa-onnx-android-aarch64-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            sherpa-onnx-android-aarch64-
 
       - name: Drop a half-restored sherpa-onnx unpack
+        if: needs.changes.outputs.rust == 'true'
         run: bash .github/scripts/require-sherpa-libs.sh
 
       - name: Cargo check for Android
+        if: needs.changes.outputs.rust == 'true'
         working-directory: src-tauri
         run: |
           NDK=$ANDROID_NDK_LATEST_HOME
@@ -269,12 +521,12 @@ jobs:
           cargo check --target aarch64-linux-android
 
   # The web bundle a release ships, built and inspected on its own: nothing in
-  # `test` runs `vite build`, and the one guard keeping the dev fixture backend
-  # (`src/dev/demo/`) out of it is an `import.meta.env.DEV` condition in
+  # `frontend` runs `vite build`, and the one guard keeping the dev fixture
+  # backend (`src/dev/demo/`) out of it is an `import.meta.env.DEV` condition in
   # `src/lib/transport.ts` that no test can see fold away.
   frontend-build:
-    # Skipped when dispatched only to regenerate the visual baselines; see `visual`.
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.update_visual_baselines) }}
+    needs: [changes]
+    if: ${{ needs.changes.outputs.update_visual_only != 'true' }}
     runs-on: ubuntu-latest
     name: Build (web bundle)
 
@@ -309,7 +561,7 @@ jobs:
 
       # The Rust half of `no-invented-domain-default`: a window, a price, a
       # limit or a size that is unknown stays `None` rather than becoming a
-      # number nobody configured. The core's half runs in `test`, which is
+      # number nobody configured. The core's half runs in `frontend`, which is
       # the job that checks the submodule out.
       - name: No invented domain defaults (shell)
         run: node scripts/check-rust-invented-default.mjs
@@ -324,6 +576,8 @@ jobs:
   # comparing and uploads them as the `visual-baselines-linux` artifact —
   # unzip it into e2e/__screenshots__/linux/ and commit.
   visual:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.visual == 'true' }}
     runs-on: ubuntu-latest
     name: Visual (linux-x64)
 
@@ -363,7 +617,7 @@ jobs:
       # Stickers and some fixtures draw emoji; the runner image has no colour
       # emoji font and would render them as boxes.
       - name: Install colour emoji font
-        run: sudo apt-get install -y fonts-noto-color-emoji
+        run: sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji
 
       - name: Decide compare or update
         id: mode
