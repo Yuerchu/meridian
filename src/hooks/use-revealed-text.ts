@@ -8,7 +8,13 @@ import { RevealPacer } from '@/lib/reveal-pacer'
  * use-global-event-listener): every reveal re-lexes the whole message, and
  * pacing must not cost more renders than streaming already did.
  */
-const MIN_RENDER_INTERVAL_MS = 24
+export const MIN_RENDER_INTERVAL_MS = 24
+
+/**
+ * Relaxed reveal cadence (~12.5fps) for unfocused panes in a multi-pane split
+ * layout so several concurrent streams share the main thread smoothly.
+ */
+export const BACKGROUND_RENDER_INTERVAL_MS = 80
 
 /**
  * A bubble that mounts this long after its transcript did appeared while the
@@ -32,6 +38,8 @@ const LIVE_AFTER_MS = 300
 export interface RevealHost {
   mountedAt: number
   report: (key: string, revealing: boolean) => void
+  /** Minimum ms between paced renders. Read per-frame so focus moves never trigger context re-renders. */
+  getRenderIntervalMs?: () => number
 }
 export const RevealHostContext = createContext<RevealHost>({
   mountedAt: Number.POSITIVE_INFINITY,
@@ -111,6 +119,8 @@ export function useRevealedText(
 
   const pacer = useRef<RevealPacer | null>(null)
   const lastRender = useRef(0)
+  const getIntervalRef = useRef(host.getRenderIntervalMs)
+  getIntervalRef.current = host.getRenderIntervalMs
 
   useEffect(() => {
     if (reduced) {
@@ -139,7 +149,8 @@ export function useRevealedText(
         setShown(null)
         return
       }
-      if (time - lastRender.current >= MIN_RENDER_INTERVAL_MS) {
+      const minInterval = getIntervalRef.current?.() ?? MIN_RENDER_INTERVAL_MS
+      if (time - lastRender.current >= minInterval) {
         lastRender.current = time
         setShown(next)
       }

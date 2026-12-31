@@ -64,7 +64,9 @@ import { usePlatform } from '@/hooks/use-platform'
 import { useConfirm } from '@/hooks/use-confirm'
 import { useBoardStore } from '@/stores/board-store'
 import { useConversationStore } from '@/stores/conversation-store'
+import { selectVisibleConversationIds, useSplitLayoutStore } from '@/stores/split-layout-store'
 import { useUndoStore } from '@/stores/undo-store'
+import { findPaneByConversation } from '@/lib/split-tree'
 import { isCoarsePointer } from '@/hooks/use-coarse-pointer'
 import { ConversationIndicator } from './conversation-indicator'
 import { MoveDialog } from './move-dialog'
@@ -86,6 +88,8 @@ interface AppSidebarProps {
   conversations: ConversationInfoResponse[]
   activeId: string | null
   onSelect: (id: string) => void
+  /** Open a conversation in a split pane (desktop only). */
+  onOpenInSplit?: (id: string) => void
   /** Start a conversation — under `projectId` when given, under the active
    *  project when omitted, loose when `null`. */
   onCreate: (projectId?: string | null) => void | Promise<void>
@@ -489,20 +493,25 @@ const LOOSE_KEY = 'loose'
 function ConversationNavItem({
   conv,
   activeId,
+  visibleIds,
   transcriptInert,
   dndDisabled,
   actions,
   onSelect,
+  onOpenInSplit,
 }: {
   conv: ConversationInfoResponse
   activeId: string | null
+  visibleIds: ReadonlySet<string>
   transcriptInert: boolean
   dndDisabled: boolean
   actions: RowAction[]
   onSelect: (id: string) => void
+  onOpenInSplit?: (id: string) => void
 }) {
   const { t } = useTranslation()
   const title = conv.title ?? t('sidebar.newChat')
+  const isOpenInOtherPane = visibleIds.has(conv.id) && conv.id !== activeId
   const { dragProps, isDragging } = useDrag({
     isDisabled: dndDisabled,
     getItems: () => [{ [CONVERSATION_DRAG_TYPE]: conv.id }],
@@ -514,6 +523,7 @@ function ConversationNavItem({
       id={`conv-${conv.id}`}
       data-row-id={conv.id}
       data-row-kind="conversation"
+      data-split-open={isOpenInOtherPane ? 'true' : undefined}
       isCurrent={conv.id === activeId}
       icon={
         conv.is_archived ? (
@@ -525,10 +535,29 @@ function ConversationNavItem({
         )
       }
       className={conv.is_archived ? 'm-sidebar__archived' : undefined}
-      onPress={() => onSelect(conv.id)}
+      onPress={(e) => {
+        if (e.altKey && onOpenInSplit) {
+          onOpenInSplit(conv.id)
+        } else {
+          onSelect(conv.id)
+        }
+      }}
       trailing={
         <span className="m-sidebar__conv-meta">
-          <ConversationIndicator conversationId={conv.id} activeId={activeId} transcriptInert={transcriptInert} />
+          {isOpenInOtherPane && (
+            <span
+              data-slot="sidebar-split-indicator"
+              className="m-sidebar__split-indicator"
+              title={t('split.openInOtherPane')}
+              aria-hidden
+            />
+          )}
+          <ConversationIndicator
+            conversationId={conv.id}
+            activeId={activeId}
+            visibleIds={visibleIds}
+            transcriptInert={transcriptInert}
+          />
           <ConversationTime updatedAt={conv.updated_at} />
         </span>
       }
@@ -555,11 +584,13 @@ interface ConversationGroupProps {
   /** The "…" dropdown's rows; absent on the loose group. */
   actions?: RowAction[]
   activeId: string | null
+  visibleIds: ReadonlySet<string>
   transcriptInert: boolean
   dndDisabled: boolean
   moveDropped: (items: DropItem[], projectId: string | null) => Promise<void>
   conversationActions: (conv: ConversationInfoResponse) => RowAction[]
   onSelectConversation: (id: string) => void
+  onOpenInSplit?: (id: string) => void
   /** This group's hook-gate transcripts, folded under its own rows. */
   reviewConversations: ConversationInfoResponse[]
   reviewsExpanded: boolean
@@ -580,11 +611,13 @@ function ConversationGroup({
   onNewConversation,
   actions,
   activeId,
+  visibleIds,
   transcriptInert,
   dndDisabled,
   moveDropped,
   conversationActions,
   onSelectConversation,
+  onOpenInSplit,
   reviewConversations,
   reviewsExpanded,
   onToggleReviewsExpanded,
@@ -600,10 +633,12 @@ function ConversationGroup({
       key={conv.id}
       conv={conv}
       activeId={activeId}
+      visibleIds={visibleIds}
       transcriptInert={transcriptInert}
       dndDisabled={dndDisabled}
       actions={conversationActions(conv)}
       onSelect={onSelectConversation}
+      onOpenInSplit={onOpenInSplit}
     />
   )
 
@@ -691,6 +726,7 @@ export function AppSidebar({
   conversations,
   activeId,
   onSelect,
+  onOpenInSplit,
   onCreate,
   onOpenSearch,
   onOpenRemotePicker,
@@ -980,6 +1016,19 @@ export function AppSidebar({
     [onAttachToBoard],
   )
 
+  const splitRoot = useSplitLayoutStore((s) => s.root)
+  const splitFocusedPaneId = useSplitLayoutStore((s) => s.focusedPaneId)
+  const splitMaximizedPaneId = useSplitLayoutStore((s) => s.maximizedPaneId)
+  const visibleSplitIds = useMemo(() => {
+    const ids = selectVisibleConversationIds({
+      root: splitRoot,
+      focusedPaneId: splitFocusedPaneId,
+      maximizedPaneId: splitMaximizedPaneId,
+    })
+    if (activeId !== null) ids.add(activeId)
+    return ids
+  }, [activeId, splitFocusedPaneId, splitMaximizedPaneId, splitRoot])
+
   const conversationActions = useConversationActions({
     onTogglePin: (id) => reportFailure('sidebar.pinFailed', onTogglePin(id)),
     onToggleArchive: (id) => reportFailure('sidebar.archiveFailed', onToggleArchive(id)),
@@ -989,6 +1038,8 @@ export function AppSidebar({
       setMoveTarget(id)
     },
     onExportError: (error) => reportError(t('sidebar.exportFailed', { error: String(error) })),
+    onRequestOpenInSplit: onOpenInSplit ? dismissing(onOpenInSplit) : undefined,
+    openSplitIds: visibleSplitIds,
     onRequestAttachBoard: canHostSessions && onAttachToBoard ? dismissing(onAttachToBoard) : undefined,
     boardConversationIds,
     canAttachToBoard,
@@ -1006,8 +1057,14 @@ export function AppSidebar({
       }
       const conversation = conversations.find((c) => c.id === id) ?? archivedConversations.find((c) => c.id === id)
       const store = useConversationStore.getState()
+      const split = useSplitLayoutStore.getState()
       const wasOpen = store.activeId === id
-      if (wasOpen) store.setActiveId(null)
+      const wasInPane = findPaneByConversation(split.root, id) !== null
+      if (wasInPane) {
+        split.removeConversation(id)
+      } else if (wasOpen) {
+        store.setActiveId(null)
+      }
       useUndoStore.getState().offer({
         conversationId: id,
         title: conversation?.title ?? null,
@@ -1022,7 +1079,8 @@ export function AppSidebar({
           setArchivedConversations((current) => current.filter((c) => c.id !== id))
         },
         restore: () => {
-          if (wasOpen) useConversationStore.getState().setActiveId(id)
+          if (wasOpen) useSplitLayoutStore.getState().openInFocusedPane(id)
+          else if (wasInPane) useSplitLayoutStore.getState().openInSplit(id)
         },
       })
     },
@@ -1268,6 +1326,20 @@ export function AppSidebar({
             <div
               className="m-sidebar__groups"
               onPointerDown={(e) => recordHit(e.target)}
+              onMouseDown={(e) => {
+                // Prevent browser middle-click auto-scroll on conversation rows.
+                if (e.button !== 1 || !onOpenInSplit) return
+                const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-row-kind="conversation"]')
+                if (row?.dataset.rowId) e.preventDefault()
+              }}
+              onAuxClick={(e) => {
+                if (e.button !== 1 || !onOpenInSplit) return
+                const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-row-kind="conversation"]')
+                const id = row?.dataset.rowId
+                if (!id) return
+                e.preventDefault()
+                onOpenInSplit(id)
+              }}
               onContextMenuCapture={(e) => recordHit(e.target)}
               onContextMenu={(e) => {
                 recordHit(e.target)
@@ -1290,11 +1362,13 @@ export function AppSidebar({
                   onNewConversation={() => createConversation(project.id)}
                   actions={projectActions(project)}
                   activeId={activeId}
+                  visibleIds={visibleSplitIds}
                   transcriptInert={page !== 'chat'}
                   dndDisabled={dndDisabled}
                   moveDropped={moveDropped}
                   conversationActions={conversationActions}
                   onSelectConversation={selectConversation}
+                  onOpenInSplit={onOpenInSplit}
                   reviewConversations={reviews.get(project.id) ?? []}
                   reviewsExpanded={expandedReviewGroups.has(project.id)}
                   onToggleReviewsExpanded={() => toggleReviewGroup(project.id)}
@@ -1314,11 +1388,13 @@ export function AppSidebar({
                 onToggleFold={() => toggleFold(LOOSE_KEY)}
                 onNewConversation={() => createConversation(null)}
                 activeId={activeId}
+                visibleIds={visibleSplitIds}
                 transcriptInert={page !== 'chat'}
                 dndDisabled={dndDisabled}
                 moveDropped={moveDropped}
                 conversationActions={conversationActions}
                 onSelectConversation={selectConversation}
+                onOpenInSplit={onOpenInSplit}
                 reviewConversations={reviews.get(null) ?? []}
                 reviewsExpanded={expandedReviewGroups.has(null)}
                 onToggleReviewsExpanded={() => toggleReviewGroup(null)}

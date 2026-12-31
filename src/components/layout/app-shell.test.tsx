@@ -37,8 +37,15 @@ vi.mock('@/hooks/use-platform', () => ({ usePlatform: () => 'windows' }))
 vi.mock('@keyline-icons/react/two-tone', () => ({
   ArrowLeft: () => null,
   FolderTree: () => null,
+  Grid2x2: () => null,
+  GripVertical: () => null,
+  LayoutColumns: () => null,
   LayoutDashboard: () => null,
+  Maximize2: () => null,
   Menu: () => null,
+  Minimize2: () => null,
+  PanelBottom: () => null,
+  PanelRight: () => null,
   Search: () => null,
   X: () => null,
 }))

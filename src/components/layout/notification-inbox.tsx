@@ -12,7 +12,9 @@ import { Popover } from '@/components/yuerchu-ui/components/popover/popover'
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
 import { useRelativeTime } from '@/hooks/use-relative-time'
 import { requestPendingReveal } from '@/lib/pending-reveal'
+import { findPaneByConversation } from '@/lib/split-tree'
 import { useConversationStore } from '@/stores/conversation-store'
+import { useSplitLayoutStore } from '@/stores/split-layout-store'
 import { useDismissOnOutsidePress } from '@/utils/use-dismiss-on-outside-press'
 import { AttentionSummary } from './approval-notifications'
 import {
@@ -84,6 +86,8 @@ export function NotificationInbox({
   const conversations = useConversationStore((s) => s.conversations)
   const act = useAttentionActions(onSelect)
   const relativeTime = useRelativeTime()
+  const hereRevealConversationId =
+    here.find((item) => item.conversationId === activeId)?.conversationId ?? here[0]?.conversationId ?? activeId
 
   // A non-modal popover is not dismissed by a press outside it on its own.
   useDismissOnOutsidePress(isOpen, () => setIsOpen(false), [triggerRef, popoverRef])
@@ -198,7 +202,7 @@ export function NotificationInbox({
             <p data-slot="notification-inbox-on-board" className="m-inbox__note">
               {t('notifications.inbox.onBoard', { count: here.length })}
             </p>
-          ) : here.length > 0 && activeId !== null ? (
+          ) : here.length > 0 && hereRevealConversationId !== null ? (
             <div data-slot="notification-inbox-here" data-action className="m-inbox__note">
               <p className="m-inbox__note-text">{t('notifications.inbox.here', { count: here.length })}</p>
               <Button
@@ -206,7 +210,10 @@ export function NotificationInbox({
                 variant="secondary"
                 onPress={() => {
                   setIsOpen(false)
-                  requestPendingReveal(activeId)
+                  const split = useSplitLayoutStore.getState()
+                  const pane = findPaneByConversation(split.root, hereRevealConversationId)
+                  if (pane) split.focusPane(pane.paneId)
+                  requestPendingReveal(hereRevealConversationId)
                 }}
               >
                 {t('notifications.inbox.jumpToCard')}

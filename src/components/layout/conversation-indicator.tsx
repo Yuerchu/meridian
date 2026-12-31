@@ -20,10 +20,12 @@ import { useConversationStore } from '@/stores/conversation-store'
 export function ConversationIndicator({
   conversationId,
   activeId,
+  visibleIds,
   transcriptInert = false,
 }: {
   conversationId: string
   activeId: string | null
+  visibleIds?: ReadonlySet<string>
   transcriptInert?: boolean
 }) {
   const { t } = useTranslation()
@@ -33,7 +35,7 @@ export function ConversationIndicator({
   const streaming = useConversationStore((s) => s.sessions[conversationId]?.streaming ?? false)
   const fulfilledUnseen = useConversationStore((s) => s.sessions[conversationId]?.fulfilledUnseen ?? false)
   const running = useConversationStore((s) => s.backgroundRunning[conversationId] ?? 0)
-  if (conversationId === activeId && !transcriptInert) return null
+  if ((conversationId === activeId || visibleIds?.has(conversationId)) && !transcriptInert) return null
 
   if (waiting) {
     return (

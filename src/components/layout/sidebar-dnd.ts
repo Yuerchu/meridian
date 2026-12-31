@@ -14,6 +14,9 @@
  *  anywhere else must not read as a conversation. */
 export const CONVERSATION_DRAG_TYPE = 'meridian-conversation'
 
+/** Drag payload for moving or swapping an existing split pane via its header. */
+export const PANE_DRAG_TYPE = 'meridian-split-pane'
+
 /** The conversation a tree-row key names, or `null` for any other row. */
 export function conversationIdOf(key: string): string | null {
   return /^[a-z]+-conv-(.+)$/.exec(key)?.[1] ?? null
@@ -29,4 +32,12 @@ export function conversationIdOf(key: string): string | null {
  */
 export function acceptsConversationDrop(types: { has: (type: string) => boolean }): boolean {
   return types.has(CONVERSATION_DRAG_TYPE)
+}
+
+export function acceptsPaneDrop(types: { has: (type: string) => boolean }): boolean {
+  return types.has(PANE_DRAG_TYPE)
+}
+
+export function acceptsSplitDrop(types: { has: (type: string) => boolean }): boolean {
+  return acceptsConversationDrop(types) || acceptsPaneDrop(types)
 }

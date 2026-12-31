@@ -297,4 +297,35 @@ describe('useTranscriptHotkeys', () => {
     })
     expect(api.approvals.submitDecision).not.toHaveBeenCalled()
   })
+
+  it('only responds on the focused split pane when multiple transcripts are mounted', async () => {
+    const unfocusedPending = tool('run_command', 'pending')
+    const focusedPending = tool('run_command', 'pending')
+    const unfocusedTurns = buildTurns([
+      msg('user', { content: 'q1' }),
+      msg('assistant', { _blocks: [unfocusedPending] }),
+    ])
+    const focusedTurns = buildTurns([msg('user', { content: 'q2' }), msg('assistant', { _blocks: [focusedPending] })])
+
+    function SplitHarness({ turns, enabled }: { turns: Turn[]; enabled: boolean }) {
+      useTranscriptHotkeys(turns, enabled)
+      return <div data-slot="message-scroller-viewport" />
+    }
+
+    render(
+      <>
+        <SplitHarness turns={unfocusedTurns} enabled={false} />
+        <SplitHarness turns={focusedTurns} enabled={true} />
+      </>,
+    )
+    now += APPROVAL_HOTKEY_DELAY_MS + 10
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'Enter' })
+    })
+    expect(api.approvals.submitDecision).toHaveBeenCalledTimes(1)
+    expect(api.approvals.submitDecision).toHaveBeenCalledWith({
+      approval_id: focusedPending.type === 'tool_call' ? focusedPending.data.approval_id : '',
+      decision: { kind: 'approve' },
+    })
+  })
 })
