@@ -6,6 +6,7 @@ import { identifyingArg, toolDescription, type IdentifyingArg } from '@/componen
 import { useConversationStore, type AttentionItem } from '@/stores/conversation-store'
 import { usePlanReviewStore } from '@/stores/plan-review-store'
 import { useBoardStore } from '@/stores/board-store'
+import { selectVisibleConversationIds, useSplitLayoutStore } from '@/stores/split-layout-store'
 import { errorMessage } from '@/lib/error-message'
 import { TOOLS, toolUi } from '@/lib/tool-catalog'
 
@@ -41,13 +42,18 @@ export const MAX_VISIBLE = 3
 export function pending(
   attention: Record<string, AttentionItem>,
   order: string[],
-  activeId: string | null,
+  activeOrVisible: string | ReadonlySet<string> | null,
   transcriptInert = false,
   activeReviewId: string | null = null,
   onBoard: ReadonlySet<string> | null = null,
 ): { listed: AttentionItem[]; here: AttentionItem[] } {
   const listed: AttentionItem[] = []
   const here: AttentionItem[] = []
+  const isVisibleOnScreen = (conversationId: string): boolean => {
+    if (activeOrVisible === null) return false
+    if (typeof activeOrVisible === 'string') return conversationId === activeOrVisible
+    return activeOrVisible.has(conversationId)
+  }
   for (const id of order) {
     const item = attention[id]
     // The order is written independently of the map, so an id can outlive the
@@ -57,11 +63,11 @@ export function pending(
     // listing it would only be a second way onto the page already on screen —
     // and unlike the transcript case, the page is never inert while it is open.
     if (item.kind === 'plan_review' && item.reviewId === activeReviewId) continue
-    // Already in the transcript being read, at the live edge the scroller
+    // Already in a visible transcript pane, at the live edge the scroller
     // follows. Two places to click for one decision is worse than one.
     // Settings covers that transcript with `inert`, so the card is not
     // reachable and this exclusion would hide the only remaining way in.
-    if (item.conversationId === activeId && !transcriptInert) {
+    if (isVisibleOnScreen(item.conversationId) && !transcriptInert) {
       here.push(item)
       continue
     }
@@ -79,11 +85,11 @@ export function pending(
 export function visible(
   attention: Record<string, AttentionItem>,
   order: string[],
-  activeId: string | null,
+  activeOrVisible: string | ReadonlySet<string> | null,
   transcriptInert = false,
   activeReviewId: string | null = null,
 ): AttentionItem[] {
-  return pending(attention, order, activeId, transcriptInert, activeReviewId).listed.slice(0, MAX_VISIBLE)
+  return pending(attention, order, activeOrVisible, transcriptInert, activeReviewId).listed.slice(0, MAX_VISIBLE)
 }
 
 /** `pending()` over the live stores. `boardOpen`: the board is the page. */
@@ -94,8 +100,16 @@ export function usePendingAttention(
   const attention = useConversationStore((s) => s.attention)
   const order = useConversationStore((s) => s.attentionOrder)
   const activeId = useConversationStore((s) => s.activeId)
+  const splitRoot = useSplitLayoutStore((s) => s.root)
+  const focusedPaneId = useSplitLayoutStore((s) => s.focusedPaneId)
+  const maximizedPaneId = useSplitLayoutStore((s) => s.maximizedPaneId)
   const activeReviewId = usePlanReviewStore((s) => s.activeReviewId)
   const tasks = useBoardStore((s) => s.tasks)
+  const visibleIds = useMemo(() => {
+    const ids = selectVisibleConversationIds({ root: splitRoot, focusedPaneId, maximizedPaneId })
+    if (activeId !== null) ids.add(activeId)
+    return ids
+  }, [activeId, focusedPaneId, maximizedPaneId, splitRoot])
   const onBoard = useMemo(
     () =>
       boardOpen
@@ -104,8 +118,8 @@ export function usePendingAttention(
     [boardOpen, tasks],
   )
   return useMemo(
-    () => pending(attention, order, activeId, transcriptInert, activeReviewId, onBoard),
-    [attention, order, activeId, transcriptInert, activeReviewId, onBoard],
+    () => pending(attention, order, visibleIds, transcriptInert, activeReviewId, onBoard),
+    [attention, order, visibleIds, transcriptInert, activeReviewId, onBoard],
   )
 }
 

@@ -8,6 +8,7 @@ import {
   Bookmark,
   Download,
   FolderArrowRight,
+  LayoutColumns,
   LayoutDashboard,
   Link,
   Pen,
@@ -32,6 +33,7 @@ import type { ConversationInfoResponse, ProjectInfoResponse } from '@/types'
  */
 export interface RowAction {
   key:
+    | 'open-in-split'
     | 'pin'
     | 'archive'
     | 'rename'
@@ -96,6 +98,10 @@ export function useConversationActions(args: {
   onRequestMove: (id: string) => void
   onRequestDelete: (id: string) => void
   onExportError: (error: unknown) => void
+  /** Open this conversation in a split pane (or focus it if already visible). Desktop only. */
+  onRequestOpenInSplit?: (id: string) => void
+  /** Conversation ids currently open in split panes. */
+  openSplitIds?: ReadonlySet<string>
   /** Attach an existing conversation to the agent board (or jump to it if already on the board). */
   onRequestAttachBoard?: (id: string) => void
   /** Conversation ids currently tracked on the agent board. */
@@ -120,6 +126,8 @@ export function useConversationActions(args: {
     onRequestMove,
     onRequestDelete,
     onExportError,
+    onRequestOpenInSplit,
+    openSplitIds,
     onRequestAttachBoard,
     boardConversationIds,
     canAttachToBoard,
@@ -133,6 +141,16 @@ export function useConversationActions(args: {
 
   return useCallback(
     (conversation: ConversationInfoResponse) => [
+      ...(onRequestOpenInSplit
+        ? [
+            {
+              key: 'open-in-split' as const,
+              icon: LayoutColumns,
+              label: openSplitIds?.has(conversation.id) ? t('split.focusPane') : t('split.openInSplit'),
+              run: () => onRequestOpenInSplit(conversation.id),
+            },
+          ]
+        : []),
       {
         key: 'pin',
         icon: Bookmark,
@@ -210,6 +228,8 @@ export function useConversationActions(args: {
       onRequestMove,
       onRequestDelete,
       onExportError,
+      onRequestOpenInSplit,
+      openSplitIds,
       onRequestAttachBoard,
       boardConversationIds,
       canAttachToBoard,

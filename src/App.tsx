@@ -15,6 +15,7 @@ import { useAndroidInsets } from '@/hooks/use-android-insets'
 import { usePlatform } from '@/hooks/use-platform'
 import { useGlobalEventListener } from '@/hooks/use-global-event-listener'
 import { useConversationStore } from '@/stores/conversation-store'
+import { useSplitLayoutStore } from '@/stores/split-layout-store'
 import { useUndoStore } from '@/stores/undo-store'
 import type { InitialTurnDraft } from '@/components/chat/conversation-draft'
 import type { ConversationInfoResponse, VaultStatusInfoResponse } from '@/types'
@@ -93,8 +94,12 @@ function UnlockedApp() {
     refreshConversations()
   }, [refreshConversations])
 
-  const handleCreate = useCallback(
-    async (projectId?: string | null) => {
+  useEffect(() => {
+    useSplitLayoutStore.getState().syncFromActiveId(activeId)
+  }, [activeId])
+
+  const createConversationInTarget = useCallback(
+    async (paneId: string | null, projectId?: string | null) => {
       // A per-group "+" names its project; the header row and every older caller
       // pass nothing and get the active project. Checked by type rather than
       // for `undefined` because two callers forward whatever their framework
@@ -109,14 +114,28 @@ function UnlockedApp() {
         // than creation failure, otherwise retrying from the shell duplicates it.
         keepConversationLocally(conv)
       }
-      storeSetActiveId(conv.id)
+      if (paneId) {
+        useSplitLayoutStore.getState().openInPane(paneId, conv.id)
+      } else {
+        useSplitLayoutStore.getState().openInFocusedPane(conv.id)
+      }
       setPage('chat')
     },
-    [refreshConversations, activeProjectId, storeSetActiveId],
+    [refreshConversations, activeProjectId],
   )
 
-  const handleCreateWithDraft = useCallback(
-    async (draft: InitialTurnDraft) => {
+  const handleCreate = useCallback(
+    (projectId?: string | null) => createConversationInTarget(null, projectId),
+    [createConversationInTarget],
+  )
+
+  const handleCreateInPane = useCallback(
+    (paneId: string, projectId?: string | null) => createConversationInTarget(paneId, projectId),
+    [createConversationInTarget],
+  )
+
+  const createWithDraftInTarget = useCallback(
+    async (paneId: string | null, draft: InitialTurnDraft) => {
       const conv = await api.conversations.create({ title: null, project_id: activeProjectId })
       const { settings } = draft
       // A welcome-page toolbar is real, not decorative. Persist every setting
@@ -170,10 +189,24 @@ function UnlockedApp() {
         console.error('Failed to refresh conversations', err)
       }
       setPendingTurn({ conversationId: conv.id, draft })
-      storeSetActiveId(conv.id)
+      if (paneId) {
+        useSplitLayoutStore.getState().openInPane(paneId, conv.id)
+      } else {
+        useSplitLayoutStore.getState().openInFocusedPane(conv.id)
+      }
       setPage('chat')
     },
-    [refreshConversations, activeProjectId, storeSetActiveId],
+    [refreshConversations, activeProjectId],
+  )
+
+  const handleCreateWithDraft = useCallback(
+    (draft: InitialTurnDraft) => createWithDraftInTarget(null, draft),
+    [createWithDraftInTarget],
+  )
+
+  const handleCreateWithDraftInPane = useCallback(
+    (paneId: string, draft: InitialTurnDraft) => createWithDraftInTarget(paneId, draft),
+    [createWithDraftInTarget],
   )
 
   const handleDelete = useCallback(
@@ -194,6 +227,7 @@ function UnlockedApp() {
       }
       await refreshConversations()
       useConversationStore.getState().removeSession(id)
+      useSplitLayoutStore.getState().removeConversation(id)
       // The open conversation now, not when the delete was asked for: an undo
       // offer sends this seconds later, by when the reader may have opened
       // something else.
@@ -204,13 +238,15 @@ function UnlockedApp() {
     [refreshConversations, storeSetActiveId],
   )
 
-  const handleSelect = useCallback(
-    (id: string) => {
-      storeSetActiveId(id)
-      setPage('chat')
-    },
-    [storeSetActiveId],
-  )
+  const handleSelect = useCallback((id: string) => {
+    useSplitLayoutStore.getState().openInFocusedPane(id)
+    setPage('chat')
+  }, [])
+
+  const handleOpenInSplit = useCallback((id: string) => {
+    useSplitLayoutStore.getState().openInSplit(id)
+    setPage('chat')
+  }, [])
 
   const handleSelectProject = useCallback(
     (id: string | null) => {
@@ -267,11 +303,11 @@ function UnlockedApp() {
         // The hosted process and its conversation already exist. Navigation by
         // id still works; a later refresh repairs the sidebar cache.
       }
-      storeSetActiveId(conversationId)
+      useSplitLayoutStore.getState().openInFocusedPane(conversationId)
       setPage('chat')
       return null
     },
-    [refreshConversations, storeSetActiveId],
+    [refreshConversations],
   )
 
   const handleRename = useCallback(
@@ -298,12 +334,17 @@ function UnlockedApp() {
       if (!conv) return
       const updated = await api.conversations.update({ id, is_archived: !conv.is_archived })
       await refreshConversations()
-      if (updated.is_archived && id === activeId) {
-        const next = conversations.find((c) => c.id !== id && !c.is_archived)
-        storeSetActiveId(next?.id ?? null)
+      if (updated.is_archived) {
+        const split = useSplitLayoutStore.getState()
+        const wasSingle = split.root.type === 'leaf'
+        split.removeConversation(id)
+        if (wasSingle && id === activeId) {
+          const next = conversations.find((c) => c.id !== id && !c.is_archived)
+          split.openInFocusedPane(next?.id ?? null)
+        }
       }
     },
-    [activeId, conversations, refreshConversations, storeSetActiveId],
+    [activeId, conversations, refreshConversations],
   )
 
   const handleMoveToProject = useCallback(
@@ -354,6 +395,8 @@ function UnlockedApp() {
     document.title = headerTitle === appName ? appName : `${headerTitle} — ${appName}`
   }, [appName, headerTitle])
 
+  const handleInitialDraftConsumed = useCallback(() => setPendingTurn(null), [])
+
   const shellProps: ShellProps = {
     conversations,
     activeId,
@@ -362,10 +405,13 @@ function UnlockedApp() {
     page,
     settingsTab,
     pendingDraft: pendingTurn?.conversationId === activeId ? pendingTurn.draft : null,
+    pendingTurn,
     headerTitle,
     canDragWindow,
     onSelect: handleSelect,
+    onOpenInSplit: handleOpenInSplit,
     onCreate: handleCreate,
+    onCreateInPane: handleCreateInPane,
     onDelete: handleDelete,
     onRename: handleRename,
     onTogglePin: handleTogglePin,
@@ -384,7 +430,8 @@ function UnlockedApp() {
     onCloseStudio: () => setPage('chat'),
     onSettingsTabChange: setSettingsTab,
     onCreateWithDraft: handleCreateWithDraft,
-    onInitialDraftConsumed: () => setPendingTurn(null),
+    onCreateWithDraftInPane: handleCreateWithDraftInPane,
+    onInitialDraftConsumed: handleInitialDraftConsumed,
   }
 
   return (

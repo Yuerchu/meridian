@@ -1,0 +1,202 @@
+@layer components {
+  .m-split-workspace {
+    display: flex;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .m-split-branch {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .m-split-pane__dropzone {
+    position: relative;
+    display: flex;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    outline: none;
+  }
+
+  .m-split-pane,
+  .m-split-pane--single {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    background: var(--background);
+  }
+
+  .m-split-pane__header {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--space-1);
+    height: 36px;
+    padding-inline: var(--space-2);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-sunken);
+    user-select: none;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .m-split-pane__header::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: 2px;
+    background: transparent;
+    transition: background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .m-split-pane__header[data-focused] {
+    background: var(--surface);
+  }
+
+  .m-split-pane__header[data-focused]::before {
+    background: var(--accent);
+  }
+
+  .m-split-pane__drag {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    height: 100%;
+    padding-inline-end: var(--space-1);
+    cursor: grab;
+  }
+
+  .m-split-pane__drag[data-dragging] {
+    opacity: 0.5;
+    cursor: grabbing;
+  }
+
+  .m-split-pane__grip {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    color: var(--text-secondary);
+    opacity: 0.65;
+  }
+
+  .m-split-pane__dot {
+    flex-shrink: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-pill);
+  }
+
+  .m-split-pane__dot[data-tone='waiting'] {
+    background: var(--warning-fg);
+  }
+
+  .m-split-pane__dot[data-tone='streaming'] {
+    background: var(--accent);
+  }
+
+  .m-split-pane__dot[data-tone='background'] {
+    background: var(--success-fg);
+  }
+
+  .m-split-pane__title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-split-pane__header[data-focused] .m-split-pane__title {
+    color: var(--text);
+    font: var(--text-small-medium);
+  }
+
+  .m-split-pane__header[data-empty] .m-split-pane__title {
+    color: var(--text-secondary);
+  }
+
+  .m-split-pane__actions {
+    --ui-button-height: 24px;
+    --ui-button-padding: 0;
+    --ui-button-radius: calc(var(--radius-item) - 2px);
+    --icon-size: var(--icon-sm);
+
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .m-split-pane__body {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    contain: style;
+  }
+
+  /* Five-zone drop overlay (edges split/dock, center cites or swaps). */
+  .m-split-pane__drop-overlay {
+    position: absolute;
+    z-index: var(--z-sticky);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-3);
+    border: 2px solid var(--accent);
+    border-radius: var(--radius-item);
+    background: var(--accent-subtle);
+    pointer-events: none;
+    transition: inset var(--dur-fast) var(--ease-standard);
+  }
+
+  .m-split-pane__drop-overlay[data-zone='center'] {
+    inset: var(--space-1);
+  }
+
+  .m-split-pane__drop-overlay[data-zone='left'] {
+    inset: var(--space-1) 50% var(--space-1) var(--space-1);
+  }
+
+  .m-split-pane__drop-overlay[data-zone='right'] {
+    inset: var(--space-1) var(--space-1) var(--space-1) 50%;
+  }
+
+  .m-split-pane__drop-overlay[data-zone='top'] {
+    inset: var(--space-1) var(--space-1) 50% var(--space-1);
+  }
+
+  .m-split-pane__drop-overlay[data-zone='bottom'] {
+    inset: 50% var(--space-1) var(--space-1) var(--space-1);
+  }
+
+  .m-split-pane__drop-label {
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--accent-strong);
+    font: var(--text-small-medium);
+    box-shadow: var(--shadow-raised);
+  }
+}

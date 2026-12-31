@@ -18,6 +18,7 @@ import { titleIfTruncated } from '@/lib/truncation'
 import { useConversationStore, type AttentionItem } from '@/stores/conversation-store'
 import { useBoardStore } from '@/stores/board-store'
 import { usePlanReviewStore } from '@/stores/plan-review-store'
+import { useSplitLayoutStore } from '@/stores/split-layout-store'
 import type { BoardReviewKind, BoardReviewStatus, BoardTaskInfoResponse, ToolCallDisplay } from '@/types'
 import { agentStateOf, type AgentState } from './agent-state'
 import { ConversationComposer, StartComposer } from './card-composer'
@@ -127,6 +128,7 @@ export async function settleAfterCardDeleted(conversationId: string | null) {
   if (conversationId === null) return
   await useConversationStore.getState().refreshConversations()
   useConversationStore.getState().removeSession(conversationId)
+  useSplitLayoutStore.getState().removeConversation(conversationId)
   if (useConversationStore.getState().activeId === conversationId) {
     useConversationStore.getState().setActiveId(null)
   }

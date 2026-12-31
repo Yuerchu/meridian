@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { api } from '@/api'
 import { blocksOf, type Turn } from '@/lib/turns'
 import { useConversationStore } from '@/stores/conversation-store'
@@ -86,7 +86,10 @@ function locateTargetApproval(turns: Turn[], includeAsk: boolean): { approvalId:
 
 /** Whether the transcript is behind something — settings, a review — and the
  *  shortcuts should stay out of the way. The shell marks it `inert`. */
-function transcriptIsInert(): boolean {
+function transcriptIsInert(containerRef?: RefObject<HTMLElement | null>): boolean {
+  if (containerRef?.current) {
+    return containerRef.current.closest('[inert]') != null
+  }
   const viewport = document.querySelector('[data-slot="message-scroller-viewport"]')
   return viewport?.closest('[inert]') != null
 }
@@ -113,9 +116,13 @@ function overlayIsOpen(): boolean {
   return false
 }
 
-export function useTranscriptHotkeys(turns: Turn[]): void {
+export function useTranscriptHotkeys(
+  turns: Turn[],
+  enabled = true,
+  containerRef?: RefObject<HTMLElement | null>,
+): void {
   const target = targetApproval(turns)
-  const targetId = target?.approvalId ?? null
+  const targetId = enabled ? (target?.approvalId ?? null) : null
 
   // Tracks the latest typing activity anywhere in an editable field so an
   // in-flight Enter right as an approval pops up (and disables the composer)
@@ -143,7 +150,7 @@ export function useTranscriptHotkeys(turns: Turn[]): void {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) return
-      if (transcriptIsInert() || overlayIsOpen()) return
+      if (transcriptIsInert(containerRef) || overlayIsOpen()) return
       if (isTypingTarget(event.target)) return
 
       if (matchesHotkey(event, APPROVE_SPEC)) {
@@ -167,5 +174,5 @@ export function useTranscriptHotkeys(turns: Turn[]): void {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [targetId])
+  }, [containerRef, targetId])
 }

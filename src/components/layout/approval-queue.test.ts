@@ -140,3 +140,12 @@ describe('the board as the page being read', () => {
     expect(here).toEqual([])
   })
 })
+
+describe('split-screen visible panes', () => {
+  it('treats every visible split pane as here and lists only off-screen conversations', () => {
+    const { attention, order } = queue(item('a', 'pane-1'), item('b', 'off-screen'), item('c', 'pane-2'))
+    const { listed, here } = pending(attention, order, new Set(['pane-1', 'pane-2']), false)
+    expect(listed.map((i) => i.approvalId)).toEqual(['b'])
+    expect(here.map((i) => i.approvalId)).toEqual(['a', 'c'])
+  })
+})

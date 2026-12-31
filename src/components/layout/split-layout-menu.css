@@ -1,0 +1,93 @@
+@layer components {
+  .m-split-menu__popover {
+    width: 272px;
+  }
+
+  .m-split-menu__dialog {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    outline: none;
+  }
+
+  .m-split-menu__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .m-split-menu__heading {
+    color: var(--text);
+    font: var(--text-small-medium);
+  }
+
+  .m-split-menu__count {
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-split-menu__grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-1);
+  }
+
+  .m-split-menu__preset {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-item);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    outline: none;
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .m-split-menu__preset[data-hovered]:not([data-disabled]) {
+    border-color: var(--border-hover);
+    background: var(--surface-muted);
+  }
+
+  .m-split-menu__preset[data-pressed]:not([data-disabled]) {
+    border-color: var(--border-control);
+    background: var(--surface-inset);
+  }
+
+  .m-split-menu__preset[data-focus-visible] {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .m-split-menu__svg {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .m-split-menu__cell {
+    fill: var(--surface-muted);
+    stroke: var(--border-control);
+    stroke-width: 1;
+  }
+
+  .m-split-menu__preset-label {
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-split-menu__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+  }
+}

@@ -10,6 +10,7 @@ import { useConversationStore } from '@/stores/conversation-store'
 import { isAskTool } from '@/lib/tool-catalog'
 import { receivePlanReview } from '@/lib/plan-review-sync'
 import { useBoardStore } from '@/stores/board-store'
+import { selectVisibleConversationIds, useSplitLayoutStore } from '@/stores/split-layout-store'
 import type { ChatStreamEvent } from '@/types'
 
 // Keyed by turn, not by conversation. Keyed by conversation, a second turn's
@@ -81,7 +82,8 @@ function serverToolResult(call: Extract<ChatStreamEvent, { type: 'server_tool' }
 
 function shouldNotify(convId: string): boolean {
   const { activeId } = useConversationStore.getState()
-  return !document.hasFocus() || convId !== activeId
+  const visibleIds = selectVisibleConversationIds(useSplitLayoutStore.getState())
+  return !document.hasFocus() || (convId !== activeId && !visibleIds.has(convId))
 }
 
 function getConversationTitle(convId: string): string {

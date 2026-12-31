@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
+import { memo, useEffect, useState, useCallback, useMemo, useRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DropZone } from 'react-aria-components'
 import type { DropItem } from 'react-aria-components'
@@ -66,13 +66,22 @@ function ChatViewInner({
   onInitialDraftConsumed,
   onCreate,
   onOpenSettingsTab,
+  isFocusedPane = true,
+  isMultiPane = false,
+  useExternalDropZone = false,
+  onExternalConversationCiteRef,
 }: {
   conversationId: string
   initialDraft?: InitialTurnDraft | null
   onInitialDraftConsumed?: () => void
   onCreate?: () => void | Promise<void>
   onOpenSettingsTab?: (tab: SettingsTab) => void
+  isFocusedPane?: boolean
+  isMultiPane?: boolean
+  useExternalDropZone?: boolean
+  onExternalConversationCiteRef?: RefObject<((conversationId: string) => void) | null>
 }) {
+  const containerRef = useRef<HTMLDivElement>(null)
   const session = useConversationStore((s) => s.sessions[conversationId])
   const storeEnsureSession = useConversationStore((s) => s.ensureSession)
   const storeLoadMessages = useConversationStore((s) => s.loadMessages)
@@ -295,7 +304,7 @@ function ChatViewInner({
   )
   const allTurns = useTurns(visibleMessages, streaming, session?.turns, session?.liveTriggers)
   const awaitingApproval = useMemo(() => targetApproval(allTurns) !== null, [allTurns])
-  useTranscriptHotkeys(allTurns)
+  useTranscriptHotkeys(allTurns, isFocusedPane, containerRef)
   // A run that failed says so under itself, from its record, once the reload
   // after it lands. The request that started it was rejected with the same
   // words, and saying them twice — once under the turn, once at the foot of the
@@ -741,6 +750,30 @@ function ChatViewInner({
     storeSetError,
   ])
 
+  const citeConversationById = useCallback(
+    (id: string) => {
+      if (!id) return
+      if (id === conversationId) {
+        storeSetError(conversationId, t('chat.convRef.self'))
+        return
+      }
+      const title =
+        useConversationStore.getState().conversations.find((c) => c.id === id)?.title ?? t('sidebar.newChat')
+      setConversationRefs((prev) => (prev.some((ref) => ref.id === id) ? prev : [...prev, { id, title }]))
+    },
+    [conversationId, storeSetError, t],
+  )
+
+  useEffect(() => {
+    if (!onExternalConversationCiteRef) return
+    onExternalConversationCiteRef.current = citeConversationById
+    return () => {
+      if (onExternalConversationCiteRef.current === citeConversationById) {
+        onExternalConversationCiteRef.current = null
+      }
+    }
+  }, [citeConversationById, onExternalConversationCiteRef])
+
   /**
    * A conversation row dropped anywhere on the chat column becomes a pending
    * reference chip. The sidebar's rows are the only drag source for this type,
@@ -751,17 +784,10 @@ function ChatViewInner({
       for (const item of items) {
         if (item.kind !== 'text' || !item.types.has(CONVERSATION_DRAG_TYPE)) continue
         const id = await item.getText(CONVERSATION_DRAG_TYPE)
-        if (!id) continue
-        if (id === conversationId) {
-          storeSetError(conversationId, t('chat.convRef.self'))
-          continue
-        }
-        const title =
-          useConversationStore.getState().conversations.find((c) => c.id === id)?.title ?? t('sidebar.newChat')
-        setConversationRefs((prev) => (prev.some((ref) => ref.id === id) ? prev : [...prev, { id, title }]))
+        citeConversationById(id)
       }
     },
-    [conversationId, storeSetError, t],
+    [citeConversationById],
   )
 
   // The half of submission that runs once the workspace has said which `@`
@@ -900,218 +926,232 @@ function ChatViewInner({
     t,
   ])
 
+  const body = (
+    <>
+      <AcpNoticeActionsContext.Provider value={acpNoticeActions}>
+        <ChatTranscript
+          turns={activeTurns}
+          noticesByTurn={placedNotices.byTurn}
+          conversationId={conversationId}
+          streaming={streaming}
+          onDelete={isArchivedChannel ? undefined : handleDelete}
+          // Regenerate and edit are withheld on hosted sessions (history lives
+          // in the adapter process) and archived channel conversations (read-only).
+          onRegenerate={isHostedAgent || isArchivedChannel ? undefined : handleRegenerate}
+          onContinue={isHostedAgent || isArchivedChannel ? undefined : handleContinue}
+          onEdit={isHostedAgent || isArchivedChannel ? undefined : handleEdit}
+          onRate={isArchivedChannel ? undefined : handleRate}
+          isChannel={isArchivedChannel}
+          isHosted={isHostedAgent}
+          senderNames={senderNames}
+          assistantAvatar={settings.selectedAssistant?.avatar}
+          leading={
+            <CompactedRegion
+              turns={compactedTurns}
+              conversationId={conversationId}
+              compactedCount={compactedCount}
+              compactSummary={compactSummary}
+              onDelete={isArchivedChannel ? undefined : handleDelete}
+              isChannel={isArchivedChannel}
+              senderNames={senderNames}
+              assistantAvatar={settings.selectedAssistant?.avatar}
+            />
+          }
+          trailing={
+            <TranscriptStatus
+              compacting={compacting}
+              error={transcriptError}
+              onDismissError={() => storeSetError(conversationId, null)}
+              clipboardError={session?.clipboardError ?? null}
+              onDismissClipboardError={() => storeSetClipboardError(conversationId, null)}
+              loadError={loadError}
+              onRetryLoad={() => void storeLoadMessages(conversationId)}
+              todosError={todosError}
+              onRetryTodos={() => void storeLoadActiveTodos(conversationId)}
+              redactionNotice={redactionNotice}
+              notices={placedNotices.unplaced}
+              retryText={lastQuestion}
+            />
+          }
+          emptyState={
+            // Not over a failed read: "What can I help you with?" above a
+            // conversation that could not be loaded tells the reader it is
+            // empty, which is the one thing nobody knows.
+            messages.length === 0 && !error && !loadError ? (
+              <div className="m-chat-view__empty">
+                <EmptyState
+                  heading={t('chat.empty.subtitle')}
+                  headingLevel={3}
+                  description={t('chat.startHint')}
+                  actions={
+                    <StarterPrompts disabled={streaming || !!shellTurnId || commandPending} onSelect={setInput} />
+                  }
+                />
+              </div>
+            ) : null
+          }
+          scrollToBottomLabel={t('chat.scrollToBottom')}
+          throttleReveal={isMultiPane && !isFocusedPane}
+        />
+      </AcpNoticeActionsContext.Provider>
+
+      {/* Pending conversation references, above the composer the way queued
+          rows are: they belong to the next message, not to the one being
+          typed. Pressing a chip removes it. */}
+      {conversationRefs.length > 0 && (
+        <div data-slot="conversation-refs-pending" className="m-chat-view__references">
+          <TagGroup
+            aria-label={t('chat.convRef.pending')}
+            size="sm"
+            onRemove={(keys) => setConversationRefs((prev) => prev.filter((ref) => !keys.has(ref.id)))}
+          >
+            {conversationRefs.map((ref) => {
+              const name = ref.missing ? t('chat.draft.deletedConversation') : ref.title
+              return (
+                <Tag key={ref.id} id={ref.id} textValue={name}>
+                  <span className="m-chat-view__reference-content">
+                    <Messages className="m-chat-view__reference-icon" aria-hidden />
+                    <span
+                      data-slot="conversation-ref-title"
+                      onPointerEnter={titleIfTruncated}
+                      data-missing={ref.missing ? 'true' : 'false'}
+                      className="m-chat-view__reference-title"
+                    >
+                      {name}
+                    </span>
+                  </span>
+                </Tag>
+              )
+            })}
+          </TagGroup>
+        </div>
+      )}
+
+      {/* Above the composer, where the queue it describes is drawn. Not
+            inside `PromptQueue`, which draws nothing when the list is empty —
+            and an empty list is exactly what a failed first read looks like. */}
+      {background.error && (
+        <div data-slot="background-tasks-error" className="m-chat-view__alert">
+          <ErrorAlert
+            title={t(background.error.kind === 'load' ? 'chat.background.loadFailed' : 'chat.background.stopFailed')}
+            message={background.error.message}
+            onDismiss={background.dismissError}
+          />
+        </div>
+      )}
+
+      {queue.error && (
+        <div data-slot="prompt-queue-error" className="m-chat-view__alert">
+          <ErrorAlert
+            title={t(queue.error.kind === 'load' ? 'chat.queue.loadFailed' : 'chat.queue.actionFailed')}
+            message={queue.error.message}
+            onRetry={queue.error.kind === 'load' ? queue.retry : undefined}
+            onDismiss={queue.dismissError}
+          />
+        </div>
+      )}
+
+      {composerDraft.error && (
+        <div data-slot="composer-draft-error" className="m-chat-view__alert">
+          <ErrorAlert
+            title={t(composerDraft.error.kind === 'load' ? 'chat.draft.loadFailed' : 'chat.draft.saveFailedTitle')}
+            message={composerDraft.error.message}
+            onRetry={composerDraft.error.kind === 'save' ? composerDraft.retry : undefined}
+            onDismiss={composerDraft.dismissError}
+          />
+        </div>
+      )}
+
+      {isArchivedChannel ? (
+        <div data-slot="archived-channel-notice" role="status" className="m-chat-view__archive-notice">
+          <Info className="m-chat-view__archive-icon" aria-hidden />
+          <span>{t('chat.archivedChannelNotice')}</span>
+        </div>
+      ) : (
+        <InputBar
+          conversationId={conversationId}
+          isHosted={isHostedAgent}
+          value={input}
+          onChange={setInput}
+          onSubmit={handleSubmit}
+          onVoiceSend={handleVoiceSend}
+          onStop={handleStop}
+          disabled={streaming || !!shellTurnId || compacting || commandPending}
+          awaitingApproval={awaitingApproval}
+          streaming={streaming || !!shellTurnId || compacting}
+          steerable={shellTurnId ? false : steerable}
+          queueing={queueing}
+          todos={activeTodos}
+          backgroundTasks={runningTasks}
+          onStopBackgroundTask={(id) => void background.stop(id)}
+          queue={
+            <PromptQueue
+              items={queue.items}
+              currentTodos={queue.items.length > 0 ? activeTodos : null}
+              streaming={streaming}
+              held={queue.held}
+              onRemove={(id) => void queue.remove(id)}
+              onReorder={(next) => void queue.reorder(next)}
+              onSetDelivery={(id, delivery) => void queue.setDelivery(id, delivery)}
+              onRelease={() => void queue.release()}
+            />
+          }
+          assistants={settings.assistants}
+          providers={settings.providers}
+          currentAssistantId={settings.selectedAssistantId}
+          currentModelId={settings.selectedModelId}
+          currentProviderId={settings.selectedProviderId}
+          onSelectAssistant={settings.onSelectAssistant}
+          onSelectModel={settings.onSelectModel}
+          thinkingLevel={settings.thinkingLevel}
+          onSelectThinkingLevel={settings.onSelectThinkingLevel}
+          fastMode={settings.fastMode}
+          onToggleFast={settings.onToggleFast}
+          mode={settings.mode}
+          onSelectMode={settings.onSelectMode}
+          acceptEdits={settings.acceptEdits}
+          onToggleAcceptEdits={settings.onToggleAcceptEdits}
+          capabilities={settings.capabilities}
+          capabilitiesError={settings.capabilitiesError}
+          contextInfo={contextInfo}
+          branch={branch}
+          compacting={compacting}
+          onCompact={() => handleCompact()}
+          attachedFiles={attachedFiles}
+          onAttachFiles={(files) => setAttachedFiles((prev) => [...prev, ...files])}
+          onRemoveFile={(idx) => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
+          onReorderFiles={setAttachedFiles}
+        />
+      )}
+      {confirmDialog}
+    </>
+  )
+
   return (
     // The sheet a delegation row opens lives at this level so it can outlast
     // the row — the group re-renders on every step of a live run.
     <SubAgentSheetProvider>
-      {/* A DropZone rather than a div, so a conversation dragged off the sidebar
-        can land anywhere on the chat column. It registers with the same drag
-        manager React Aria's tree hooks use, keyboard drags included; drags that
-        are not conversations are refused and never highlight it. */}
-      <DropZone
-        aria-label={t('chat.convRef.dropLabel')}
-        getDropOperation={(types) => (!isArchivedChannel && acceptsConversationDrop(types) ? 'copy' : 'cancel')}
-        onDrop={(e) => {
-          if (!isArchivedChannel) void handleConversationDrop(e.items)
-        }}
-        className="m-chat-view"
-      >
-        <AcpNoticeActionsContext.Provider value={acpNoticeActions}>
-          <ChatTranscript
-            turns={activeTurns}
-            noticesByTurn={placedNotices.byTurn}
-            conversationId={conversationId}
-            streaming={streaming}
-            onDelete={isArchivedChannel ? undefined : handleDelete}
-            // Regenerate and edit are withheld on hosted sessions (history lives
-            // in the adapter process) and archived channel conversations (read-only).
-            onRegenerate={isHostedAgent || isArchivedChannel ? undefined : handleRegenerate}
-            onContinue={isHostedAgent || isArchivedChannel ? undefined : handleContinue}
-            onEdit={isHostedAgent || isArchivedChannel ? undefined : handleEdit}
-            onRate={isArchivedChannel ? undefined : handleRate}
-            isChannel={isArchivedChannel}
-            isHosted={isHostedAgent}
-            senderNames={senderNames}
-            assistantAvatar={settings.selectedAssistant?.avatar}
-            leading={
-              <CompactedRegion
-                turns={compactedTurns}
-                conversationId={conversationId}
-                compactedCount={compactedCount}
-                compactSummary={compactSummary}
-                onDelete={isArchivedChannel ? undefined : handleDelete}
-                isChannel={isArchivedChannel}
-                senderNames={senderNames}
-                assistantAvatar={settings.selectedAssistant?.avatar}
-              />
-            }
-            trailing={
-              <TranscriptStatus
-                compacting={compacting}
-                error={transcriptError}
-                onDismissError={() => storeSetError(conversationId, null)}
-                clipboardError={session?.clipboardError ?? null}
-                onDismissClipboardError={() => storeSetClipboardError(conversationId, null)}
-                loadError={loadError}
-                onRetryLoad={() => void storeLoadMessages(conversationId)}
-                todosError={todosError}
-                onRetryTodos={() => void storeLoadActiveTodos(conversationId)}
-                redactionNotice={redactionNotice}
-                notices={placedNotices.unplaced}
-                retryText={lastQuestion}
-              />
-            }
-            emptyState={
-              // Not over a failed read: "What can I help you with?" above a
-              // conversation that could not be loaded tells the reader it is
-              // empty, which is the one thing nobody knows.
-              messages.length === 0 && !error && !loadError ? (
-                <div className="m-chat-view__empty">
-                  <EmptyState
-                    heading={t('chat.empty.subtitle')}
-                    headingLevel={3}
-                    description={t('chat.startHint')}
-                    actions={
-                      <StarterPrompts disabled={streaming || !!shellTurnId || commandPending} onSelect={setInput} />
-                    }
-                  />
-                </div>
-              ) : null
-            }
-            scrollToBottomLabel={t('chat.scrollToBottom')}
-          />
-        </AcpNoticeActionsContext.Provider>
-
-        {/* Pending conversation references, above the composer the way queued
-          rows are: they belong to the next message, not to the one being
-          typed. Pressing a chip removes it. */}
-        {conversationRefs.length > 0 && (
-          <div data-slot="conversation-refs-pending" className="m-chat-view__references">
-            <TagGroup
-              aria-label={t('chat.convRef.pending')}
-              size="sm"
-              onRemove={(keys) => setConversationRefs((prev) => prev.filter((ref) => !keys.has(ref.id)))}
-            >
-              {conversationRefs.map((ref) => {
-                const name = ref.missing ? t('chat.draft.deletedConversation') : ref.title
-                return (
-                  <Tag key={ref.id} id={ref.id} textValue={name}>
-                    <span className="m-chat-view__reference-content">
-                      <Messages className="m-chat-view__reference-icon" aria-hidden />
-                      <span
-                        data-slot="conversation-ref-title"
-                        onPointerEnter={titleIfTruncated}
-                        data-missing={ref.missing ? 'true' : 'false'}
-                        className="m-chat-view__reference-title"
-                      >
-                        {name}
-                      </span>
-                    </span>
-                  </Tag>
-                )
-              })}
-            </TagGroup>
-          </div>
-        )}
-
-        {/* Above the composer, where the queue it describes is drawn. Not
-            inside `PromptQueue`, which draws nothing when the list is empty —
-            and an empty list is exactly what a failed first read looks like. */}
-        {background.error && (
-          <div data-slot="background-tasks-error" className="m-chat-view__alert">
-            <ErrorAlert
-              title={t(background.error.kind === 'load' ? 'chat.background.loadFailed' : 'chat.background.stopFailed')}
-              message={background.error.message}
-              onDismiss={background.dismissError}
-            />
-          </div>
-        )}
-
-        {queue.error && (
-          <div data-slot="prompt-queue-error" className="m-chat-view__alert">
-            <ErrorAlert
-              title={t(queue.error.kind === 'load' ? 'chat.queue.loadFailed' : 'chat.queue.actionFailed')}
-              message={queue.error.message}
-              onRetry={queue.error.kind === 'load' ? queue.retry : undefined}
-              onDismiss={queue.dismissError}
-            />
-          </div>
-        )}
-
-        {composerDraft.error && (
-          <div data-slot="composer-draft-error" className="m-chat-view__alert">
-            <ErrorAlert
-              title={t(composerDraft.error.kind === 'load' ? 'chat.draft.loadFailed' : 'chat.draft.saveFailedTitle')}
-              message={composerDraft.error.message}
-              onRetry={composerDraft.error.kind === 'save' ? composerDraft.retry : undefined}
-              onDismiss={composerDraft.dismissError}
-            />
-          </div>
-        )}
-
-        {isArchivedChannel ? (
-          <div data-slot="archived-channel-notice" role="status" className="m-chat-view__archive-notice">
-            <Info className="m-chat-view__archive-icon" aria-hidden />
-            <span>{t('chat.archivedChannelNotice')}</span>
-          </div>
-        ) : (
-          <InputBar
-            conversationId={conversationId}
-            isHosted={isHostedAgent}
-            value={input}
-            onChange={setInput}
-            onSubmit={handleSubmit}
-            onVoiceSend={handleVoiceSend}
-            onStop={handleStop}
-            disabled={streaming || !!shellTurnId || compacting || commandPending}
-            awaitingApproval={awaitingApproval}
-            streaming={streaming || !!shellTurnId || compacting}
-            steerable={shellTurnId ? false : steerable}
-            queueing={queueing}
-            todos={activeTodos}
-            backgroundTasks={runningTasks}
-            onStopBackgroundTask={(id) => void background.stop(id)}
-            queue={
-              <PromptQueue
-                items={queue.items}
-                currentTodos={queue.items.length > 0 ? activeTodos : null}
-                streaming={streaming}
-                held={queue.held}
-                onRemove={(id) => void queue.remove(id)}
-                onReorder={(next) => void queue.reorder(next)}
-                onSetDelivery={(id, delivery) => void queue.setDelivery(id, delivery)}
-                onRelease={() => void queue.release()}
-              />
-            }
-            assistants={settings.assistants}
-            providers={settings.providers}
-            currentAssistantId={settings.selectedAssistantId}
-            currentModelId={settings.selectedModelId}
-            currentProviderId={settings.selectedProviderId}
-            onSelectAssistant={settings.onSelectAssistant}
-            onSelectModel={settings.onSelectModel}
-            thinkingLevel={settings.thinkingLevel}
-            onSelectThinkingLevel={settings.onSelectThinkingLevel}
-            fastMode={settings.fastMode}
-            onToggleFast={settings.onToggleFast}
-            mode={settings.mode}
-            onSelectMode={settings.onSelectMode}
-            acceptEdits={settings.acceptEdits}
-            onToggleAcceptEdits={settings.onToggleAcceptEdits}
-            capabilities={settings.capabilities}
-            capabilitiesError={settings.capabilitiesError}
-            contextInfo={contextInfo}
-            branch={branch}
-            compacting={compacting}
-            onCompact={() => handleCompact()}
-            attachedFiles={attachedFiles}
-            onAttachFiles={(files) => setAttachedFiles((prev) => [...prev, ...files])}
-            onRemoveFile={(idx) => setAttachedFiles((prev) => prev.filter((_, i) => i !== idx))}
-            onReorderFiles={setAttachedFiles}
-          />
-        )}
-        {confirmDialog}
-      </DropZone>
+      {useExternalDropZone ? (
+        <div ref={containerRef} className="m-chat-view">
+          {body}
+        </div>
+      ) : (
+        /* A DropZone rather than a div, so a conversation dragged off the sidebar
+          can land anywhere on the chat column. It registers with the same drag
+          manager React Aria's tree hooks use, keyboard drags included; drags that
+          are not conversations are refused and never highlight it. */
+        <DropZone
+          ref={containerRef}
+          aria-label={t('chat.convRef.dropLabel')}
+          getDropOperation={(types) => (!isArchivedChannel && acceptsConversationDrop(types) ? 'copy' : 'cancel')}
+          onDrop={(e) => {
+            if (!isArchivedChannel) void handleConversationDrop(e.items)
+          }}
+          className="m-chat-view"
+        >
+          {body}
+        </DropZone>
+      )}
     </SubAgentSheetProvider>
   )
 }
@@ -1122,14 +1162,22 @@ interface ChatViewProps {
   onInitialDraftConsumed?: () => void
   onCreate?: () => void | Promise<void>
   onOpenSettingsTab?: (tab: SettingsTab) => void
+  isFocusedPane?: boolean
+  isMultiPane?: boolean
+  useExternalDropZone?: boolean
+  onExternalConversationCiteRef?: RefObject<((conversationId: string) => void) | null>
 }
 
-export function ChatView({
+export const ChatView = memo(function ChatView({
   conversationId,
   initialDraft,
   onInitialDraftConsumed,
   onCreate,
   onOpenSettingsTab,
+  isFocusedPane,
+  isMultiPane,
+  useExternalDropZone,
+  onExternalConversationCiteRef,
 }: ChatViewProps) {
   return (
     <ChatViewInner
@@ -1138,6 +1186,10 @@ export function ChatView({
       onInitialDraftConsumed={onInitialDraftConsumed}
       onCreate={onCreate}
       onOpenSettingsTab={onOpenSettingsTab}
+      isFocusedPane={isFocusedPane}
+      isMultiPane={isMultiPane}
+      useExternalDropZone={useExternalDropZone}
+      onExternalConversationCiteRef={onExternalConversationCiteRef}
     />
   )
-}
+})

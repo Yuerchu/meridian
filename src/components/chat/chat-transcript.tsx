@@ -1,7 +1,7 @@
 import './chat-transcript.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { TranscriptConversationProvider } from '@/hooks/use-transcript-conversation'
-import { RevealHostContext } from '@/hooks/use-revealed-text'
+import { BACKGROUND_RENDER_INTERVAL_MS, MIN_RENDER_INTERVAL_MS, RevealHostContext } from '@/hooks/use-revealed-text'
 import { useTranslation } from 'react-i18next'
 import { LazyMotion, domAnimation } from 'motion/react'
 import * as m from 'motion/react-m'
@@ -128,9 +128,14 @@ export interface ChatTranscriptProps {
   /** Shown instead of the transcript when there is nothing in it yet. */
   emptyState?: React.ReactNode
   scrollToBottomLabel?: string
+  /** Relax live reveal cadence when this transcript is an unfocused split pane. */
+  throttleReveal?: boolean
 }
 
-type TranscriptTurnsProps = Omit<ChatTranscriptProps, 'leading' | 'trailing' | 'emptyState' | 'scrollToBottomLabel'>
+type TranscriptTurnsProps = Omit<
+  ChatTranscriptProps,
+  'leading' | 'trailing' | 'emptyState' | 'scrollToBottomLabel' | 'throttleReveal'
+>
 
 function LoadEarlierTurns({
   remaining,
@@ -365,8 +370,13 @@ export function ChatTranscript({
   noticesByTurn,
   emptyState,
   scrollToBottomLabel,
+  throttleReveal = false,
 }: ChatTranscriptProps) {
   const lastTurn = turns[turns.length - 1]
+  const throttleRevealRef = useRef(throttleReveal)
+  useLayoutEffect(() => {
+    throttleRevealRef.current = throttleReveal
+  }, [throttleReveal])
 
   // The paced reveal's view of this transcript (`useRevealedText`). Dated
   // from the first render that had turns, not from mount: a conversation that
@@ -388,7 +398,11 @@ export function ChatTranscript({
     })
   }, [])
   const revealHost = useMemo(
-    () => ({ mountedAt: hydratedAt ?? Number.POSITIVE_INFINITY, report }),
+    () => ({
+      mountedAt: hydratedAt ?? Number.POSITIVE_INFINITY,
+      report,
+      getRenderIntervalMs: () => (throttleRevealRef.current ? BACKGROUND_RENDER_INTERVAL_MS : MIN_RENDER_INTERVAL_MS),
+    }),
     [hydratedAt, report],
   )
   const revealing = revealingKeys.size > 0

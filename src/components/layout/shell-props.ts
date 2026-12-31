@@ -26,14 +26,20 @@ export interface ShellProps {
   page: Page
   settingsTab: SettingsTab
   pendingDraft: InitialTurnDraft | null
+  /** Full pending initial turn record so any split pane creating a conversation receives its draft. */
+  pendingTurn?: { conversationId: string; draft: InitialTurnDraft } | null
   /** Title for the header, already resolved from the active conversation. */
   headerTitle: string
   canDragWindow: boolean
 
   onSelect: (id: string) => void
+  /** Open `id` in a split pane (or focus its existing split pane). */
+  onOpenInSplit?: (id: string) => void
   /** Start a conversation — under `projectId` when given, under the active
    *  project when the argument is omitted, loose when it is `null`. */
   onCreate: (projectId?: string | null) => void | Promise<void>
+  /** Start a conversation targeted at a specific split pane. */
+  onCreateInPane?: (paneId: string, projectId?: string | null) => void | Promise<void>
   /** These and the two project handlers reject on failure; the sidebar reports it. */
   onDelete: (id: string) => Promise<void>
   onRename: (id: string, newTitle: string) => Promise<void>
@@ -57,5 +63,6 @@ export interface ShellProps {
   onCloseStudio: () => void
   onSettingsTabChange: (tab: SettingsTab) => void
   onCreateWithDraft: (draft: InitialTurnDraft) => Promise<void>
+  onCreateWithDraftInPane?: (paneId: string, draft: InitialTurnDraft) => Promise<void>
   onInitialDraftConsumed: () => void
 }

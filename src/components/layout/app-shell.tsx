@@ -15,9 +15,8 @@ import { api } from '@/api'
 import { isRemote } from '@/lib/transport'
 import { useBoardStore } from '@/stores/board-store'
 import { useConversationStore } from '@/stores/conversation-store'
+import { useSplitLayoutStore } from '@/stores/split-layout-store'
 import { ChangesPanel } from '@/components/chat/changes-panel'
-import { ChatView } from '@/components/chat/chat-view'
-import { EmptyState } from '@/components/chat/empty-state'
 import { clearSettingsTabDirty, useSettingsTabDirty } from '@/components/settings/dirty-guard'
 import { useConfirm } from '@/hooks/use-confirm'
 import { useBackGesture, useHistoryLevel } from '@/hooks/use-history-level'
@@ -42,6 +41,8 @@ import {
 } from './header-trail'
 import { NotificationInbox } from './notification-inbox'
 import { RemoteStatus } from './remote-status'
+import { SplitLayoutMenu } from './split-layout-menu'
+import { SplitWorkspace } from './split-workspace'
 import type { ShellProps } from './shell-props'
 import { titleIfTruncated } from '@/lib/truncation'
 
@@ -81,10 +82,13 @@ export function AppShell(props: ShellProps) {
     page,
     settingsTab,
     pendingDraft,
+    pendingTurn,
     headerTitle,
     canDragWindow,
     onSelect,
+    onOpenInSplit,
     onCreate,
+    onCreateInPane,
     onDelete,
     onRename,
     onTogglePin,
@@ -103,6 +107,7 @@ export function AppShell(props: ShellProps) {
     onCloseStudio,
     onSettingsTabChange,
     onCreateWithDraft,
+    onCreateWithDraftInPane,
     onInitialDraftConsumed,
   } = props
 
@@ -166,6 +171,10 @@ export function AppShell(props: ShellProps) {
     pageHeadingRef.current?.focus({ preventScroll: true })
   }, [page])
 
+  useEffect(() => {
+    useSplitLayoutStore.getState().syncFromActiveId(activeId)
+  }, [activeId])
+
   // `ignoreInInput: false` on purpose, and it is the only shortcut that gets
   // it: wanting to jump somewhere else in the middle of writing a message is
   // exactly the moment this exists for.
@@ -215,6 +224,24 @@ export function AppShell(props: ShellProps) {
       return true
     },
     [leavePlanReview, onSelect, page, requestLeaveSettings, settingsTab],
+  )
+
+  const openConversationInSplit = useCallback(
+    async (id: string) => {
+      if (!(await leavePlanReview())) return false
+      if (page === 'settings') {
+        if (!(await requestLeaveSettings())) return false
+        clearSettingsTabDirty(settingsTab)
+      }
+      if (onOpenInSplit) {
+        onOpenInSplit(id)
+      } else {
+        useSplitLayoutStore.getState().openInSplit(id)
+        onSelect(id)
+      }
+      return true
+    },
+    [leavePlanReview, onOpenInSplit, onSelect, page, requestLeaveSettings, settingsTab],
   )
 
   useBackGesture()
@@ -368,45 +395,89 @@ export function AppShell(props: ShellProps) {
     })
   }
 
-  const openSettingsTab = (tab: typeof settingsTab) => {
-    const needPlanGuard = usePlanReviewStore.getState().activeReviewId !== null
-    const needSettingsGuard = page === 'settings' && tab !== settingsTab && settingsDirty
-    if (!needPlanGuard && !needSettingsGuard) {
-      if (tab !== settingsTab) {
-        clearSettingsTabDirty(settingsTab)
-        onSettingsTabChange(tab)
+  const openSettingsTab = useCallback(
+    (tab: typeof settingsTab) => {
+      const needPlanGuard = usePlanReviewStore.getState().activeReviewId !== null
+      const needSettingsGuard = page === 'settings' && tab !== settingsTab && settingsDirty
+      if (!needPlanGuard && !needSettingsGuard) {
+        if (tab !== settingsTab) {
+          clearSettingsTabDirty(settingsTab)
+          onSettingsTabChange(tab)
+        }
+        onOpenSettings()
+        return
       }
-      onOpenSettings()
-      return
-    }
-    void (async () => {
-      if (needPlanGuard && !(await leavePlanReview())) return
-      if (page === 'settings') {
-        if (!(await changeSettingsTab(tab))) return
-      } else if (tab !== settingsTab) {
-        clearSettingsTabDirty(settingsTab)
-        onSettingsTabChange(tab)
-      }
-      onOpenSettings()
-    })()
-  }
+      void (async () => {
+        if (needPlanGuard && !(await leavePlanReview())) return
+        if (page === 'settings') {
+          if (!(await changeSettingsTab(tab))) return
+        } else if (tab !== settingsTab) {
+          clearSettingsTabDirty(settingsTab)
+          onSettingsTabChange(tab)
+        }
+        onOpenSettings()
+      })()
+    },
+    [changeSettingsTab, leavePlanReview, onOpenSettings, onSettingsTabChange, page, settingsDirty, settingsTab],
+  )
 
   const commandShortcut =
     platform === null ? ['Ctrl/⌘', 'K'] : platform === 'macos' || platform === 'ios' ? ['⌘', 'K'] : ['Ctrl', 'K']
-  const createConversation = async (projectId?: string | null) => {
-    if (!(await leavePlanReview())) return
-    const leavesSettings = page === 'settings'
-    if (leavesSettings) {
-      if (!(await requestLeaveSettings())) return
-    }
-    setActionError(null)
-    try {
-      await onCreate(projectId)
-      if (leavesSettings) clearSettingsTabDirty(settingsTab)
-    } catch (error) {
-      setActionError(t('sidebar.createConversationFailed', { error: String(error) }))
-    }
-  }
+  const createConversation = useCallback(
+    async (projectId?: string | null) => {
+      if (!(await leavePlanReview())) return
+      const leavesSettings = page === 'settings'
+      if (leavesSettings) {
+        if (!(await requestLeaveSettings())) return
+      }
+      setActionError(null)
+      try {
+        await onCreate(projectId)
+        if (leavesSettings) clearSettingsTabDirty(settingsTab)
+      } catch (error) {
+        setActionError(t('sidebar.createConversationFailed', { error: String(error) }))
+      }
+    },
+    [leavePlanReview, onCreate, page, requestLeaveSettings, settingsTab, t],
+  )
+
+  const createConversationInPane = useCallback(
+    async (paneId: string, projectId?: string | null) => {
+      if (!(await leavePlanReview())) return
+      const leavesSettings = page === 'settings'
+      if (leavesSettings) {
+        if (!(await requestLeaveSettings())) return
+      }
+      setActionError(null)
+      try {
+        if (onCreateInPane) {
+          await onCreateInPane(paneId, projectId)
+        } else {
+          await onCreate(projectId)
+        }
+        if (leavesSettings) clearSettingsTabDirty(settingsTab)
+      } catch (error) {
+        setActionError(t('sidebar.createConversationFailed', { error: String(error) }))
+      }
+    },
+    [leavePlanReview, onCreate, onCreateInPane, page, requestLeaveSettings, settingsTab, t],
+  )
+
+  const createWithDraftInPane = useCallback(
+    async (paneId: string, draft: Parameters<typeof onCreateWithDraft>[0]) => {
+      if (onCreateWithDraftInPane) {
+        await onCreateWithDraftInPane(paneId, draft)
+      } else {
+        await onCreateWithDraft(draft)
+      }
+    },
+    [onCreateWithDraft, onCreateWithDraftInPane],
+  )
+
+  const effectivePendingTurn = useMemo(
+    () => pendingTurn ?? (pendingDraft && activeId ? { conversationId: activeId, draft: pendingDraft } : null),
+    [activeId, pendingDraft, pendingTurn],
+  )
 
   const activeTrail = activeReviewId === null ? (trailRegistration?.trail ?? null) : null
   const hasTrail = activeTrail !== null && activeTrail.segments.length > 1
@@ -444,6 +515,7 @@ export function AppShell(props: ShellProps) {
               conversations={conversations}
               activeId={activeId}
               onSelect={(id) => void selectConversation(id)}
+              onOpenInSplit={!isMobile ? (id) => void openConversationInSplit(id) : undefined}
               onCreate={createConversation}
               onOpenSearch={() => setPaletteOpen(true)}
               onOpenRemotePicker={() => setRemotePickerOpen(true)}
@@ -544,6 +616,7 @@ export function AppShell(props: ShellProps) {
               )}
               <RemoteStatus />
               <div data-slot="app-header-actions" className="m-app-frame__actions">
+                {!isMobile && page === 'chat' && !activeReviewId && <SplitLayoutMenu />}
                 {/* Only where the panel it toggles can open. */}
                 {activeId && !isMobile && page === 'chat' && !activeReviewId && (
                   <>
@@ -635,26 +708,19 @@ export function AppShell(props: ShellProps) {
                 that enclosed both would have the settings page inside a panel
                 it has no business being in. */}
                   {(() => {
-                    const chatPane = (
-                      <div data-slot="app-chat-pane" className="m-app-frame__chat-pane">
-                        {activeId ? (
-                          <ChatView
-                            key={activeId}
-                            conversationId={activeId}
-                            initialDraft={pendingDraft}
-                            onInitialDraftConsumed={onInitialDraftConsumed}
-                            onCreate={createConversation}
-                            onOpenSettingsTab={openSettingsTab}
-                          />
-                        ) : (
-                          <EmptyState
-                            onSubmit={onCreateWithDraft}
-                            onCreate={onCreate}
-                            onOpenSettingsTab={openSettingsTab}
-                            activeProjectId={activeProjectId}
-                          />
-                        )}
-                      </div>
+                    const workspace = (
+                      <SplitWorkspace
+                        conversations={conversations}
+                        activeId={activeId}
+                        activeProjectId={activeProjectId}
+                        pendingTurn={effectivePendingTurn}
+                        isMobile={isMobile}
+                        onInitialDraftConsumed={onInitialDraftConsumed}
+                        onCreateInPane={createConversationInPane}
+                        onCreateWithDraftInPane={createWithDraftInPane}
+                        onOpenSettingsTab={openSettingsTab}
+                        onSplitBlocked={setActionError}
+                      />
                     )
                     return showChanges && activeId ? (
                       <ResizablePanels
@@ -664,7 +730,7 @@ export function AppShell(props: ShellProps) {
                         className="m-app-frame__split"
                       >
                         {[
-                          chatPane,
+                          workspace,
                           <ChangesPanel
                             key="changes"
                             conversationId={activeId}
@@ -673,7 +739,7 @@ export function AppShell(props: ShellProps) {
                         ]}
                       </ResizablePanels>
                     ) : (
-                      chatPane
+                      workspace
                     )
                   })()}
                 </div>

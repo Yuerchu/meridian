@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/api'
-import { useConversationStore } from '@/stores/conversation-store'
+import { useTranscriptConversationId } from '@/hooks/use-transcript-conversation'
 import type { ToolCallDisplay } from '@/types'
 
 /**
@@ -38,7 +38,7 @@ function rememberEditLocation(callId: string, line: number | null) {
 }
 
 export function useEditLocation(data: ToolCallDisplay, path: string | null, oldString: string | null): number | null {
-  const conversationId = useConversationStore((s) => s.activeId)
+  const conversationId = useTranscriptConversationId()
   const [line, setLine] = useState<number | null>(() => cache.get(data.call_id) ?? null)
   const asking = (data.status === 'pending' || data.status === 'running') && path !== null && oldString !== null
 

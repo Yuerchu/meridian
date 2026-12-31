@@ -51,6 +51,7 @@ import {
 } from '@/components/yuerchu-ui/components/chat-bubble/chat-bubble'
 import { ChatToolPresentationProvider } from '@/components/yuerchu-ui/components/chat-tool/chat-tool'
 import { useConversationStore } from '@/stores/conversation-store'
+import { selectVisibleConversationIds, useSplitLayoutStore } from '@/stores/split-layout-store'
 import { useTranscriptConversationId } from '@/hooks/use-transcript-conversation'
 import { ErrorBoundary } from '@/components/error-boundary'
 
@@ -224,20 +225,25 @@ let latestMenuCopy = 0
 
 function useMenuCopy() {
   const { t } = useTranslation()
+  const transcriptId = useTranscriptConversationId()
   const activeId = useConversationStore((s) => s.activeId)
   const setClipboardError = useConversationStore((s) => s.setClipboardError)
   return useCallback(
     (text: string) => {
+      // Sub-agent sheets have no status row of their own, so only route errors
+      // to the transcript's own conversation when it is actually a visible pane.
+      const splitVisible = selectVisibleConversationIds(useSplitLayoutStore.getState())
+      const targetId = transcriptId && splitVisible.has(transcriptId) ? transcriptId : activeId
       const attempt = ++latestMenuCopy
       writeClipboard(text).then(
-        () => attempt === latestMenuCopy && activeId && setClipboardError(activeId, null),
+        () => attempt === latestMenuCopy && targetId && setClipboardError(targetId, null),
         (reason: unknown) =>
           attempt === latestMenuCopy &&
-          activeId &&
-          setClipboardError(activeId, t('common.copyFailed', { error: errorMessage(reason) })),
+          targetId &&
+          setClipboardError(targetId, t('common.copyFailed', { error: errorMessage(reason) })),
       )
     },
-    [activeId, setClipboardError, t],
+    [activeId, setClipboardError, t, transcriptId],
   )
 }
 

@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { RevealHostContext, useRevealedText, type RevealHost } from './use-revealed-text'
+import { BACKGROUND_RENDER_INTERVAL_MS, RevealHostContext, useRevealedText, type RevealHost } from './use-revealed-text'
 
 const reduced = vi.hoisted(() => ({ value: false }))
 vi.mock('motion/react', () => ({ useReducedMotion: () => reduced.value }))
@@ -18,11 +18,19 @@ describe('useRevealedText', () => {
   afterEach(() => vi.useRealTimers())
 
   /** Inside a transcript that hydrated `age` ms ago, or outside any transcript. */
-  function stream(initial: string, { age, report }: { age?: number; report?: RevealHost['report'] } = {}) {
+  function stream(
+    initial: string,
+    {
+      age,
+      report,
+      getRenderIntervalMs,
+    }: { age?: number; report?: RevealHost['report']; getRenderIntervalMs?: RevealHost['getRenderIntervalMs'] } = {},
+  ) {
     const key = `b${nextKey++}`
     const host: RevealHost = {
       mountedAt: age === undefined ? Number.POSITIVE_INFINITY : performance.now() - age,
       report: report ?? (() => {}),
+      getRenderIntervalMs,
     }
     const wrapper = ({ children }: { children: ReactNode }) => (
       <RevealHostContext value={host}>{children}</RevealHostContext>
@@ -147,5 +155,30 @@ describe('useRevealedText', () => {
       const last = result.current.text.charCodeAt(result.current.text.length - 1)
       expect(last >= 0xd800 && last <= 0xdbff).toBe(false)
     }
+  })
+
+  it('respects a relaxed host render interval for unfocused split panes', () => {
+    let commits = 0
+    const key = `b${nextKey++}`
+    const host: RevealHost = {
+      mountedAt: performance.now() - 5000,
+      report: () => {},
+      getRenderIntervalMs: () => BACKGROUND_RENDER_INTERVAL_MS,
+    }
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <RevealHostContext value={host}>{children}</RevealHostContext>
+    )
+    const { result } = renderHook(
+      ({ content, streaming }) => {
+        commits++
+        return useRevealedText(key, content, streaming)
+      },
+      { initialProps: { content: LONG, streaming: true }, wrapper },
+    )
+    const initialCommits = commits
+    act(() => vi.advanceTimersByTime(400))
+    // At 80ms cadence over 400ms, commits stay tightly bounded (~5 instead of ~17 at 24ms).
+    expect(commits - initialCommits).toBeLessThanOrEqual(7)
+    expect(result.current.text.length).toBeGreaterThan(0)
   })
 })
