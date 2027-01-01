@@ -6,172 +6,18 @@
 //! [`ExportWatermarkPolicy`] / `MediaCompliancePort`.
 
 use base64::Engine;
-use meridian_core::db::entity::media_generation::{MediaGenerationDomain, MediaGenerationSource};
+use meridian_core::db::entity::media_generation::MediaGenerationSource;
 use meridian_core::media::{
-    ExportWatermarkMode, ExportWatermarkPolicy, MediaGenerationJobSpec, MediaGenerationParams, MediaGenerationRecord,
-    MediaReference, MediaReferenceRole, StoredMediaAsset,
+    ExportWatermarkMode, ExportWatermarkPolicy, MediaGenerationJobSpec, MediaGenerationParams, MediaReference,
 };
-use serde::{Deserialize, Serialize};
 
 use crate::ServicesExt;
-use crate::commands::model_config::RequiredNullable;
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaReferenceImageRequest {
-    pub mime_type: String,
-    pub base64_data: RequiredNullable<String>,
-    pub existing_generation_id: RequiredNullable<String>,
-    pub existing_asset_index: RequiredNullable<u32>,
-    pub role: MediaReferenceRole,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaGenerationCreateRequest {
-    pub capability_domain: MediaGenerationDomain,
-    pub logical_model_id: RequiredNullable<String>,
-    pub prompt: String,
-    pub reference_images: Vec<MediaReferenceImageRequest>,
-    pub aspect_ratio: RequiredNullable<String>,
-    pub size: RequiredNullable<String>,
-    pub quality: RequiredNullable<String>,
-    pub count: RequiredNullable<u32>,
-    pub resolution: RequiredNullable<String>,
-    pub duration_seconds: RequiredNullable<u32>,
-    pub seed: RequiredNullable<i64>,
-    pub generate_audio: RequiredNullable<bool>,
-    pub conversation_id: RequiredNullable<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaGenerationListRequest {
-    pub capability_domain: RequiredNullable<MediaGenerationDomain>,
-    pub limit: RequiredNullable<u64>,
-    pub offset: RequiredNullable<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaGenerationReadRequest {
-    pub id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaGenerationCancelRequest {
-    pub id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaGenerationDeleteRequest {
-    pub id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MediaGenerationExportRequest {
-    pub id: String,
-    pub asset_index: u32,
-    pub destination_path: RequiredNullable<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaAssetInfoResponse {
-    pub file_uri: String,
-    pub relative_path: String,
-    pub mime_type: String,
-    pub bytes_len: u64,
-    pub width: Option<u32>,
-    pub height: Option<u32>,
-    pub duration_seconds: Option<f64>,
-    pub revised_prompt: Option<String>,
-    pub produce_id: String,
-    pub is_ai_generated: bool,
-    pub watermark_snapshot: Option<String>,
-}
-
-impl From<StoredMediaAsset> for MediaAssetInfoResponse {
-    fn from(asset: StoredMediaAsset) -> Self {
-        Self {
-            file_uri: asset.file_uri,
-            relative_path: asset.relative_path,
-            mime_type: asset.mime_type,
-            bytes_len: asset.bytes_len,
-            width: asset.width,
-            height: asset.height,
-            duration_seconds: asset.duration_seconds,
-            revised_prompt: asset.revised_prompt,
-            produce_id: asset.produce_id,
-            is_ai_generated: asset.is_ai_generated,
-            watermark_snapshot: asset.watermark_snapshot,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaGenerationInfoResponse {
-    pub id: String,
-    pub capability_domain: String,
-    pub logical_model_id: Option<String>,
-    pub deployment_id: Option<String>,
-    pub provider_id: Option<String>,
-    pub remote_model_id: Option<String>,
-    pub protocol_id: Option<String>,
-    pub prompt: String,
-    pub params_json: String,
-    pub status: String,
-    pub progress_pct: Option<i32>,
-    pub upstream_job_id: Option<String>,
-    pub assets: Vec<MediaAssetInfoResponse>,
-    pub error_message: Option<String>,
-    pub conversation_id: Option<String>,
-    pub source: String,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub completed_at: Option<i64>,
-}
-
-pub type MediaGenerationListResponse = Vec<MediaGenerationInfoResponse>;
-
-impl From<MediaGenerationRecord> for MediaGenerationInfoResponse {
-    fn from(record: MediaGenerationRecord) -> Self {
-        Self {
-            id: record.id,
-            capability_domain: record.capability_domain,
-            logical_model_id: record.logical_model_id,
-            deployment_id: record.deployment_id,
-            provider_id: record.provider_id,
-            remote_model_id: record.remote_model_id,
-            protocol_id: record.protocol_id,
-            prompt: record.prompt,
-            params_json: record.params_json,
-            status: record.status,
-            progress_pct: record.progress_pct,
-            upstream_job_id: record.upstream_job_id,
-            assets: record.assets.into_iter().map(Into::into).collect(),
-            error_message: record.error_message,
-            conversation_id: record.conversation_id,
-            source: record.source,
-            created_at: record.created_at,
-            updated_at: record.updated_at,
-            completed_at: record.completed_at,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaGenerationExportResponse {
-    pub generation_id: String,
-    pub asset_index: u32,
-    pub mime_type: String,
-    pub bytes_len: u64,
-    pub produce_id: String,
-    pub written_path: Option<String>,
-    pub base64_data: Option<String>,
-}
+pub use meridian_core::ipc::media_gen::{
+    MediaGenerationCancelRequest, MediaGenerationCreateRequest, MediaGenerationDeleteRequest,
+    MediaGenerationExportRequest, MediaGenerationExportResponse, MediaGenerationInfoResponse,
+    MediaGenerationListRequest, MediaGenerationListResponse, MediaGenerationReadRequest,
+};
 
 #[tauri::command]
 pub async fn create_media_generation(
@@ -228,7 +74,7 @@ pub async fn create_media_generation(
             count: request.count.0,
             resolution: request.resolution.0,
             duration_seconds: request.duration_seconds.0,
-            seed: request.seed.0,
+            seed: request.seed.0.map(Into::into),
             generate_audio: request.generate_audio.0,
         },
         source: MediaGenerationSource::Studio,
@@ -236,7 +82,7 @@ pub async fn create_media_generation(
     };
 
     let record = runner.submit_background(spec).await?;
-    Ok(record.into())
+    record.try_into()
 }
 
 #[tauri::command]
@@ -252,7 +98,7 @@ pub async fn list_media_generations(
         .media_runner
         .list(request.capability_domain.0, limit, offset)
         .await?;
-    Ok(rows.into_iter().map(Into::into).collect())
+    rows.into_iter().map(TryInto::try_into).collect()
 }
 
 #[tauri::command]
@@ -261,7 +107,7 @@ pub async fn get_media_generation(
     request: MediaGenerationReadRequest,
 ) -> Result<Option<MediaGenerationInfoResponse>, String> {
     let row = app.services().media_runner.get(&request.id).await?;
-    Ok(row.map(Into::into))
+    row.map(TryInto::try_into).transpose()
 }
 
 #[tauri::command]

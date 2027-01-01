@@ -56,13 +56,15 @@ use super::SharedState;
 /// voice assistant status (`default_assistant_granted` / `default_assistant`).
 /// Revision 12 adds `supports_auto_review` to `AcpCheckResponse` and
 /// `acp_escalation` to `ToolApprovalReq` / `PendingApprovalInfoResponse`.
-pub(crate) const API_REV: u32 = 12;
+/// Revision 13 replaces raw `MediaGenerationInfoResponse.params_json: String`
+/// with the strictly typed `params: MediaGenerationParamsInfoResponse` object.
+pub(crate) const API_REV: u32 = 13;
 
 /// The oldest client this server will talk to.
 ///
-/// Revision 12 adds required fields (`supports_auto_review`, `acp_escalation`)
-/// that older strict-schema clients would reject.
-pub(crate) const MIN_CLIENT_REV: u32 = 12;
+/// Revision 13 replaces `params_json` with typed `params` on media generation
+/// responses, which older strict-schema clients would reject.
+pub(crate) const MIN_CLIENT_REV: u32 = 13;
 
 pub(crate) fn router(state: Arc<SharedState>) -> Router {
     Router::new()

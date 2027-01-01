@@ -444,6 +444,9 @@ test('maps Rust shared-IPC types to exact TypeScript types and rejects widened o
   assert.equal(rustIpcTypeToExpectedTs('Decimal'), 'DecimalString')
   assert.equal(rustIpcTypeToExpectedTs('crate::decimal::Decimal'), 'DecimalString')
   assert.equal(rustIpcTypeToExpectedTs('Option<Decimal>'), 'DecimalString | null')
+  assert.equal(rustIpcTypeToExpectedTs('I64String'), 'I64String')
+  assert.equal(rustIpcTypeToExpectedTs('Option<I64String>'), 'I64String | null')
+  assert.equal(rustIpcTypeToExpectedTs('RequiredNullable<I64String>'), 'I64String | null')
   assert.equal(rustIpcTypeToExpectedTs('RequiredNullable<String>'), 'string | null')
   assert.equal(rustIpcTypeToExpectedTs('Vec<DeviceInfoResponse>'), 'DeviceInfoResponse[]')
   assert.equal(rustIpcTypeToExpectedTs('serde_json::Value'), 'unknown')
@@ -453,6 +456,9 @@ test('maps Rust shared-IPC types to exact TypeScript types and rejects widened o
   assert.equal(tsTypeMatchesExpected('DecimalString', 'DecimalString | null'), false)
   assert.equal(tsTypeMatchesExpected('DecimalString | null', 'DecimalString | null'), true)
   assert.equal(tsTypeMatchesExpected('null | DecimalString', 'DecimalString | null'), true)
+  assert.equal(tsTypeMatchesExpected('I64String | null', 'I64String | null'), true)
+  assert.equal(tsTypeMatchesExpected('number | null', 'I64String | null'), false)
+  assert.equal(tsTypeMatchesExpected('I64String | number | null', 'I64String | null'), false)
 })
 
 test('parses Rust enums, type aliases, and multiline TS type aliases cleanly', () => {
@@ -910,4 +916,114 @@ test('fails closed on R5 custom default, R6 serializable double_option, and R7 d
     }),
     { optional: false, type: 'number | null', nullable: true },
   )
+})
+
+test('validates OverrideField patch structs fail-closed and maps typed map keys and provider registry aliases', () => {
+  const overrides = rustStructFieldDeclarations(
+    `
+    pub struct ProviderCapabilityOverrides {
+      #[serde(skip_serializing_if = "OverrideField::is_unset")]
+      supports_tools: OverrideField<bool>,
+      #[serde(skip_serializing_if = "OverrideField::is_unset")]
+      default_effort: OverrideField<Option<ThinkingEffort>>,
+      missing_skip: OverrideField<bool>,
+      #[serde(default, skip_serializing_if = "OverrideField::is_unset")]
+      bad_field_default: OverrideField<bool>,
+      #[serde(deserialize_with = "double_option", skip_serializing_if = "OverrideField::is_unset")]
+      bad_deserialize_with: OverrideField<bool>,
+    }
+    `,
+    'ProviderCapabilityOverrides',
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('ProviderCapabilityOverrides.supports_tools', overrides.get('supports_tools'), {
+      isRequest: false,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: true,
+      isOverrideStruct: true,
+    }),
+    [],
+  )
+  assert.deepEqual(
+    rustIpcFieldExpectation('OverrideField<bool>', {
+      structDerivesSerialize: true,
+      isOverrideStruct: true,
+      serde: overrides.get('supports_tools').serde,
+    }),
+    { optional: true, type: 'boolean', nullable: false },
+  )
+  assert.deepEqual(
+    rustIpcFieldExpectation('OverrideField<Option<ThinkingEffort>>', {
+      structDerivesSerialize: true,
+      isOverrideStruct: true,
+      serde: overrides.get('default_effort').serde,
+    }),
+    { optional: true, type: 'ThinkingEffort | null', nullable: true },
+  )
+  // Missing OverrideField::is_unset on serializable override struct -> fail closed.
+  assert.ok(
+    validateSharedIpcFieldSerde('ProviderCapabilityOverrides.missing_skip', overrides.get('missing_skip'), {
+      structDerivesSerialize: true,
+      isOverrideStruct: true,
+    }).some((m) => m.includes('OverrideField::is_unset')),
+  )
+  assert.equal(
+    rustIpcFieldExpectation('OverrideField<bool>', {
+      structDerivesSerialize: true,
+      isOverrideStruct: true,
+      serde: overrides.get('missing_skip').serde,
+    }),
+    null,
+  )
+  // OverrideField outside a valid all-OverrideField struct -> fail closed.
+  assert.ok(
+    validateSharedIpcFieldSerde('MixedStruct.supports_tools', overrides.get('supports_tools'), {
+      structDerivesSerialize: true,
+      isOverrideStruct: false,
+    }).some((m) => m.includes('不是合法的全 OverrideField 补丁对象')),
+  )
+  assert.equal(
+    rustIpcFieldExpectation('OverrideField<bool>', {
+      structDerivesSerialize: true,
+      isOverrideStruct: false,
+      serde: overrides.get('supports_tools').serde,
+    }),
+    null,
+  )
+  // Field-level serde(default) on OverrideField -> fail closed.
+  assert.ok(
+    validateSharedIpcFieldSerde('ProviderCapabilityOverrides.bad_field_default', overrides.get('bad_field_default'), {
+      structDerivesSerialize: true,
+      isOverrideStruct: true,
+    }).some((m) => m.includes('禁止字段级 serde(default)')),
+  )
+  // Custom serde(deserialize_with) on OverrideField -> fail closed.
+  assert.ok(
+    validateSharedIpcFieldSerde(
+      'ProviderCapabilityOverrides.bad_deserialize_with',
+      overrides.get('bad_deserialize_with'),
+      {
+        structDerivesSerialize: true,
+        isOverrideStruct: true,
+      },
+    ).some((m) => m.includes('deserialize_with')),
+  )
+  assert.equal(
+    rustIpcFieldExpectation('OverrideField<bool>', {
+      structDerivesSerialize: true,
+      isOverrideStruct: true,
+      serde: overrides.get('bad_deserialize_with').serde,
+    }),
+    null,
+  )
+
+  // Typed enum map keys & provider registry aliases & JsonValue equivalence (including nullable unions).
+  assert.equal(rustIpcTypeToExpectedTs('BTreeMap<ApiFormat, String>'), 'Partial<Record<ProviderApiFormat, string>>')
+  assert.equal(rustIpcTypeToExpectedTs('CredentialKind'), 'ProviderCredentialKind')
+  assert.equal(rustIpcTypeToExpectedTs('TransportProfile'), 'ProviderTransportProfile')
+  assert.equal(tsTypeMatchesExpected('JsonValue', 'unknown'), true)
+  assert.equal(tsTypeMatchesExpected('JsonValue | null', 'unknown | null'), true)
+  assert.equal(tsTypeMatchesExpected('null | JsonValue', 'unknown | null'), true)
+  assert.equal(tsTypeMatchesExpected('JsonValue | unknown', 'unknown | null'), false)
+  assert.equal(tsTypeMatchesExpected('unknown', 'JsonValue'), false)
 })

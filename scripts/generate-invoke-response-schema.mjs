@@ -185,6 +185,7 @@ export function runInvokeResponseSchemaGenerator(options = {}) {
     const type = typeOrParts
 
     if (isNamed(type, 'DecimalString')) return { kind: 'decimal' }
+    if (isNamed(type, 'I64String')) return { kind: 'i64' }
     if (isNamed(type, 'JsonValue')) return { kind: 'json' }
 
     const flags = type.flags

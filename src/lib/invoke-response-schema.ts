@@ -1,4 +1,5 @@
 import { assertDecimal } from './decimal'
+import { assertI64String } from './i64'
 import { invokeResponseSchemaDocument } from './invoke-response-schema.generated'
 
 export type InvokeResponseSchema =
@@ -8,6 +9,7 @@ export type InvokeResponseSchema =
   | { readonly kind: 'boolean' }
   | { readonly kind: 'literal'; readonly value: string | number | boolean }
   | { readonly kind: 'decimal' }
+  | { readonly kind: 'i64' }
   | { readonly kind: 'json' }
   | { readonly kind: 'array'; readonly item: InvokeResponseSchema }
   | { readonly kind: 'tuple'; readonly items: readonly InvokeResponseSchema[] }
@@ -109,6 +111,13 @@ function validate(
         assertDecimal(value)
       } catch (error) {
         throw Object.assign(new TypeError(`${path} must be a canonical decimal string`), { cause: error })
+      }
+      return
+    case 'i64':
+      try {
+        assertI64String(value)
+      } catch (error) {
+        throw Object.assign(new TypeError(`${path} must be a canonical i64 string`), { cause: error })
       }
       return
     case 'json':
