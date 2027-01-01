@@ -58,7 +58,7 @@ function blockAfter(source, declaration) {
 }
 
 export function rustStructBody(source, name) {
-  return blockAfter(source, new RegExp(`^[ \\t]*(?:pub(?:\\([^)]*\\))?\\s+)?struct\\s+${name}\\b[^\\{]*\\{`, 'm'))
+  return blockAfter(source, new RegExp(`^[ \\t]*(?:pub(?:\\([^)]*\\))?\\s+)?struct\\s+${name}\\b[^\\{;]*\\{`, 'm'))
 }
 
 export function rustStructFields(source, name) {
@@ -236,66 +236,11 @@ export function parseRustSerdeFieldAttributes(attributes) {
 export function rustStructFieldDeclarations(source, name) {
   const body = rustStructBody(source, name)
   if (body == null) return null
-  const fields = new Map()
-  for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
-    const item = rawItem.trim()
-    if (!item) continue
-    // Split leading `#[...]` attribute lines from `pub field: Type`
-    let idx = 0
-    while (idx < item.length) {
-      while (idx < item.length && /\s/.test(item[idx])) idx += 1
-      if (item[idx] === '#' && item[idx + 1] === '[') {
-        let depth = 0
-        let inStr = false
-        let j = idx + 1
-        while (j < item.length) {
-          const ch = item[j]
-          if (inStr) {
-            if (ch === '\\') j += 2
-            else {
-              if (ch === '"') inStr = false
-              j += 1
-            }
-            continue
-          }
-          if (ch === '"') {
-            inStr = true
-            j += 1
-            continue
-          }
-          if (ch === '[') depth += 1
-          else if (ch === ']') {
-            depth -= 1
-            if (depth === 0) {
-              j += 1
-              break
-            }
-          }
-          j += 1
-        }
-        idx = j
-        continue
-      }
-      break
-    }
-    const attributes = item.slice(0, idx)
-    const rest = item.slice(idx).trim()
-    const fm = rest.match(/^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*([\s\S]+)$/)
-    if (!fm) continue
-    const fieldName = fm[1]
-    const fieldType = fm[2].replace(/\s+/g, ' ').trim()
-    const serde = parseRustSerdeFieldAttributes(attributes)
-    fields.set(fieldName, {
-      attributes,
-      type: fieldType,
-      serde,
-      hasDefault: serde.hasDefault,
-      hasFieldRename: serde.hasFieldRename,
-      hasRequiredNullableAttr: serde.isRequiredNullableDeserializer,
-      hasDoubleOptionAttr: serde.isDoubleOptionDeserializer,
-      hasPatchNullableAttr: serde.isPatchNullableDeserializer,
-    })
-  }
+  const { fields, unparseable } = parseRustFieldBlock(body)
+  Object.defineProperty(fields, 'unparseableFields', {
+    value: unparseable,
+    enumerable: false,
+  })
   return fields
 }
 
@@ -998,7 +943,7 @@ function parseRustSerdeContainerAttributes(attributes) {
         result.hasRenameAll = true
         const val = item.match(/^rename_all\s*=\s*"([^"]*)"$/)
         if (val && result.renameAll == null && !result.hasUnsupportedRenameAll) {
-          const mode = val[1].trim()
+          const mode = val[1]
           if (
             mode === 'snake_case' ||
             mode === 'SCREAMING_SNAKE_CASE' ||
@@ -1020,7 +965,7 @@ function parseRustSerdeContainerAttributes(attributes) {
       } else if (/^tag\s*=/.test(item)) {
         result.hasTag = true
         const val = item.match(/^tag\s*=\s*"([^"]+)"$/)
-        if (val && result.tag == null) result.tag = val[1].trim()
+        if (val && result.tag == null && !/\s/.test(val[1])) result.tag = val[1]
         else {
           result.tag = null
           result.hasUnsupportedContainerAttr = true
@@ -1028,7 +973,7 @@ function parseRustSerdeContainerAttributes(attributes) {
       } else if (/^content\s*=/.test(item)) {
         result.hasContent = true
         const val = item.match(/^content\s*=\s*"([^"]+)"$/)
-        if (val && result.content == null) result.content = val[1].trim()
+        if (val && result.content == null && !/\s/.test(val[1])) result.content = val[1]
         else {
           result.content = null
           result.hasUnsupportedContainerAttr = true
@@ -1036,12 +981,12 @@ function parseRustSerdeContainerAttributes(attributes) {
       } else if (/^try_from\s*=/.test(item)) {
         result.hasTryFrom = true
         const val = item.match(/^try_from\s*=\s*"([^"]+)"$/)
-        if (val && result.tryFrom == null) result.tryFrom = val[1].trim()
+        if (val && result.tryFrom == null && !/\s/.test(val[1])) result.tryFrom = val[1]
         else result.tryFrom = null
       } else if (/^into\s*=/.test(item)) {
         result.hasInto = true
         const val = item.match(/^into\s*=\s*"([^"]+)"$/)
-        if (val && result.into == null) result.into = val[1].trim()
+        if (val && result.into == null && !/\s/.test(val[1])) result.into = val[1]
         else result.into = null
       } else if (/^untagged$/.test(item)) {
         result.hasUntagged = true
@@ -1117,6 +1062,7 @@ function parseRustSerdeVariantAttributes(attributes) {
 
 function parseRustFieldBlock(body) {
   const fields = new Map()
+  const unparseable = []
   for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
     const item = rawItem.trim()
     if (!item) continue
@@ -1159,11 +1105,23 @@ function parseRustFieldBlock(body) {
     }
     const attrs = item.slice(0, idx)
     const decl = item.slice(idx).trim()
-    const match = decl.match(/^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*([\s\S]+)$/)
-    if (!match) continue
+    const match = decl.match(/^(?:pub(?:\([^)]*\))?\s+)?(r#)?([A-Za-z_]\w*)\s*:\s*([\s\S]+)$/)
+    if (!match) {
+      unparseable.push(item)
+      continue
+    }
+    const isRawIdent = match[1] === 'r#'
+    const fieldName = match[2]
+    const fieldType = match[3].replace(/\s+/g, ' ').trim()
+    if (!fieldType || fields.has(fieldName)) {
+      unparseable.push(item)
+      continue
+    }
     const serde = parseRustSerdeFieldAttributes(attrs)
-    fields.set(match[1], {
-      type: match[2].replace(/\s+/g, ' ').trim(),
+    fields.set(fieldName, {
+      rawName: isRawIdent ? `r#${fieldName}` : fieldName,
+      isRawIdent,
+      type: fieldType,
       attributes: attrs,
       serde,
       hasDefault: serde.hasDefault,
@@ -1175,7 +1133,7 @@ function parseRustFieldBlock(body) {
       hasFieldRename: serde.hasFieldRename,
     })
   }
-  return fields
+  return { fields, unparseable }
 }
 
 export function rustEnumDeclarations(source) {
@@ -1199,10 +1157,13 @@ export function rustEnumDeclarations(source) {
       const rest = trailing.trim()
       let kind = 'unit'
       let fields = null
+      let unparseableFields = []
       let tupleTypes = null
       if (rest.startsWith('{') && rest.endsWith('}')) {
         kind = 'struct'
-        fields = parseRustFieldBlock(rest.slice(1, -1))
+        const parsed = parseRustFieldBlock(rest.slice(1, -1))
+        fields = parsed.fields
+        unparseableFields = parsed.unparseable
       } else if (rest.startsWith('(') && rest.endsWith(')')) {
         kind = 'tuple'
         tupleTypes = splitTopLevelType(rest.slice(1, -1), ',')
@@ -1217,6 +1178,7 @@ export function rustEnumDeclarations(source) {
         hasData,
         kind,
         fields,
+        unparseableFields,
         tupleTypes,
         hasUnsupportedRename: vSerde.hasUnsupportedRename,
         hasUnsupportedVariantAttr: vSerde.hasUnsupportedVariantAttr,
@@ -1347,11 +1309,23 @@ function splitRustMatchArms(body) {
   return arms
 }
 
+function extractDirectParamMatchBody(fnBody, paramName) {
+  const trimmed = fnBody.trim()
+  const head = trimmed.match(new RegExp(`^match\\s+${paramName}\\s*\\{`))
+  if (!head) return null
+  const matchBody = blockAfter(trimmed, new RegExp(`^match\\s+${paramName}\\s*\\{`))
+  if (matchBody == null) return null
+  const consumed = head[0].length + matchBody.length + 1
+  if (trimmed.slice(consumed).trim() !== '') return null
+  return matchBody
+}
+
 /**
  * Extract the exact integer wire values for a `#[serde(try_from = "i32", into = "i32")]`
  * closed integer enum by verifying both `impl From<E> for Int` and `impl TryFrom<Int> for E`.
- * Returns null (fail-closed) if either impl is missing, mismatched, non-exhaustive, has
- * multi-pattern / range / guarded arms, or lacks a catch-all rejection arm in `TryFrom`.
+ * Returns null (fail-closed) if either impl is missing, transforms the parameter before
+ * matching, is mismatched or non-exhaustive, has multi-pattern / range / guarded arms, or
+ * lacks a catch-all rejection arm in `TryFrom`.
  */
 export function rustIntegerEnumWireValues(source, enumDecl) {
   const { name, variants, serde } = enumDecl
@@ -1376,8 +1350,22 @@ export function rustIntegerEnumWireValues(source, enumDecl) {
   const tryFromBlock = blockAfter(clean, new RegExp(`\\bimpl\\s+TryFrom<${intType}>\\s+for\\s+${name}\\b[^{]*\\{`))
   if (fromBlock == null || tryFromBlock == null) return null
 
-  const fromMatchBody = blockAfter(fromBlock, /\bmatch\s+[^{]+\{/)
-  const tryFromMatchBody = blockAfter(tryFromBlock, /\bmatch\s+[^{]+\{/)
+  const fromSigRe = new RegExp(
+    `\\bfn\\s+from\\s*\\(\\s*(\\w+)\\s*:\\s*(?:${name}|Self)\\s*\\)\\s*->\\s*(?:${intType}|Self)\\s*\\{`,
+  )
+  const tryFromSigRe = new RegExp(
+    `\\bfn\\s+try_from\\s*\\(\\s*(\\w+)\\s*:\\s*${intType}\\s*\\)\\s*->\\s*(?:std::result::)?Result<[^>]+>\\s*\\{`,
+  )
+  const fromParam = fromBlock.match(fromSigRe)?.[1]
+  const tryFromParam = tryFromBlock.match(tryFromSigRe)?.[1]
+  if (!fromParam || !tryFromParam) return null
+
+  const fromFnBody = blockAfter(fromBlock, fromSigRe)
+  const tryFromFnBody = blockAfter(tryFromBlock, tryFromSigRe)
+  if (fromFnBody == null || tryFromFnBody == null) return null
+
+  const fromMatchBody = extractDirectParamMatchBody(fromFnBody, fromParam)
+  const tryFromMatchBody = extractDirectParamMatchBody(tryFromFnBody, tryFromParam)
   if (fromMatchBody == null || tryFromMatchBody == null) return null
 
   const fromArms = splitRustMatchArms(fromMatchBody)

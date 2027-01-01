@@ -2910,6 +2910,9 @@ for (const file of coreIpcFiles) {
       }
     }
     if (fieldDecls == null) continue
+    if (fieldDecls.unparseableFields?.length > 0) {
+      add(file, `共享 IPC 结构体 ${name} 包含无法解析的字段声明：${fieldDecls.unparseableFields.join('; ')}`)
+    }
     const isRequest = name.endsWith('Request')
     const serdeInvalidFields = new Set()
     for (const [field, fDecl] of fieldDecls) {
@@ -3163,6 +3166,14 @@ for (const file of coreIpcFiles) {
           }
           const fieldsMap = new Map()
           if (variant.kind === 'struct') {
+            if (variant.unparseableFields?.length > 0) {
+              add(
+                file,
+                `共享 IPC 枚举 ${eName}::${variant.name} 包含无法解析的字段声明：${variant.unparseableFields.join('; ')}`,
+              )
+              variantError = true
+              continue
+            }
             for (const [fName, fDecl] of variant.fields) {
               const qualified = `${eName}::${variant.name}.${fName}`
               const wireKey = fDecl.serde?.fieldRename ?? fName

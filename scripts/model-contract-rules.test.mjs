@@ -1385,3 +1385,123 @@ test('enforces 5-way preference key consistency across Key, as_str, Update, Resp
     ),
   )
 })
+
+test('meridian#258 R1/R2/R3: rejects transformed integer-enum scrutinees, whitespace in tag/content, and raw/unparseable fields', () => {
+  // R1: From/TryFrom match must directly match the untouched parameter.
+  const validIntEnum = `
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+    #[serde(try_from = "i32", into = "i32")]
+    pub enum MessageRating {
+      Negative,
+      Positive,
+    }
+    impl TryFrom<i32> for MessageRating {
+      type Error = String;
+      fn try_from(value: i32) -> Result<Self, Self::Error> {
+        match value {
+          -1 => Ok(Self::Negative),
+          1 => Ok(Self::Positive),
+          _ => Err(format!("invalid {value}")),
+        }
+      }
+    }
+    impl From<MessageRating> for i32 {
+      fn from(rating: MessageRating) -> Self {
+        match rating {
+          MessageRating::Negative => -1,
+          MessageRating::Positive => 1,
+        }
+      }
+    }
+  `
+  const [validDecl] = rustEnumDeclarations(validIntEnum)
+  assert.deepEqual(rustIntegerEnumWireValues(validIntEnum, validDecl), [-1, 1])
+
+  const transformedScrutinee = validIntEnum.replace('match value {', 'match value.signum() {')
+  assert.equal(rustIntegerEnumWireValues(transformedScrutinee, rustEnumDeclarations(transformedScrutinee)[0]), null)
+
+  const preTransformed = validIntEnum.replace('match value {', 'let value = value.signum();\n        match value {')
+  assert.equal(rustIntegerEnumWireValues(preTransformed, rustEnumDeclarations(preTransformed)[0]), null)
+
+  const postTransformedFrom = validIntEnum.replace(
+    'MessageRating::Positive => 1,\n        }',
+    'MessageRating::Positive => 1,\n        } * 1',
+  )
+  assert.equal(rustIntegerEnumWireValues(postTransformedFrom, rustEnumDeclarations(postTransformedFrom)[0]), null)
+
+  // R2: serde tag / content must not trim whitespace away.
+  const [badTag, badContent, badRenameAll] = rustEnumDeclarations(`
+    #[derive(Serialize)]
+    #[serde(tag = "type ", rename_all = "snake_case")]
+    pub enum BadTagSpace {
+      ImageUrl { image_url: String },
+    }
+    #[derive(Serialize)]
+    #[serde(tag = "key", content = " value")]
+    pub enum BadContentSpace {
+      Shell(Option<String>),
+    }
+    #[derive(Serialize)]
+    #[serde(rename_all = "snake_case ")]
+    pub enum BadRenameAllSpace {
+      Alpha,
+    }
+  `)
+  assert.equal(badTag.serde.tag, null)
+  assert.equal(badTag.serde.hasUnsupportedContainerAttr, true)
+  assert.equal(badContent.serde.content, null)
+  assert.equal(badContent.serde.hasUnsupportedContainerAttr, true)
+  assert.equal(badRenameAll.serde.renameAll, null)
+  assert.equal(badRenameAll.serde.hasUnsupportedRenameAll, true)
+
+  // R3: raw identifiers (r#type) are mapped to their wire key ("type") and unparseable fields fail closed.
+  const [enumWithRawAndBad] = rustEnumDeclarations(`
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub enum ApprovalDecisionInput {
+      Approve { r#type: String },
+      Broken { unexpected_macro!(x) },
+    }
+  `)
+  assert.equal(enumWithRawAndBad.variants[0].fields.get('type')?.type, 'String')
+  assert.equal(enumWithRawAndBad.variants[0].fields.get('type')?.isRawIdent, true)
+  assert.deepEqual(enumWithRawAndBad.variants[0].unparseableFields, [])
+  assert.equal(enumWithRawAndBad.variants[1].unparseableFields.length, 1)
+
+  const structWithRaw = rustStructFieldDeclarations(
+    `
+    pub struct RawFieldStruct {
+      pub r#type: String,
+    }
+    `,
+    'RawFieldStruct',
+  )
+  assert.equal(structWithRaw.get('type')?.type, 'String')
+  assert.equal(structWithRaw.get('type')?.isRawIdent, true)
+  assert.deepEqual(structWithRaw.unparseableFields, [])
+
+  const structWithUnparseable = rustStructFieldDeclarations(
+    `
+    pub struct BrokenFieldStruct {
+      pub ok: String,
+      weird_macro!(bar),
+    }
+    `,
+    'BrokenFieldStruct',
+  )
+  assert.equal(structWithUnparseable.unparseableFields.length, 1)
+
+  // Tuple structs followed by `impl` must not read the `impl` block as struct fields.
+  assert.equal(
+    rustStructFieldDeclarations(
+      `
+      pub struct I64String(pub i64);
+      impl I64String {
+        pub const fn get(self) -> i64 { self.0 }
+      }
+      `,
+      'I64String',
+    ),
+    null,
+  )
+})
