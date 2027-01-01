@@ -2909,6 +2909,15 @@ for (const file of coreIpcFiles) {
         add(file, `${name} 必须使用 serde deny_unknown_fields`)
       }
     }
+    if (name === 'I64String') {
+      if (
+        coreIpcPublicTypes != null &&
+        !/export\s+type\s+\{\s*I64String\s*\}\s+from\s+['"]\.\/lib\/i64['"]/.test(coreIpcPublicTypes)
+      ) {
+        add('src/types.ts', 'meridian_core::ipc::I64String 必须在 src/types.ts 中以 branded I64String 导出')
+      }
+      continue
+    }
     if (fieldDecls == null) continue
     if (fieldDecls.unparseableFields?.length > 0) {
       add(file, `共享 IPC 结构体 ${name} 包含无法解析的字段声明：${fieldDecls.unparseableFields.join('; ')}`)
@@ -2951,12 +2960,6 @@ for (const file of coreIpcFiles) {
       if (/\b(?:f32|f64)\b/.test(type) && (isCoreIpcMoneyField(name, field) || isCoreIpcMoneyField(name, wireKey))) {
         add(file, `公开 IPC 金额字段 ${qualified} 禁止二进制浮点，当前为 ${type}`)
       }
-    }
-    if (name === 'I64String' && coreIpcPublicTypes != null) {
-      if (!/export\s+type\s+\{\s*I64String\s*\}\s+from\s+['"]\.\/lib\/i64['"]/.test(coreIpcPublicTypes)) {
-        add('src/types.ts', 'meridian_core::ipc::I64String 必须在 src/types.ts 中以 branded I64String 导出')
-      }
-      continue
     }
     if (!CORE_IPC_WIRE_PRIMITIVES.has(name) && coreIpcPublicTypes != null) {
       const tsDecls = typescriptInterfaceFieldDeclarations(coreIpcPublicTypes, name)

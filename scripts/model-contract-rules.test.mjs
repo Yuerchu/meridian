@@ -1505,3 +1505,23 @@ test('meridian#258 R1/R2/R3: rejects transformed integer-enum scrutinees, whites
     null,
   )
 })
+
+test('meridian#258 R4: tuple struct I64String keeps fieldDecls === null while branded export check runs before skip', () => {
+  const ipcMod = readFileSync(new URL('../src-tauri/crates/core/src/ipc/mod.rs', import.meta.url), 'utf8')
+  const typesTs = readFileSync(new URL('../src/types.ts', import.meta.url), 'utf8')
+  const guardSrc = readFileSync(new URL('./check-model-contracts.mjs', import.meta.url), 'utf8')
+
+  const i64Decl = rustStructDeclarations(ipcMod).find((d) => d.name === 'I64String' && d.isPublic)
+  assert.ok(i64Decl, 'I64String must be discovered as a public struct declaration')
+  assert.equal(rustStructFieldDeclarations(ipcMod, 'I64String'), null)
+  assert.match(typesTs, /export\s+type\s+\{\s*I64String\s*\}\s+from\s+['"]\.\/lib\/i64['"]/)
+
+  const i64CheckIdx = guardSrc.indexOf("if (name === 'I64String')")
+  const fieldDeclsSkipIdx = guardSrc.indexOf('if (fieldDecls == null) continue')
+  assert.ok(i64CheckIdx > 0, 'check-model-contracts.mjs must check I64String branded export')
+  assert.ok(fieldDeclsSkipIdx > 0, 'check-model-contracts.mjs must skip tuple structs after primitive checks')
+  assert.ok(
+    i64CheckIdx < fieldDeclsSkipIdx,
+    'I64String branded export check must run before `if (fieldDecls == null) continue`',
+  )
+})
