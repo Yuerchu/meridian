@@ -931,6 +931,12 @@ test('validates OverrideField patch structs fail-closed and maps typed map keys 
       bad_field_default: OverrideField<bool>,
       #[serde(deserialize_with = "double_option", skip_serializing_if = "OverrideField::is_unset")]
       bad_deserialize_with: OverrideField<bool>,
+      #[serde(deserialize_with = r#"decode_default"#, skip_serializing_if = "OverrideField::is_unset")]
+      bad_raw_deserialize_with: OverrideField<bool>,
+      #[serde(serialize_with = "encode_as_text", skip_serializing_if = "OverrideField::is_unset")]
+      bad_serialize_with: OverrideField<bool>,
+      #[serde(serialize_with = r#"encode_as_text"#, skip_serializing_if = "OverrideField::is_unset")]
+      bad_raw_serialize_with: OverrideField<bool>,
     }
     `,
     'ProviderCapabilityOverrides',
@@ -997,25 +1003,48 @@ test('validates OverrideField patch structs fail-closed and maps typed map keys 
       isOverrideStruct: true,
     }).some((m) => m.includes('禁止字段级 serde(default)')),
   )
-  // Custom serde(deserialize_with) on OverrideField -> fail closed.
-  assert.ok(
-    validateSharedIpcFieldSerde(
-      'ProviderCapabilityOverrides.bad_deserialize_with',
-      overrides.get('bad_deserialize_with'),
-      {
+  // R1: Custom serde(deserialize_with) — both plain and raw Rust string literals — fail closed.
+  assert.equal(overrides.get('bad_deserialize_with').serde.hasDeserializeWith, true)
+  assert.equal(overrides.get('bad_deserialize_with').serde.deserializeWith, 'double_option')
+  assert.equal(overrides.get('bad_raw_deserialize_with').serde.hasDeserializeWith, true)
+  assert.equal(overrides.get('bad_raw_deserialize_with').serde.deserializeWith, null)
+  for (const fieldName of ['bad_deserialize_with', 'bad_raw_deserialize_with']) {
+    assert.ok(
+      validateSharedIpcFieldSerde(`ProviderCapabilityOverrides.${fieldName}`, overrides.get(fieldName), {
         structDerivesSerialize: true,
         isOverrideStruct: true,
-      },
-    ).some((m) => m.includes('deserialize_with')),
-  )
-  assert.equal(
-    rustIpcFieldExpectation('OverrideField<bool>', {
-      structDerivesSerialize: true,
-      isOverrideStruct: true,
-      serde: overrides.get('bad_deserialize_with').serde,
-    }),
-    null,
-  )
+      }).some((m) => m.includes('deserialize_with')),
+    )
+    assert.equal(
+      rustIpcFieldExpectation('OverrideField<bool>', {
+        structDerivesSerialize: true,
+        isOverrideStruct: true,
+        serde: overrides.get(fieldName).serde,
+      }),
+      null,
+    )
+  }
+  // R2: Custom serde(serialize_with) — both plain and raw Rust string literals — fail closed.
+  assert.equal(overrides.get('bad_serialize_with').serde.hasSerializeWith, true)
+  assert.equal(overrides.get('bad_serialize_with').serde.serializeWith, 'encode_as_text')
+  assert.equal(overrides.get('bad_raw_serialize_with').serde.hasSerializeWith, true)
+  assert.equal(overrides.get('bad_raw_serialize_with').serde.serializeWith, null)
+  for (const fieldName of ['bad_serialize_with', 'bad_raw_serialize_with']) {
+    assert.ok(
+      validateSharedIpcFieldSerde(`ProviderCapabilityOverrides.${fieldName}`, overrides.get(fieldName), {
+        structDerivesSerialize: true,
+        isOverrideStruct: true,
+      }).some((m) => m.includes('serialize_with')),
+    )
+    assert.equal(
+      rustIpcFieldExpectation('OverrideField<bool>', {
+        structDerivesSerialize: true,
+        isOverrideStruct: true,
+        serde: overrides.get(fieldName).serde,
+      }),
+      null,
+    )
+  }
 
   // Typed enum map keys & provider registry aliases & JsonValue equivalence (including nullable unions).
   assert.equal(rustIpcTypeToExpectedTs('BTreeMap<ApiFormat, String>'), 'Partial<Record<ProviderApiFormat, string>>')

@@ -137,7 +137,10 @@ export function parseRustSerdeFieldAttributes(attributes) {
     hasSkipSerializingIf: false,
     skipSerializingIf: null,
     hasSkipDeserializing: false,
+    hasDeserializeWith: false,
     deserializeWith: null,
+    hasSerializeWith: false,
+    serializeWith: null,
     isDoubleOptionDeserializer: false,
     isPatchNullableDeserializer: false,
     isRequiredNullableDeserializer: false,
@@ -199,8 +202,13 @@ export function parseRustSerdeFieldAttributes(attributes) {
       } else if (/^skip_deserializing$/.test(item)) {
         result.hasSkipDeserializing = true
       } else if (/^deserialize_with\s*=/.test(item)) {
+        result.hasDeserializeWith = true
         const val = item.match(/^deserialize_with\s*=\s*"([^"]*)"$/)
         if (val) result.deserializeWith = val[1].trim()
+      } else if (/^serialize_with\s*=/.test(item)) {
+        result.hasSerializeWith = true
+        const val = item.match(/^serialize_with\s*=\s*"([^"]*)"$/)
+        if (val) result.serializeWith = val[1].trim()
       } else if (/^with\s*=/.test(item)) {
         result.hasWith = true
       } else if (/^flatten$/.test(item)) {
@@ -547,6 +555,9 @@ export function validateSharedIpcFieldSerde(
   if (serde.hasWith) {
     problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(with)，当前守卫不支持`)
   }
+  if (serde.hasSerializeWith) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(serialize_with)，当前守卫不支持`)
+  }
 
   const overrideInner = unwrapRustGeneric(normalized, 'OverrideField')
   if (overrideInner != null) {
@@ -563,7 +574,7 @@ export function validateSharedIpcFieldSerde(
     if (serde.hasSkip || serde.hasSkipSerializing || serde.hasSkipDeserializing) {
       problems.push(`共享 IPC 覆盖字段 ${qualified} 禁止使用 serde(skip / skip_serializing / skip_deserializing)`)
     }
-    if (serde.deserializeWith != null) {
+    if (serde.hasDeserializeWith) {
       problems.push(`共享 IPC 覆盖字段 ${qualified} 禁止使用自定义 serde(deserialize_with)`)
     }
     if (
@@ -757,14 +768,14 @@ export function rustIpcFieldExpectation(
   const effectiveDoubleOpt = serde?.isDoubleOptionDeserializer ?? hasDoubleOptionAttr
   const effectivePatchNull = serde?.isPatchNullableDeserializer ?? hasPatchNullableAttr
 
-  if (effectiveCustomDefault) return null
+  if (effectiveCustomDefault || serde?.hasSerializeWith) return null
 
   const normalized = stripRustModulePath(rustType.replace(/\s+/g, ' ').trim())
   if (!normalized) return null
 
   const overrideInner = unwrapRustGeneric(normalized, 'OverrideField')
   if (overrideInner != null) {
-    if (!isOverrideStruct || effectiveDefault || serde?.deserializeWith != null) return null
+    if (!isOverrideStruct || effectiveDefault || serde?.hasDeserializeWith || serde?.hasSerializeWith) return null
     if (structDerivesSerialize && !effectiveSkipIsUnset) return null
     const normInner = stripRustModulePath(overrideInner)
     const optInside = unwrapRustGeneric(normInner, 'Option')
