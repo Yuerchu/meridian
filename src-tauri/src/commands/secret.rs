@@ -1,38 +1,7 @@
 use crate::ServicesExt;
 use meridian_core::secrets::{SecretName, SecretScope};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-pub enum SecretKey {
-    #[serde(rename = "REMOTE_TOKEN")]
-    RemoteToken,
-}
-
-impl SecretKey {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::RemoteToken => "REMOTE_TOKEN",
-        }
-    }
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SecretUpsertRequest {
-    pub key: SecretKey,
-    pub value: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SecretReadRequest {
-    pub key: SecretKey,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SecretDeleteRequest {
-    pub key: SecretKey,
-}
+pub use meridian_core::ipc::secret::{SecretDeleteRequest, SecretReadRequest, SecretUpsertRequest};
 
 #[tauri::command]
 pub async fn set_secret(app: tauri::AppHandle, request: SecretUpsertRequest) -> Result<(), String> {

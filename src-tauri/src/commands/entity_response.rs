@@ -5,45 +5,18 @@
 //! the desktop or remote API.
 
 use meridian_core::db::entity::memory::{DeletedBy, MemoryScope, MemoryType, Origin, Visibility};
-use meridian_core::db::entity::skill::SkillSource;
 use meridian_core::db::entity::{
-    assistant, conversation, custom_tool, journal_version, mcp_server, memory, memory_subject, model_config,
-    model_profile, project, provider, queued_prompt, skill, todo_item, todo_list,
+    custom_tool, journal_version, mcp_server, memory, memory_subject, model_config, model_profile, provider,
 };
-use meridian_core::db::sea::ops::todo::TodoListView;
 use meridian_core::db::types::Json;
 use std::collections::BTreeMap;
 
-/// The complete set of first-party conversation kinds exposed over IPC.
-///
-/// Persistence remains nullable because ordinary conversations have no kind.
-/// A present value is parsed here rather than copied through as a string, so a
-/// corrupt or newer database value cannot silently become part of the public
-/// contract.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ConversationAgentKind {
-    Explore,
-    Agent,
-    Acp,
-    RemoteAgent,
-    PlanReview,
-    ImplReview,
-}
-
-impl ConversationAgentKind {
-    pub(crate) fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "explore" => Ok(Self::Explore),
-            "agent" => Ok(Self::Agent),
-            "acp" => Ok(Self::Acp),
-            "remote_agent" => Ok(Self::RemoteAgent),
-            "plan_review" => Ok(Self::PlanReview),
-            "impl_review" => Ok(Self::ImplReview),
-            _ => Err(format!("unknown conversation agent kind `{value}`")),
-        }
-    }
-}
+pub use meridian_core::ipc::assistant::{AssistantInfoResponse, AssistantListResponse};
+pub use meridian_core::ipc::conversation::{ConversationAgentKind, ConversationInfoResponse, ConversationListResponse};
+pub use meridian_core::ipc::project::{ProjectInfoResponse, ProjectListResponse};
+pub use meridian_core::ipc::queue::{QueuedPromptInfoResponse, QueuedPromptListResponse};
+pub use meridian_core::ipc::skill::{SkillInfoResponse, SkillListResponse};
+pub use meridian_core::ipc::todo::TodoInfoResponse;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -260,152 +233,6 @@ fn parse_model_server_tools(raw: &str) -> Result<Vec<meridian_core::provider::Se
     validate_model_server_tools(&tools)?;
     Ok(tools)
 }
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct AssistantInfoResponse {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-    pub avatar: Option<String>,
-    pub system_prompt: String,
-    pub provider_id: Option<String>,
-    pub model_id: Option<String>,
-    pub temperature: Option<f32>,
-    pub top_p: Option<f32>,
-    pub max_tokens: Option<i32>,
-    pub is_default: bool,
-    pub sort_order: i32,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub context_limit: i32,
-    pub compact_keep_recent_tokens: i32,
-    pub enabled_tools: Option<Vec<String>>,
-    pub thinking_enabled: bool,
-    pub thinking_budget: Option<i32>,
-    pub auto_compact_enabled: bool,
-    pub cache_ttl: Option<meridian_core::provider::PromptCacheTtl>,
-    pub cache_expiry_policy: meridian_core::agent::cache_warmer::CacheExpiryPolicy,
-    pub cache_max_warm_count: i32,
-    pub cache_compact_min_tokens: i32,
-    pub logical_model_id: Option<String>,
-    pub deployment_id: Option<String>,
-}
-
-impl From<assistant::Model> for AssistantInfoResponse {
-    fn from(row: assistant::Model) -> Self {
-        Self {
-            id: row.id,
-            name: row.name,
-            description: row.description,
-            avatar: row.avatar,
-            system_prompt: row.system_prompt,
-            provider_id: row.provider_id,
-            model_id: row.model_id,
-            temperature: row.temperature,
-            top_p: row.top_p,
-            max_tokens: row.max_tokens,
-            is_default: row.is_default.get(),
-            sort_order: row.sort_order,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-            context_limit: row.context_limit,
-            compact_keep_recent_tokens: row.compact_keep_recent_tokens,
-            enabled_tools: row.enabled_tools.map(Json::into_inner),
-            thinking_enabled: row.thinking_enabled.get(),
-            thinking_budget: row.thinking_budget,
-            auto_compact_enabled: row.auto_compact_enabled.get(),
-            cache_ttl: row.cache_ttl,
-            cache_expiry_policy: row.cache_expiry_policy,
-            cache_max_warm_count: row.cache_max_warm_count,
-            cache_compact_min_tokens: row.cache_compact_min_tokens,
-            logical_model_id: row.logical_model_id,
-            deployment_id: row.deployment_id,
-        }
-    }
-}
-
-pub type AssistantListResponse = Vec<AssistantInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ConversationInfoResponse {
-    pub id: String,
-    pub title: Option<String>,
-    pub assistant_id: Option<String>,
-    pub is_pinned: bool,
-    pub is_archived: bool,
-    pub message_count: i32,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub project_id: Option<String>,
-    pub thinking_level: Option<meridian_core::provider::capabilities::StoredThinkingLevel>,
-    pub fast_mode: bool,
-    pub mode: Option<meridian_core::agent::modes::ChatMode>,
-    pub head_message_id: Option<String>,
-    pub accept_edits: bool,
-    pub parent_conversation_id: Option<String>,
-    pub spawned_by_message_id: Option<String>,
-    pub spawned_by_call_id: Option<String>,
-    pub spawned_turn_id: Option<String>,
-    pub agent_kind: Option<ConversationAgentKind>,
-    pub agent_provider_id: Option<String>,
-    pub agent_model_id: Option<String>,
-    pub logical_model_id: Option<String>,
-    pub deployment_id: Option<String>,
-}
-
-impl TryFrom<conversation::Model> for ConversationInfoResponse {
-    type Error = String;
-
-    fn try_from(row: conversation::Model) -> Result<Self, Self::Error> {
-        let thinking_level = row
-            .thinking_level
-            .as_deref()
-            .map(meridian_core::provider::capabilities::StoredThinkingLevel::parse)
-            .transpose()?;
-        let mode = row
-            .mode
-            .as_deref()
-            .map(meridian_core::agent::modes::ChatMode::parse)
-            .transpose()?;
-        let agent_kind = row
-            .agent_kind
-            .as_deref()
-            .map(ConversationAgentKind::parse)
-            .transpose()?;
-        // The flags were held to 0/1 at the read.
-        let is_pinned = row.is_pinned.get();
-        let is_archived = row.is_archived.get();
-        let fast_mode = row.fast_mode.get();
-        let accept_edits = row.accept_edits.get();
-        Ok(Self {
-            id: row.id,
-            title: row.title,
-            assistant_id: row.assistant_id,
-            is_pinned,
-            is_archived,
-            message_count: row.message_count,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-            project_id: row.project_id,
-            thinking_level,
-            fast_mode,
-            mode,
-            head_message_id: row.head_message_id,
-            accept_edits,
-            parent_conversation_id: row.parent_conversation_id,
-            spawned_by_message_id: row.spawned_by_message_id,
-            spawned_by_call_id: row.spawned_by_call_id,
-            spawned_turn_id: row.spawned_turn_id,
-            agent_kind,
-            agent_provider_id: row.agent_provider_id,
-            agent_model_id: row.agent_model_id,
-            logical_model_id: row.logical_model_id,
-            deployment_id: row.deployment_id,
-        })
-    }
-}
-
-pub type ConversationListResponse = Vec<ConversationInfoResponse>;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct JournalVersionInfoResponse {
@@ -798,39 +625,6 @@ pub struct LogicalModelInfoResponse {
 
 pub type LogicalModelListResponse = Vec<LogicalModelInfoResponse>;
 
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProjectInfoResponse {
-    pub id: String,
-    pub name: String,
-    pub path: Option<String>,
-    pub source_type: project::ProjectSource,
-    pub source_id: Option<String>,
-    pub channel_kind: Option<String>,
-    pub assistant_id: Option<String>,
-    pub description: Option<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-impl From<project::Model> for ProjectInfoResponse {
-    fn from(row: project::Model) -> Self {
-        Self {
-            id: row.id,
-            name: row.name,
-            path: row.path,
-            source_type: row.source_type,
-            source_id: row.source_id,
-            channel_kind: row.channel_kind,
-            assistant_id: row.assistant_id,
-            description: row.description,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-        }
-    }
-}
-
-pub type ProjectListResponse = Vec<ProjectInfoResponse>;
-
 /// An agent board card, as the board draws it.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct BoardTaskInfoResponse {
@@ -1096,143 +890,6 @@ impl TryFrom<provider::Model> for ProviderInfoResponse {
 pub type ProviderListResponse = Vec<ProviderInfoResponse>;
 
 #[derive(Debug, Clone, serde::Serialize)]
-pub struct QueuedPromptInfoResponse {
-    pub id: String,
-    pub conversation_id: String,
-    pub content: String,
-    pub delivery: meridian_core::db::models::queue::Delivery,
-    pub position: i32,
-    pub created_at: i64,
-    pub dispatched_at: Option<i64>,
-    pub dispatched_turn_id: Option<String>,
-    pub settled_at: Option<i64>,
-    pub settled_message_id: Option<String>,
-    pub held_at: Option<i64>,
-    pub reported_at: Option<i64>,
-}
-
-impl From<queued_prompt::Model> for QueuedPromptInfoResponse {
-    fn from(row: queued_prompt::Model) -> Self {
-        Self {
-            id: row.id,
-            conversation_id: row.conversation_id,
-            content: row.content,
-            delivery: row.delivery,
-            position: row.position,
-            created_at: row.created_at,
-            dispatched_at: row.dispatched_at,
-            dispatched_turn_id: row.dispatched_turn_id,
-            settled_at: row.settled_at,
-            settled_message_id: row.settled_message_id,
-            held_at: row.held_at,
-            reported_at: row.reported_at,
-        }
-    }
-}
-
-pub type QueuedPromptListResponse = Vec<QueuedPromptInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct SkillInfoResponse {
-    pub dir_name: String,
-    pub llm_name: String,
-    pub llm_description: String,
-    pub display_name: String,
-    pub display_description: Option<String>,
-    pub source: SkillSource,
-    pub mtime_hash: Option<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub is_enabled: bool,
-    pub is_builtin: bool,
-}
-
-impl From<skill::Model> for SkillInfoResponse {
-    fn from(row: skill::Model) -> Self {
-        Self {
-            dir_name: row.dir_name,
-            llm_name: row.llm_name,
-            llm_description: row.llm_description,
-            display_name: row.display_name,
-            display_description: row.display_description,
-            source: row.source,
-            mtime_hash: row.mtime_hash,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-            is_enabled: row.is_enabled.get(),
-            is_builtin: row.is_builtin.get(),
-        }
-    }
-}
-
-pub type SkillListResponse = Vec<SkillInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct TodoListInfoResponse {
-    pub id: String,
-    pub conversation_id: String,
-    pub title: String,
-    pub status: todo_list::ListStatus,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-impl From<todo_list::Model> for TodoListInfoResponse {
-    fn from(row: todo_list::Model) -> Self {
-        Self {
-            id: row.id,
-            conversation_id: row.conversation_id,
-            title: row.title,
-            status: row.status,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct TodoItemInfoResponse {
-    pub id: String,
-    pub list_id: String,
-    pub content: String,
-    pub active_form: String,
-    pub status: todo_item::ItemStatus,
-    pub sort_order: i32,
-    pub created_at: i64,
-}
-
-impl From<todo_item::Model> for TodoItemInfoResponse {
-    fn from(row: todo_item::Model) -> Self {
-        Self {
-            id: row.id,
-            list_id: row.list_id,
-            content: row.content,
-            active_form: row.active_form,
-            status: row.status,
-            sort_order: row.sort_order,
-            created_at: row.created_at,
-        }
-    }
-}
-
-pub type TodoItemListResponse = Vec<TodoItemInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct TodoInfoResponse {
-    pub list: TodoListInfoResponse,
-    pub items: TodoItemListResponse,
-}
-
-impl From<TodoListView> for TodoInfoResponse {
-    fn from(view: TodoListView) -> Self {
-        Self {
-            list: view.list.into(),
-            items: view.items.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
 pub struct CustomToolInfoResponse {
     pub id: String,
     pub name: String,
@@ -1276,6 +933,8 @@ pub type CustomToolListResponse = Vec<CustomToolInfoResponse>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meridian_core::db::entity::conversation;
+    use meridian_core::db::entity::skill::SkillSource;
 
     fn conversation_row(agent_kind: Option<&str>) -> conversation::Model {
         conversation::Model {

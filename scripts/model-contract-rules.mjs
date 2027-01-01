@@ -62,11 +62,222 @@ export function rustStructBody(source, name) {
 }
 
 export function rustStructFields(source, name) {
+  const declarations = rustStructFieldDeclarations(source, name)
+  if (declarations == null) return null
+  return new Map([...declarations].map(([field, decl]) => [field, decl.type]))
+}
+
+function stripRustComments(source) {
+  let out = ''
+  let i = 0
+  let inStr = false
+  while (i < source.length) {
+    if (!inStr && source[i] === '/' && source[i + 1] === '/') {
+      while (i < source.length && source[i] !== '\n') i += 1
+      continue
+    }
+    if (!inStr && source[i] === '/' && source[i + 1] === '*') {
+      let depth = 1
+      i += 2
+      while (i < source.length && depth > 0) {
+        if (source[i] === '/' && source[i + 1] === '*') {
+          depth += 1
+          i += 2
+        } else if (source[i] === '*' && source[i + 1] === '/') {
+          depth -= 1
+          i += 2
+        } else {
+          i += 1
+        }
+      }
+      continue
+    }
+    if (!inStr && source[i] === '"') {
+      inStr = true
+      out += source[i]
+      i += 1
+      continue
+    }
+    if (inStr) {
+      if (source[i] === '\\' && i + 1 < source.length) {
+        out += source[i] + source[i + 1]
+        i += 2
+        continue
+      }
+      if (source[i] === '"') inStr = false
+      out += source[i]
+      i += 1
+      continue
+    }
+    out += source[i]
+    i += 1
+  }
+  return out
+}
+
+function serdeFnMatches(fnPath, name) {
+  if (typeof fnPath !== 'string') return false
+  return new RegExp(`^(?:::)?(?:\\w+::)*${name}$`).test(fnPath.trim())
+}
+
+/**
+ * Parse every `#[serde(...)]` attribute on a Rust struct or field into
+ * structured flags (quote- and paren-aware, supporting multiple `#[serde(...)]`
+ * attributes on the same item).
+ */
+export function parseRustSerdeFieldAttributes(attributes) {
+  const result = {
+    hasDefault: false,
+    hasBareDefault: false,
+    hasCustomDefault: false,
+    hasFieldRename: false,
+    hasAlias: false,
+    hasSkip: false,
+    hasSkipSerializing: false,
+    hasSkipSerializingIf: false,
+    skipSerializingIf: null,
+    hasSkipDeserializing: false,
+    deserializeWith: null,
+    isDoubleOptionDeserializer: false,
+    isPatchNullableDeserializer: false,
+    isRequiredNullableDeserializer: false,
+    hasWith: false,
+    hasFlatten: false,
+  }
+  if (!attributes) return result
+
+  const clean = stripRustComments(attributes)
+  const serdePattern = /#\s*\[\s*serde\s*\(/g
+  let match
+  while ((match = serdePattern.exec(clean)) != null) {
+    let depth = 1
+    let inStr = false
+    let i = match.index + match[0].length
+    const start = i
+    while (i < clean.length && depth > 0) {
+      const ch = clean[i]
+      if (inStr) {
+        if (ch === '\\') i += 2
+        else {
+          if (ch === '"') inStr = false
+          i += 1
+        }
+        continue
+      }
+      if (ch === '"') {
+        inStr = true
+        i += 1
+        continue
+      }
+      if (ch === '(') depth += 1
+      else if (ch === ')') depth -= 1
+      i += 1
+    }
+    if (depth !== 0) continue
+    const inner = clean.slice(start, i - 1)
+    for (const rawItem of splitTopLevelType(inner, ',')) {
+      const item = rawItem.trim()
+      if (!item) continue
+      if (/^default$/.test(item)) {
+        result.hasBareDefault = true
+        result.hasDefault = true
+      } else if (/^default\s*=[\s\S]*$/.test(item)) {
+        result.hasCustomDefault = true
+        result.hasDefault = true
+      } else if (/^rename(?:\s*=|\s*\()/.test(item)) {
+        result.hasFieldRename = true
+      } else if (/^alias\s*=/.test(item)) {
+        result.hasAlias = true
+      } else if (/^skip$/.test(item)) {
+        result.hasSkip = true
+      } else if (/^skip_serializing$/.test(item)) {
+        result.hasSkipSerializing = true
+      } else if (/^skip_serializing_if\s*=/.test(item)) {
+        result.hasSkipSerializingIf = true
+        const val = item.match(/^skip_serializing_if\s*=\s*"([^"]*)"$/)
+        if (val) result.skipSerializingIf = val[1].trim()
+      } else if (/^skip_deserializing$/.test(item)) {
+        result.hasSkipDeserializing = true
+      } else if (/^deserialize_with\s*=/.test(item)) {
+        const val = item.match(/^deserialize_with\s*=\s*"([^"]*)"$/)
+        if (val) result.deserializeWith = val[1].trim()
+      } else if (/^with\s*=/.test(item)) {
+        result.hasWith = true
+      } else if (/^flatten$/.test(item)) {
+        result.hasFlatten = true
+      }
+    }
+    serdePattern.lastIndex = i
+  }
+
+  result.isDoubleOptionDeserializer = serdeFnMatches(result.deserializeWith, 'double_option')
+  result.isPatchNullableDeserializer = serdeFnMatches(result.deserializeWith, 'patch_nullable')
+  result.isRequiredNullableDeserializer = serdeFnMatches(result.deserializeWith, 'deserialize_required_nullable')
+  return result
+}
+
+export function rustStructFieldDeclarations(source, name) {
   const body = rustStructBody(source, name)
   if (body == null) return null
   const fields = new Map()
-  for (const match of body.matchAll(/^\s*(?:#\[[^\r\n]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*(.+),\s*$/gm)) {
-    fields.set(match[1], match[2].replace(/\s+/g, ' ').trim())
+  for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
+    const item = rawItem.trim()
+    if (!item) continue
+    // Split leading `#[...]` attribute lines from `pub field: Type`
+    let idx = 0
+    while (idx < item.length) {
+      while (idx < item.length && /\s/.test(item[idx])) idx += 1
+      if (item[idx] === '#' && item[idx + 1] === '[') {
+        let depth = 0
+        let inStr = false
+        let j = idx + 1
+        while (j < item.length) {
+          const ch = item[j]
+          if (inStr) {
+            if (ch === '\\') j += 2
+            else {
+              if (ch === '"') inStr = false
+              j += 1
+            }
+            continue
+          }
+          if (ch === '"') {
+            inStr = true
+            j += 1
+            continue
+          }
+          if (ch === '[') depth += 1
+          else if (ch === ']') {
+            depth -= 1
+            if (depth === 0) {
+              j += 1
+              break
+            }
+          }
+          j += 1
+        }
+        idx = j
+        continue
+      }
+      break
+    }
+    const attributes = item.slice(0, idx)
+    const rest = item.slice(idx).trim()
+    const fm = rest.match(/^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*([\s\S]+)$/)
+    if (!fm) continue
+    const fieldName = fm[1]
+    const fieldType = fm[2].replace(/\s+/g, ' ').trim()
+    const serde = parseRustSerdeFieldAttributes(attributes)
+    fields.set(fieldName, {
+      attributes,
+      type: fieldType,
+      serde,
+      hasDefault: serde.hasDefault,
+      hasFieldRename: serde.hasFieldRename,
+      hasRequiredNullableAttr: serde.isRequiredNullableDeserializer,
+      hasDoubleOptionAttr: serde.isDoubleOptionDeserializer,
+      hasPatchNullableAttr: serde.isPatchNullableDeserializer,
+    })
   }
   return fields
 }
@@ -224,17 +435,24 @@ export function hasForbiddenChannelIdentifier(name) {
 }
 
 export function splitTopLevelType(expr, separator) {
+  let input = expr.trim()
+  if (!input) return []
+  if (separator === '|' && input.startsWith('|')) {
+    // Allow Prettier-style leading `|` on multiline TS unions, stripping only
+    // that single leading delimiter so `| | 'a'` still produces an empty branch.
+    input = input.slice(1)
+  }
   const parts = []
   let current = ''
   let depth = 0
   let quote = null
-  for (let i = 0; i < expr.length; i += 1) {
-    const ch = expr[i]
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]
     if (quote != null) {
       current += ch
-      if (ch === '\\' && i + 1 < expr.length) {
+      if (ch === '\\' && i + 1 < input.length) {
         i += 1
-        current += expr[i]
+        current += input[i]
       } else if (ch === quote) {
         quote = null
       }
@@ -254,7 +472,9 @@ export function splitTopLevelType(expr, separator) {
       current += ch
     }
   }
-  if (current.trim().length > 0) parts.push(current.trim())
+  if (separator === '|' || current.trim().length > 0) {
+    parts.push(current.trim())
+  }
   return parts
 }
 
@@ -275,18 +495,281 @@ function unwrapRustGeneric(type, wrapperName) {
   return null
 }
 
-function stripRustModulePath(type) {
-  let start = 0
-  while (start < type.length) {
+export function stripRustModulePath(type) {
+  const trimmed = type.trim()
+  let start = trimmed.startsWith('::') ? 2 : 0
+  while (start < trimmed.length) {
     let i = start
-    while (i < type.length && /[A-Za-z0-9_]/.test(type[i])) i += 1
-    if (i > start && type[i] === ':' && type[i + 1] === ':') {
+    while (i < trimmed.length && /[A-Za-z0-9_]/.test(trimmed[i])) i += 1
+    if (i > start && trimmed[i] === ':' && trimmed[i + 1] === ':') {
       start = i + 2
       continue
     }
     break
   }
-  return type.slice(start)
+  return trimmed.slice(start)
+}
+
+/**
+ * Validate field-level `#[serde(...)]` attributes against the Rust type shape
+ * for shared `meridian_core::ipc` structs. Fails closed on:
+ * - unsupported `rename` / `alias` / `flatten` / `with`
+ * - three-state `Option<Option<T>>` (`double_option`) or
+ *   `Option<RequiredNullable<T>>` (`patch_nullable`) missing `default` or
+ *   mismatched deserializer / type shape
+ * - required or required-nullable fields carrying `#[serde(default)]`
+ * - required / response fields carrying `skip`, `skip_serializing`, or
+ *   `skip_serializing_if`
+ */
+export function validateSharedIpcFieldSerde(
+  qualified,
+  fieldDecl,
+  { isRequest = false, structDerivesSerialize = !isRequest, structDerivesDeserialize = isRequest } = {},
+) {
+  const problems = []
+  const normalized = stripRustModulePath((fieldDecl.type ?? '').replace(/\s+/g, ' ').trim())
+  const serde = fieldDecl.serde ?? parseRustSerdeFieldAttributes(fieldDecl.attributes ?? '')
+
+  if (serde.hasFieldRename) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(rename)，当前守卫不支持`)
+  }
+  if (serde.hasAlias) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(alias)，当前守卫不支持`)
+  }
+  if (serde.hasFlatten) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(flatten)，当前守卫不支持`)
+  }
+  if (serde.hasWith) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(with)，当前守卫不支持`)
+  }
+
+  const optInner = unwrapRustGeneric(normalized, 'Option')
+  const normOptInner = optInner == null ? null : stripRustModulePath(optInner)
+  const isNestedOption = normOptInner != null && unwrapRustGeneric(normOptInner, 'Option') != null
+  const isOptionRequiredNullable = normOptInner != null && unwrapRustGeneric(normOptInner, 'RequiredNullable') != null
+  const isTopRequiredNullable = unwrapRustGeneric(normalized, 'RequiredNullable') != null
+
+  // R1 / R5 / R6: Three-state `Option<Option<T>>` / `double_option` requires BOTH exact type shape,
+  // bare `#[serde(default)]` (never custom `default = "..."`), and `skip_serializing_if = "Option::is_none"`
+  // whenever the struct derives `Serialize`.
+  if (isNestedOption || serde.isDoubleOptionDeserializer) {
+    if (!isRequest) {
+      problems.push(`共享 IPC 字段 ${qualified} 是三态更新字段，不能用于响应结构`)
+    }
+    if (!isNestedOption) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用了 double_option，但 Rust 类型不是 Option<Option<T>>（当前为 ${fieldDecl.type}）`,
+      )
+    }
+    if (!serde.isDoubleOptionDeserializer) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<Option<T>> 三态类型，必须声明 deserialize_with = "double_option"`,
+      )
+    }
+    if (serde.hasCustomDefault) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<Option<T>> 三态类型，只允许裸 #[serde(default)]，禁止自定义 default = "..."`,
+      )
+    } else if (!serde.hasBareDefault) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<Option<T>> 三态类型，必须声明 #[serde(default, deserialize_with = "double_option")]`,
+      )
+    }
+    if (
+      structDerivesSerialize &&
+      (!serde.hasSkipSerializingIf || !serdeFnMatches(serde.skipSerializingIf, 'is_none'))
+    ) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 double_option 且可序列化，必须同时声明 skip_serializing_if = "Option::is_none"`,
+      )
+    }
+  }
+
+  // R1 / R5: Three-state `Option<RequiredNullable<T>>` / `patch_nullable` requires BOTH exact type shape,
+  // bare `#[serde(default)]` (never custom `default = "..."`), and `skip_serializing_if = "Option::is_none"`
+  // when serializable.
+  if (isOptionRequiredNullable || serde.isPatchNullableDeserializer) {
+    if (!isRequest) {
+      problems.push(`共享 IPC 字段 ${qualified} 是三态更新字段，不能用于响应结构`)
+    }
+    if (!isOptionRequiredNullable) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用了 patch_nullable，但 Rust 类型不是 Option<RequiredNullable<T>>（当前为 ${fieldDecl.type}）`,
+      )
+    }
+    if (!serde.isPatchNullableDeserializer) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<RequiredNullable<T>> 三态类型，必须声明 deserialize_with = "patch_nullable"`,
+      )
+    }
+    if (serde.hasCustomDefault) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<RequiredNullable<T>> 三态类型，只允许裸 #[serde(default)]，禁止自定义 default = "..."`,
+      )
+    } else if (!serde.hasBareDefault) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<RequiredNullable<T>> 三态类型，必须声明 #[serde(default, ...)] 搭配 patch_nullable`,
+      )
+    }
+    if (
+      structDerivesSerialize &&
+      (!serde.hasSkipSerializingIf || !serdeFnMatches(serde.skipSerializingIf, 'is_none'))
+    ) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 patch_nullable 且可序列化，必须同时声明 skip_serializing_if = "Option::is_none"`,
+      )
+    }
+  }
+
+  // R2 / R5: Required-null and required fields must never allow omitted keys via `serde(default)`,
+  // and custom `default = "..."` is rejected on all shared IPC fields.
+  if (serde.isRequiredNullableDeserializer) {
+    if (optInner == null || isNestedOption || isOptionRequiredNullable) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用了 deserialize_required_nullable，但 Rust 类型不是单层 Option<T>（当前为 ${fieldDecl.type}）`,
+      )
+    }
+    if (serde.hasDefault) {
+      problems.push(`共享 IPC 字段 ${qualified} 是必填可空字段，禁止使用 serde(default)（会允许缺键）`)
+    }
+  } else if (isTopRequiredNullable && serde.hasDefault) {
+    problems.push(`共享 IPC 字段 ${qualified} 是必填可空字段，禁止使用 serde(default)（会允许缺键）`)
+  } else if (serde.hasDefault && !isNestedOption && !isOptionRequiredNullable && !(isRequest && optInner != null)) {
+    problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(default)（会允许缺键）`)
+  } else if (serde.hasCustomDefault && !isNestedOption && !isOptionRequiredNullable) {
+    problems.push(`共享 IPC 字段 ${qualified} 禁止使用自定义 serde(default = "...")`)
+  }
+
+  // R7: Shared Response structs that also derive `Deserialize` must annotate single-layer
+  // `Option<T>` fields with `deserialize_required_nullable` so omitted keys are rejected.
+  if (
+    !isRequest &&
+    structDerivesDeserialize &&
+    optInner != null &&
+    !isNestedOption &&
+    !isOptionRequiredNullable &&
+    !serde.isRequiredNullableDeserializer
+  ) {
+    problems.push(
+      `共享 IPC 可反序列化响应字段 ${qualified} 使用 Option<T> 对应必填可空键，必须声明 #[serde(deserialize_with = "deserialize_required_nullable")]`,
+    )
+  }
+
+  if ((isRequest || structDerivesDeserialize) && (serde.hasSkip || serde.hasSkipDeserializing)) {
+    problems.push(`共享 IPC 字段 ${qualified} 禁止使用 serde(skip / skip_deserializing)`)
+  }
+
+  // R4: Required response/serializable fields must never omit keys via skip / skip_serializing / skip_serializing_if.
+  const isOptionalRequestPatch =
+    isRequest &&
+    (isNestedOption || isOptionRequiredNullable || (optInner != null && !serde.isRequiredNullableDeserializer))
+  if (!isOptionalRequestPatch) {
+    if (serde.hasSkip) {
+      problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(skip)，必填键必须始终序列化`)
+    }
+    if (serde.hasSkipSerializing) {
+      problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(skip_serializing)，必填键必须始终序列化`)
+    }
+    if (serde.hasSkipSerializingIf) {
+      problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(skip_serializing_if)，必填键必须始终序列化`)
+    }
+  } else {
+    if (serde.hasSkip) {
+      problems.push(`共享 IPC 字段 ${qualified} 禁止使用 serde(skip)`)
+    }
+    if (serde.hasSkipSerializing) {
+      problems.push(`共享 IPC 字段 ${qualified} 禁止使用 serde(skip_serializing)`)
+    }
+    if (serde.hasSkipSerializingIf && !serdeFnMatches(serde.skipSerializingIf, 'is_none')) {
+      problems.push(
+        `共享 IPC 可选更新字段 ${qualified} 的 skip_serializing_if 只能使用 Option::is_none（当前为 ${serde.skipSerializingIf ?? 'unknown'}）`,
+      )
+    }
+  }
+
+  return problems
+}
+
+/**
+ * Resolve a Rust shared-IPC struct field type (taking into account whether it
+ * lives on a Request vs Response and its parsed serde attributes) into its
+ * exact expected TypeScript wire type and optionality. Fails closed (`null`)
+ * whenever three-state or required-nullable type shapes disagree with their
+ * required serde attributes.
+ */
+export function rustIpcFieldExpectation(
+  rustType,
+  {
+    isRequest = false,
+    structDerivesSerialize = !isRequest,
+    structDerivesDeserialize = isRequest,
+    hasDefault = false,
+    hasBareDefault = hasDefault,
+    hasCustomDefault = false,
+    hasRequiredNullableAttr = false,
+    hasDoubleOptionAttr = false,
+    hasPatchNullableAttr = false,
+    serde = null,
+  } = {},
+) {
+  const effectiveDefault = serde?.hasDefault ?? (hasBareDefault || hasCustomDefault)
+  const effectiveBareDefault =
+    serde != null ? serde.hasBareDefault && !serde.hasCustomDefault : hasBareDefault && !hasCustomDefault
+  const effectiveCustomDefault = serde?.hasCustomDefault ?? hasCustomDefault
+  const effectiveSkipIsNone =
+    serde != null ? serde.hasSkipSerializingIf && serdeFnMatches(serde.skipSerializingIf, 'is_none') : false
+  const effectiveReqNull = serde?.isRequiredNullableDeserializer ?? hasRequiredNullableAttr
+  const effectiveDoubleOpt = serde?.isDoubleOptionDeserializer ?? hasDoubleOptionAttr
+  const effectivePatchNull = serde?.isPatchNullableDeserializer ?? hasPatchNullableAttr
+
+  if (effectiveCustomDefault) return null
+
+  const normalized = stripRustModulePath(rustType.replace(/\s+/g, ' ').trim())
+  if (!normalized) return null
+
+  const optInner = unwrapRustGeneric(normalized, 'Option')
+  if (optInner != null) {
+    const normInner = stripRustModulePath(optInner)
+    const reqNullInside = unwrapRustGeneric(normInner, 'RequiredNullable')
+    if (reqNullInside != null || effectivePatchNull) {
+      if (!isRequest || reqNullInside == null || !effectivePatchNull || !effectiveBareDefault) return null
+      if (structDerivesSerialize && !effectiveSkipIsNone) return null
+      const mapped = rustIpcTypeToExpectedTs(reqNullInside)
+      return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
+    }
+    const nestedOpt = unwrapRustGeneric(normInner, 'Option')
+    if (nestedOpt != null || effectiveDoubleOpt) {
+      if (!isRequest || nestedOpt == null || !effectiveDoubleOpt || !effectiveBareDefault) return null
+      if (structDerivesSerialize && !effectiveSkipIsNone) return null
+      const mapped = rustIpcTypeToExpectedTs(nestedOpt)
+      return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
+    }
+    if (effectiveReqNull) {
+      if (effectiveDefault) return null
+      const mapped = rustIpcTypeToExpectedTs(normInner)
+      return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
+    }
+    if (isRequest) {
+      const mapped = rustIpcTypeToExpectedTs(normInner)
+      return mapped == null ? null : { optional: true, type: mapped, nullable: false }
+    }
+    if (effectiveDefault || structDerivesDeserialize) return null
+    const mapped = rustIpcTypeToExpectedTs(normInner)
+    return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
+  }
+
+  if (effectiveDoubleOpt || effectivePatchNull || effectiveReqNull) return null
+
+  const reqNullInner = unwrapRustGeneric(normalized, 'RequiredNullable')
+  if (reqNullInner != null) {
+    if (effectiveDefault) return null
+    const mapped = rustIpcTypeToExpectedTs(reqNullInner)
+    return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
+  }
+
+  if (effectiveDefault) return null
+  const mapped = rustIpcTypeToExpectedTs(normalized)
+  return mapped == null ? null : { optional: false, type: mapped, nullable: false }
 }
 
 /**
@@ -299,8 +782,10 @@ export function rustIpcTypeToExpectedTs(rustType) {
 
   const optInner = unwrapRustGeneric(normalized, 'Option')
   if (optInner != null) {
-    const reqNullInside = unwrapRustGeneric(optInner, 'RequiredNullable')
-    const mapped = rustIpcTypeToExpectedTs(reqNullInside ?? optInner)
+    const normInner = stripRustModulePath(optInner)
+    const reqNullInside = unwrapRustGeneric(normInner, 'RequiredNullable')
+    const nestedOpt = unwrapRustGeneric(normInner, 'Option')
+    const mapped = rustIpcTypeToExpectedTs(reqNullInside ?? nestedOpt ?? normInner)
     if (mapped == null) return null
     return `${mapped} | null`
   }
@@ -339,11 +824,13 @@ export function rustIpcTypeToExpectedTs(rustType) {
 
 /**
  * Exact set-wise comparison of top-level TypeScript union branches (rejecting
- * widened unions like `DecimalString | number`, dropped `| null`, or duplicates).
+ * widened unions like `DecimalString | number`, dropped `| null`, empty
+ * branches like `'a' | | 'b'`, or duplicates).
  */
 export function tsTypeMatchesExpected(actualTs, expectedTs) {
   const actualParts = splitTopLevelType(actualTs, '|').map((part) => part.replace(/\s+/g, ' ').trim())
   const expectedParts = splitTopLevelType(expectedTs, '|').map((part) => part.replace(/\s+/g, ' ').trim())
+  if (actualParts.length === 0 || actualParts.some((part) => part === '')) return false
   if (actualParts.length !== expectedParts.length) return false
   if (new Set(actualParts).size !== actualParts.length) return false
   const sortedActual = [...actualParts].sort()
@@ -373,14 +860,16 @@ export function rustEnumDeclarations(source) {
     if (body == null) continue
     const renameAll = attributes.match(/rename_all\s*=\s*"([^"]+)"/)?.[1] ?? null
     const variants = []
-    for (const rawItem of splitTopLevelType(body, ',')) {
+    for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
       const item = rawItem.trim()
       if (!item) continue
-      const vm = item.match(/^((?:#\[[^\]]*\]\s*)*)([A-Z]\w*)\b/)
+      const vm = item.match(/^((?:#\[[^\]]*\]\s*)*)([A-Z]\w*)\b([\s\S]*)$/)
       if (!vm) continue
-      const [, vAttrs, vName] = vm
+      const [, vAttrs, vName, trailing] = vm
+      const rest = trailing.trim()
+      const hasData = rest.startsWith('(') || rest.startsWith('{')
       const explicitRename = vAttrs.match(/rename\s*=\s*"([^"]+)"/)?.[1] ?? null
-      variants.push({ name: vName, wireName: explicitRename ?? convertEnumCase(vName, renameAll) })
+      variants.push({ name: vName, wireName: explicitRename ?? convertEnumCase(vName, renameAll), hasData })
     }
     declarations.push({ attributes, isPublic, name, renameAll, variants })
   }
@@ -452,9 +941,20 @@ export function typescriptTypeAliases(source) {
       if (ch === '{' || ch === '(' || ch === '[' || ch === '<') depth += 1
       else if (ch === '}' || ch === ')' || ch === ']' || ch === '>') depth = Math.max(0, depth - 1)
       if (depth === 0 && ch === '\n') {
-        const rest = clean.slice(i + 1)
-        const nextLine = rest.match(/^[ \t]*([^\n]*)/)?.[1] ?? ''
-        if (/^(?:export\s|$)/.test(nextLine)) {
+        let nextIdx = i + 1
+        while (
+          nextIdx < clean.length &&
+          (clean[nextIdx] === ' ' || clean[nextIdx] === '\t' || clean[nextIdx] === '\n')
+        ) {
+          nextIdx += 1
+        }
+        const rest = clean.slice(nextIdx)
+        if (
+          !rest ||
+          (!rest.startsWith('|') &&
+            !rest.startsWith('&') &&
+            /^(?:export|interface|type|const|let|var|function|class|import|declare)\b/.test(rest))
+        ) {
           end = i
           break
         }

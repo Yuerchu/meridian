@@ -2,11 +2,7 @@ use crate::ServicesExt;
 use crate::commands::entity_response::TodoInfoResponse;
 use meridian_core::db::sea::ops::todo as todo_ops;
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TodoListReadRequest {
-    pub conversation_id: String,
-}
+pub use meridian_core::ipc::todo::TodoListReadRequest;
 
 /// The checklist the model is currently working through, if any. The chat view
 /// rebuilds its status bar from this after a reload or a conversation switch,

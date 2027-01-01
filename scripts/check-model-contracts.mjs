@@ -24,11 +24,14 @@ import {
   hasForbiddenChannelIdentifier,
   isBooleanField,
   isMoneyLeafField,
+  parseRustSerdeFieldAttributes,
   rustEnumDeclarations,
+  rustIpcFieldExpectation,
   rustIpcTypeToExpectedTs,
   rustProductionText,
   rustStringLiterals,
   rustStructDeclarations,
+  rustStructFieldDeclarations,
   rustStructFields,
   rustTauriCommandDeclarations,
   rustTestOnlyFiles,
@@ -41,6 +44,7 @@ import {
   typescriptInterfaceFields,
   typescriptStringUnionValues,
   typescriptTypeAliases,
+  validateSharedIpcFieldSerde,
 } from './model-contract-rules.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -103,9 +107,21 @@ const REQUIRED_FILES = [
   'src-tauri/crates/core/src/events.rs',
   'src-tauri/crates/core/src/hooks/mod.rs',
   'src-tauri/crates/core/src/ipc/mod.rs',
+  'src-tauri/crates/core/src/ipc/assistant.rs',
+  'src-tauri/crates/core/src/ipc/chat.rs',
+  'src-tauri/crates/core/src/ipc/composer_draft.rs',
+  'src-tauri/crates/core/src/ipc/conversation.rs',
   'src-tauri/crates/core/src/ipc/credits.rs',
   'src-tauri/crates/core/src/ipc/devices.rs',
+  'src-tauri/crates/core/src/ipc/dream.rs',
+  'src-tauri/crates/core/src/ipc/project.rs',
+  'src-tauri/crates/core/src/ipc/queue.rs',
+  'src-tauri/crates/core/src/ipc/secret.rs',
   'src-tauri/crates/core/src/ipc/server_auth.rs',
+  'src-tauri/crates/core/src/ipc/skill.rs',
+  'src-tauri/crates/core/src/ipc/sub_agent.rs',
+  'src-tauri/crates/core/src/ipc/todo.rs',
+  'src-tauri/crates/core/src/ipc/usage.rs',
   'src-tauri/crates/core/src/logging/reader.rs',
   'src-tauri/crates/provider-sdk/src/balance.rs',
   'src-tauri/crates/providers/src/catalog.rs',
@@ -414,10 +430,10 @@ if (entityResponses != null) {
 
 // JSON-backed database columns are an implementation detail. IPC exposes the
 // decoded collection/object, never the SQLite string that happens to store it.
-requireRustFields(entityResponseFile, 'AssistantInfoResponse', {
+requireRustFields('src-tauri/crates/core/src/ipc/assistant.rs', 'AssistantInfoResponse', {
   enabled_tools: /^Option<Vec<String>>$/,
 })
-requireRustFields(entityResponseFile, 'ConversationInfoResponse', {
+requireRustFields('src-tauri/crates/core/src/ipc/conversation.rs', 'ConversationInfoResponse', {
   thinking_level: /^Option<(?:\w+::)*StoredThinkingLevel>$/,
   mode: /^Option<(?:\w+::)*ChatMode>$/,
 })
@@ -433,30 +449,30 @@ requireRustFields(entityResponseFile, 'MemoryInfoResponse', {
   visibility: /^(?:\w+::)*Visibility$/,
   deleted_by: /^Option<(?:\w+::)*DeletedBy>$/,
 })
-requireRustFields(entityResponseFile, 'ProjectInfoResponse', {
+requireRustFields('src-tauri/crates/core/src/ipc/project.rs', 'ProjectInfoResponse', {
   source_type: /^(?:\w+::)*ProjectSource$/,
 })
-requireRustFields(entityResponseFile, 'QueuedPromptInfoResponse', {
-  delivery: /^(?:\w+::)*Delivery$/,
+requireRustFields('src-tauri/crates/core/src/ipc/queue.rs', 'QueuedPromptInfoResponse', {
+  delivery: /^(?:\w+::)*QueueDelivery$/,
 })
-requireRustFields(entityResponseFile, 'SkillInfoResponse', {
+requireRustFields('src-tauri/crates/core/src/ipc/skill.rs', 'SkillInfoResponse', {
   source: /^SkillSource$/,
 })
-requireRustFields(entityResponseFile, 'TodoListInfoResponse', {
-  status: /^(?:\w+::)*ListStatus$/,
+requireRustFields('src-tauri/crates/core/src/ipc/todo.rs', 'TodoListInfoResponse', {
+  status: /^(?:\w+::)*TodoListStatus$/,
 })
-requireRustFields(entityResponseFile, 'TodoItemInfoResponse', {
-  status: /^(?:\w+::)*ItemStatus$/,
+requireRustFields('src-tauri/crates/core/src/ipc/todo.rs', 'TodoItemInfoResponse', {
+  status: /^(?:\w+::)*TodoItemStatus$/,
 })
 requireRustFields(entityResponseFile, 'CustomToolInfoResponse', {
   parameters_schema: /^(?:serde_json::)?Map<String, (?:serde_json::)?Value>$/,
   permission: /^(?:\w+::)*Permission$/,
 })
-requireRustFields('src-tauri/src/commands/assistant.rs', 'AssistantUpdateRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/assistant.rs', 'AssistantUpdateRequest', {
   id: /^String$/,
   enabled_tools: /^Option<Option<Vec<String>>>$/,
 })
-requireRustFields('src-tauri/src/commands/assistant.rs', 'AssistantCreateRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/assistant.rs', 'AssistantCreateRequest', {
   model_id: /^RequiredNullable<String>$/,
   temperature: /^RequiredNullable<f32>$/,
   top_p: /^RequiredNullable<f32>$/,
@@ -468,16 +484,16 @@ requireRustFields('src-tauri/src/commands/memory.rs', 'MemoryCreateRequest', {
   memory_type: /^RequiredNullable<MemoryType>$/,
   owner_only: /^RequiredNullable<bool>$/,
 })
-requireRustFields('src-tauri/src/commands/project.rs', 'ProjectCreateRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/project.rs', 'ProjectCreateRequest', {
   path: /^RequiredNullable<String>$/,
   source_id: /^RequiredNullable<String>$/,
   assistant_id: /^RequiredNullable<String>$/,
   description: /^RequiredNullable<String>$/,
 })
-requireRustFields('src-tauri/src/commands/skill.rs', 'SkillCreateRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/skill.rs', 'SkillCreateRequest', {
   display_name: /^RequiredNullable<String>$/,
 })
-requireRustFields('src-tauri/src/commands/skill.rs', 'SkillUpdateRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/skill.rs', 'SkillUpdateRequest', {
   dir_name: /^String$/,
 })
 requireRustFields('src-tauri/src/commands/tool_system.rs', 'CustomToolUpdateRequest', {
@@ -729,7 +745,8 @@ for (const [name, fields] of [
 }
 
 const usageCommandFile = 'src-tauri/src/commands/usage.rs'
-requireRustFields(usageCommandFile, 'UsageReportRequest', {
+const usageIpcFile = 'src-tauri/crates/core/src/ipc/usage.rs'
+requireRustFields(usageIpcFile, 'UsageReportRequest', {
   dimension: /^UsageDimension$/,
   since_ms: /^Option<i64>$/,
   until_ms: /^Option<i64>$/,
@@ -830,15 +847,17 @@ if (!/updateServer:\s*\(request:\s*McpServerUpdateRequest\)\s*=>/.test(namedWrit
 }
 
 const secretCommandFile = 'src-tauri/src/commands/secret.rs'
+const secretIpcFile = 'src-tauri/crates/core/src/ipc/secret.rs'
 const secretCommandSource = readAt(secretCommandFile)
+const secretIpcSource = readAt(secretIpcFile)
 for (const name of ['SecretUpsertRequest', 'SecretReadRequest', 'SecretDeleteRequest']) {
-  requireRustFields(secretCommandFile, name, { key: /^SecretKey$/ })
+  requireRustFields(secretIpcFile, name, { key: /^SecretKey$/ })
   requireTypescriptFields('src/types.ts', name, { key: /^SecretKey$/ })
 }
-requireRustFields(secretCommandFile, 'SecretUpsertRequest', { value: /^String$/ })
+requireRustFields(secretIpcFile, 'SecretUpsertRequest', { value: /^String$/ })
 requireTypescriptFields('src/types.ts', 'SecretUpsertRequest', { value: /^string$/ })
 if (
-  !/pub enum SecretKey\s*\{[\s\S]*?RemoteToken/.test(secretCommandSource ?? '') ||
+  !/pub enum SecretKey\s*\{[\s\S]*?RemoteToken/.test(secretIpcSource ?? '') ||
   /pub async fn (?:set|get|delete)_secret\([\s\S]{0,250}?\bkey:\s*String/.test(secretCommandSource ?? '')
 ) {
   add(secretCommandFile, 'secret IPC 必须使用闭合 SecretKey 与命名 Request，禁止开放 String key')
@@ -1218,7 +1237,7 @@ requireRustFields(acpImportCoreFile, 'ImportedSession', {
   messages: /^usize$/,
 })
 
-requireRustFields('src-tauri/src/commands/conversation.rs', 'ConversationSearchHitInfoResponse', {
+requireRustFields('src-tauri/crates/core/src/ipc/conversation.rs', 'ConversationSearchHitInfoResponse', {
   role: /^TranscriptRole$/,
 })
 const conversationOpsFile = 'src-tauri/crates/core/src/db/sea/ops/conversation.rs'
@@ -1333,39 +1352,42 @@ for (const command of ['select_saf_directory', 'list_saf_roots', 'delete_saf_roo
   }
 }
 
-requireRustFields('src-tauri/src/commands/conversation.rs', 'ContextInfoResponse', {
+const conversationIpcFile = 'src-tauri/crates/core/src/ipc/conversation.rs'
+requireRustFields(conversationIpcFile, 'ContextInfoResponse', {
   circuit_breaker_state: /CompactCircuitBreakerState$/,
   agent_kind: /^Option<ConversationAgentKind>$/,
+  breakdown: /^ContextTokenBreakdownResponse$/,
+  last_turn_cache: /^Option<ContextCacheUsageResponse>$/,
 })
-const conversationCommandSource = readAt('src-tauri/src/commands/conversation.rs')
-if (/struct ContextInfoResponse[\s\S]{0,700}?skip_serializing_if/.test(conversationCommandSource ?? '')) {
-  add('src-tauri/src/commands/conversation.rs', 'ContextInfoResponse.agent_kind 必须显式序列化为 null')
+const conversationIpcSource = readAt(conversationIpcFile)
+if (/struct ContextInfoResponse[\s\S]{0,1200}?skip_serializing_if/.test(conversationIpcSource ?? '')) {
+  add(conversationIpcFile, 'ContextInfoResponse.agent_kind 与 last_turn_cache 必须显式序列化为 null')
 }
-requireRustFields('src-tauri/src/commands/conversation.rs', 'ConversationCreateRequest', {
+requireRustFields(conversationIpcFile, 'ConversationCreateRequest', {
   title: /^RequiredNullable<String>$/,
   project_id: /^RequiredNullable<String>$/,
 })
-requireRustFields('src-tauri/src/commands/conversation.rs', 'ConversationCompactionRequest', {
+requireRustFields(conversationIpcFile, 'ConversationCompactionRequest', {
   conversation_id: /^String$/,
   custom_instructions: /^RequiredNullable<String>$/,
 })
-requireRustFields('src-tauri/src/commands/conversation.rs', 'ConversationListRequest', {
+requireRustFields(conversationIpcFile, 'ConversationListRequest', {
   archived: /^bool$/,
   project_id: /^RequiredNullable<String>$/,
 })
-requireRustFields('src-tauri/src/commands/conversation.rs', 'ConversationUpdateRequest', {
+requireRustFields(conversationIpcFile, 'ConversationUpdateRequest', {
   id: /^String$/,
   title: /^Option<String>$/,
   is_pinned: /^Option<bool>$/,
   is_archived: /^Option<bool>$/,
-  mode: /^Option<Option<meridian_core::agent::modes::ChatMode>>$/,
+  mode: /^Option<Option<(?:\w+::)*ChatMode>>$/,
   assistant_id: /^Option<Option<String>>$/,
-  thinking_level: /^Option<Option<meridian_core::provider::capabilities::StoredThinkingLevel>>$/,
+  thinking_level: /^Option<Option<(?:\w+::)*StoredThinkingLevel>>$/,
   fast_mode: /^Option<bool>$/,
   accept_edits: /^Option<bool>$/,
   project_id: /^Option<Option<String>>$/,
 })
-requireRustFields('src-tauri/src/commands/conversation.rs', 'ConversationSearchRequest', {
+requireRustFields(conversationIpcFile, 'ConversationSearchRequest', {
   query: /^String$/,
   limit: /^RequiredNullable<u32>$/,
 })
@@ -1414,21 +1436,22 @@ requireTypescriptFields('src/types.ts', 'ConversationSearchRequest', {
 })
 requireTypescriptRequiredFields('src/types.ts', 'ConversationSearchRequest', ['limit'])
 const chatCommandSource = readAt('src-tauri/src/commands/chat.rs')
-requireRustFields('src-tauri/src/commands/chat.rs', 'ChatStartRequest', {
+const chatIpcFile = 'src-tauri/crates/core/src/ipc/chat.rs'
+requireRustFields(chatIpcFile, 'ChatStartRequest', {
   conversation_id: /^String$/,
   message: /^RequiredNullable<String>$/,
   turn_id: /^RequiredNullable<String>$/,
   replaces: /^RequiredNullable<String>$/,
   model_override: /^RequiredNullable<String>$/,
   provider_override: /^RequiredNullable<String>$/,
-  thinking_level: /^RequiredNullable<meridian_core::provider::capabilities::StoredThinkingLevel>$/,
+  thinking_level: /^RequiredNullable<(?:\w+::)*StoredThinkingLevel>$/,
   assistant_id: /^RequiredNullable<String>$/,
   fast: /^RequiredNullable<bool>$/,
-  mode: /^RequiredNullable<meridian_core::agent::modes::ChatMode>$/,
+  mode: /^RequiredNullable<(?:\w+::)*ChatMode>$/,
   voice: /^RequiredNullable<bool>$/,
-  context_refs: /^RequiredNullable<Vec<meridian_core::workspace::reference::WorkspaceReferenceRequest>>$/,
+  context_refs: /^RequiredNullable<Vec<(?:\w+::)*WorkspaceReferenceRequest>>$/,
 })
-requireRustFields('src-tauri/src/commands/chat.rs', 'ChatStopRequest', {
+requireRustFields(chatIpcFile, 'ChatStopRequest', {
   conversation_id: /^String$/,
   turn_id: /^RequiredNullable<String>$/,
 })
@@ -1513,8 +1536,10 @@ requireTypescriptRequiredFields('src/types.ts', 'UserCommandResultReadRequest', 
 requireTypescriptFields('src/types.ts', 'ContextInfoResponse', {
   circuit_breaker_state: /^CompactCircuitBreakerState$/,
   agent_kind: /^ConversationAgentKind \| null$/,
+  breakdown: /^ContextTokenBreakdownResponse$/,
+  last_turn_cache: /^ContextCacheUsageResponse \| null$/,
 })
-requireTypescriptRequiredFields('src/types.ts', 'ContextInfoResponse', ['agent_kind'])
+requireTypescriptRequiredFields('src/types.ts', 'ContextInfoResponse', ['agent_kind', 'breakdown', 'last_turn_cache'])
 const compactSource = readAt('src-tauri/crates/core/src/agent/compact.rs')
 if (
   !/pub enum CompactCircuitBreakerState\b/.test(compactSource ?? '') ||
@@ -2243,18 +2268,18 @@ requireTypescriptRequiredFields(typesFile, 'ProjectInfoResponse', ['description'
 requireTypescriptFields(typesFile, 'QueuedPromptInfoResponse', {
   delivery: /^QueueDelivery$/,
 })
-requireRustFields('src-tauri/src/commands/queue.rs', 'QueuedPromptCreateRequest', {
-  delivery: /^Delivery$/,
-  context_refs: /^RequiredNullable<Vec<meridian_core::workspace::reference::WorkspaceReferenceRequest>>$/,
+requireRustFields('src-tauri/crates/core/src/ipc/queue.rs', 'QueuedPromptCreateRequest', {
+  delivery: /^QueueDelivery$/,
+  context_refs: /^RequiredNullable<Vec<(?:\w+::)*WorkspaceReferenceRequest>>$/,
 })
-requireRustFields('src-tauri/src/commands/queue.rs', 'QueuedPromptUpdateRequest', {
-  delivery: /^Delivery$/,
+requireRustFields('src-tauri/crates/core/src/ipc/queue.rs', 'QueuedPromptUpdateRequest', {
+  delivery: /^QueueDelivery$/,
 })
-requireRustFields('src-tauri/src/commands/queue.rs', 'QueuedPromptDeleteRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/queue.rs', 'QueuedPromptDeleteRequest', {
   conversation_id: /^String$/,
   id: /^String$/,
 })
-requireRustFields('src-tauri/src/commands/queue.rs', 'QueuedPromptReorderRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/queue.rs', 'QueuedPromptReorderRequest', {
   conversation_id: /^String$/,
   ids: /^Vec<String>$/,
 })
@@ -2272,7 +2297,7 @@ const approvalCommandSource = readAt('src-tauri/src/commands/approval.rs')
 if (/struct PendingApprovalInfoResponse[\s\S]{0,1200}?skip_serializing_if/.test(approvalCommandSource ?? '')) {
   add('src-tauri/src/commands/approval.rs', 'PendingApprovalInfoResponse nullable key 必须显式序列化为 null')
 }
-requireRustFields('src-tauri/src/commands/sub_agent.rs', 'ConversationSteerRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/sub_agent.rs', 'ConversationSteerRequest', {
   conversation_id: /^String$/,
   text: /^String$/,
 })
@@ -2791,14 +2816,19 @@ const EXPLICIT_CORE_IPC_MONEY_FIELDS = new Set([
   'CreditTransactionInfoResponse.sale_after',
   'AdminCreditTransactionInfoResponse.sale_before',
   'AdminCreditTransactionInfoResponse.sale_after',
+  'DreamConfigInfoResponse.daily_budget_usd',
+  'DreamConfigUpdateRequest.daily_budget_usd',
 ])
 const seenExplicitCoreIpcMoneyFields = new Set()
 const isCoreIpcMoneyField = (structName, fieldName) =>
   isMoneyLeafField(fieldName) ||
   fieldName === 'signed_delta' ||
   EXPLICIT_CORE_IPC_MONEY_FIELDS.has(`${structName}.${fieldName}`)
-const EXACT_RUST_DECIMAL_TYPE = /^(?:(?:Option|RequiredNullable)<(?:\w+::)*Decimal>|(?:\w+::)*Decimal)$/
-const EXACT_RUST_BOOL_TYPE = /^(?:(?:Option|RequiredNullable)<bool>|bool)$/
+const RUST_PATH_PREFIX = '(?:::)?(?:\\w+::)*'
+const EXACT_RUST_DECIMAL_TYPE = new RegExp(
+  `^(?:${RUST_PATH_PREFIX}(?:Option|RequiredNullable)<${RUST_PATH_PREFIX}Decimal>|${RUST_PATH_PREFIX}Decimal)$`,
+)
+const EXACT_RUST_BOOL_TYPE = new RegExp(`^(?:${RUST_PATH_PREFIX}(?:Option|RequiredNullable)<bool>|bool)$`)
 
 const coreIpcPublicTypes = readAt('src/types.ts')
 const coreIpcTsTypeAliases = coreIpcPublicTypes == null ? new Map() : typescriptTypeAliases(coreIpcPublicTypes)
@@ -2828,7 +2858,13 @@ for (const file of coreIpcFiles) {
     if (/rename_all\s*=\s*"camelCase"/.test(attributes)) {
       add(file, `meridian_core::ipc DTO ${name} 必须使用 Rust snake_case，禁止 rename_all = "camelCase"`)
     }
-    if (name !== 'RequiredNullable' && /\bDeserialize\b/.test(attributes)) {
+    const structSerde = parseRustSerdeFieldAttributes(attributes)
+    if (structSerde.hasDefault) {
+      add(file, `共享 IPC 结构体 ${name} 禁止使用结构体级 #[serde(default)]（会允许缺键）`)
+    }
+    const structDerivesSerialize = /\bSerialize\b/.test(attributes)
+    const structDerivesDeserialize = /\bDeserialize\b/.test(attributes)
+    if (name !== 'RequiredNullable' && structDerivesDeserialize) {
       if (!name.endsWith('Request') && !name.endsWith('Response')) {
         add(file, `公开 IPC DTO ${name} 必须以 Request 或 Response 结尾`)
       }
@@ -2836,11 +2872,23 @@ for (const file of coreIpcFiles) {
         add(file, `${name} 必须使用 serde deny_unknown_fields`)
       }
     }
-    const fields = rustStructFields(prodWithLiterals, name)
-    if (fields == null) continue
-    for (const [field, type] of fields) {
+    const fieldDecls = rustStructFieldDeclarations(prodWithLiterals, name)
+    if (fieldDecls == null) continue
+    const isRequest = name.endsWith('Request')
+    const serdeInvalidFields = new Set()
+    for (const [field, fDecl] of fieldDecls) {
+      const { type } = fDecl
       const qualified = `${name}.${field}`
       if (EXPLICIT_CORE_IPC_MONEY_FIELDS.has(qualified)) seenExplicitCoreIpcMoneyFields.add(qualified)
+      const serdeProblems = validateSharedIpcFieldSerde(qualified, fDecl, {
+        isRequest,
+        structDerivesSerialize,
+        structDerivesDeserialize,
+      })
+      if (serdeProblems.length > 0) {
+        serdeInvalidFields.add(field)
+        for (const msg of serdeProblems) add(file, msg)
+      }
       if (hasForbiddenChannelIdentifier(field)) {
         add(file, `开源 meridian_core::ipc 禁止包含闭源渠道字段 ${qualified}`)
       }
@@ -2867,7 +2915,7 @@ for (const file of coreIpcFiles) {
             add('src/types.ts', `开源共享 IPC 接口 ${name} 禁止包含闭源渠道字段 ${tsField}`)
           }
         }
-        const rustKeys = [...fields.keys()].sort()
+        const rustKeys = [...fieldDecls.keys()].sort()
         const tsKeys = [...tsDecls.keys()].sort()
         if (rustKeys.join(',') !== tsKeys.join(',')) {
           add(
@@ -2875,28 +2923,34 @@ for (const file of coreIpcFiles) {
             `${name} 字段与 ${file} 不一致：Rust=[${rustKeys.join(', ')}] vs TS=[${tsKeys.join(', ')}]`,
           )
         }
-        for (const [field, rustType] of fields) {
+        for (const [field, fDecl] of fieldDecls) {
           const tsDecl = tsDecls.get(field)
           if (tsDecl == null) continue
-          const isPatchNullable = /^Option<\s*RequiredNullable</.test(rustType)
-          if (!isPatchNullable && tsDecl.optional) {
-            add('src/types.ts', `${name}.${field} 必须是 required key；nullable 只能用显式 null 表达`)
-          } else if (isPatchNullable && !tsDecl.optional) {
-            add('src/types.ts', `${name}.${field} 对应 patch_nullable，必须是 optional`)
+          const expected = rustIpcFieldExpectation(fDecl.type, {
+            isRequest,
+            structDerivesSerialize,
+            structDerivesDeserialize,
+            serde: fDecl.serde,
+          })
+          if (expected == null) {
+            if (!serdeInvalidFields.has(field)) {
+              add(file, `无法将共享 IPC 字段 ${name}.${field} 的 Rust 类型 ${fDecl.type} 映射到精确 TS 类型`)
+            }
+            continue
           }
-          const expectedTs = rustIpcTypeToExpectedTs(rustType)
-          if (expectedTs == null) {
-            add(file, `无法将共享 IPC 字段 ${name}.${field} 的 Rust 类型 ${rustType} 映射到精确 TS 类型`)
-          } else if (!tsTypeMatchesExpected(tsDecl.type, expectedTs)) {
+          if (!expected.optional && tsDecl.optional) {
+            add('src/types.ts', `${name}.${field} 必须是 required key；nullable 只能用显式 null 表达`)
+          } else if (expected.optional && !tsDecl.optional) {
+            add('src/types.ts', `${name}.${field} 是 patch 字段，必须保持 optional`)
+          }
+          if (!tsTypeMatchesExpected(tsDecl.type, expected.type)) {
             add(
               'src/types.ts',
-              `${name}.${field} 类型与 Rust ${rustType} 不一致：期望 ${expectedTs}，当前为 ${tsDecl.type}`,
+              `${name}.${field} 类型与 Rust ${fDecl.type} 不一致：期望 ${expected.type}，当前为 ${tsDecl.type}`,
             )
           }
           if (isCoreIpcMoneyField(name, field)) {
-            const expectedMoneyTs = /^(?:Option|RequiredNullable)</.test(rustType)
-              ? 'DecimalString | null'
-              : 'DecimalString'
+            const expectedMoneyTs = expected.nullable ? 'DecimalString | null' : 'DecimalString'
             if (!tsTypeMatchesExpected(tsDecl.type, expectedMoneyTs)) {
               add('src/types.ts', `${name}.${field} 是金额字段，必须正好为 ${expectedMoneyTs}，当前为 ${tsDecl.type}`)
             }
@@ -2911,11 +2965,17 @@ for (const file of coreIpcFiles) {
     if (hasForbiddenChannelIdentifier(enumDecl.name)) {
       add(file, `开源 meridian_core::ipc 禁止声明闭源渠道枚举 ${enumDecl.name}`)
     }
+    let hasDataVariant = false
     for (const variant of enumDecl.variants) {
+      if (variant.hasData) {
+        hasDataVariant = true
+        add(file, `共享 IPC 枚举 ${enumDecl.name} 的变体 ${variant.name} 携带数据，当前守卫不支持`)
+      }
       if (hasForbiddenChannelIdentifier(variant.name) || hasForbiddenChannelIdentifier(variant.wireName)) {
         add(file, `开源 meridian_core::ipc 枚举 ${enumDecl.name} 禁止包含闭源渠道变体 ${variant.name}`)
       }
     }
+    if (hasDataVariant) continue
     if (coreIpcPublicTypes != null) {
       const tsExpr = coreIpcTsTypeAliases.get(enumDecl.name)
       if (tsExpr == null) {
@@ -2967,10 +3027,10 @@ for (const expectedMoneyField of EXPLICIT_CORE_IPC_MONEY_FIELDS) {
 }
 
 const creditsUpdatedExpectedRust = {
-  user_id: /^String$/,
-  currency: /^String$/,
-  sale_balance: /^(?:\w+::)*Decimal$/,
-  transaction_id: /^Option<String>$/,
+  user_id: /^(?:::)?(?:\w+::)*String$/,
+  currency: /^(?:::)?(?:\w+::)*String$/,
+  sale_balance: /^(?:::)?(?:\w+::)*Decimal$/,
+  transaction_id: /^(?:::)?(?:\w+::)*Option<(?:::)?(?:\w+::)*String>$/,
   updated_at: /^i64$/,
 }
 requireRustFields(eventContractFile, 'CreditsUpdatedEvent', creditsUpdatedExpectedRust)
