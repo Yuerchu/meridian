@@ -716,9 +716,10 @@ pub async fn delete_board_task(app: tauri::AppHandle, request: BoardTaskDeleteRe
     Box::pin(delete(&services, &request.id)).await
 }
 
-/// Close and delete every review track belonging to `task_id`, returning the
-/// deleted review conversation ids so callers can announce sidebar refreshes.
-pub(crate) async fn cleanup_reviews_for_card(services: &Services, task_id: &str) -> Result<Vec<String>, String> {
+/// Stop active review sessions and release board locks for every review track
+/// belonging to `task_id`, returning their conversation ids so the caller can
+/// prepare and delete them together in one atomic database transaction.
+pub(crate) async fn prepare_reviews_for_card_delete(services: &Services, task_id: &str) -> Result<Vec<String>, String> {
     let reviews = review_ops::list_for_task(&services.db, task_id)
         .await
         .map_err(|e| e.to_string())?;
@@ -734,29 +735,26 @@ pub(crate) async fn cleanup_reviews_for_card(services: &Services, task_id: &str)
     let mut review_conv_ids = Vec::with_capacity(reviews.len());
     for rev in &reviews {
         services.board_locks.release_all_for_conversation(&rev.conversation_id);
-        let _ = crate::commands::conversation::delete_conversation_tree(services, &rev.conversation_id).await;
         review_conv_ids.push(rev.conversation_id.clone());
     }
     Ok(review_conv_ids)
 }
 
-/// Remove an attached (no-worktree) card when its underlying conversation is
-/// deleted from the sidebar.
-pub(crate) async fn detach_attached_card_on_conversation_delete(
+/// Post-commit UI notifications after a board card (and its review/author
+/// conversations) have been deleted.
+pub(crate) fn emit_card_deleted_events(
     services: &Services,
-    task_id: &str,
-) -> Result<(), String> {
-    let review_conv_ids = cleanup_reviews_for_card(services, task_id).await?;
-    services
-        .db
-        .write(async |tx| board_task::delete(tx, task_id).await)
-        .await
-        .map_err(|e| e.to_string())?;
+    deleted_author_conversation: Option<&str>,
+    review_conv_ids: &[String],
+) {
     announce(services, None);
-    for cid in review_conv_ids {
-        let _ = services.events.emit_conversation_updated(&cid);
+    // The sidebar refetches on this channel. `board-updated` only reloads cards.
+    if let Some(cid) = deleted_author_conversation {
+        let _ = services.events.emit_conversation_updated(cid);
     }
-    Ok(())
+    for cid in review_conv_ids {
+        let _ = services.events.emit_conversation_updated(cid);
+    }
 }
 
 /// A card that never started goes alone. An attached card (`source == Attached`)
@@ -764,41 +762,67 @@ pub(crate) async fn detach_attached_card_on_conversation_delete(
 /// started card goes with its conversation, and only once its worktree has been
 /// removed: the card alone would leave a conversation the resolver sends to the
 /// main checkout.
+///
+/// External process shutdown and turn-lease acquisition happen first outside any
+/// database transaction; all conversation-tree deletions and the `board_tasks`
+/// delete then commit atomically in one `Db::write` transaction, followed by
+/// post-commit directory cleanup and UI events.
 pub(crate) async fn delete(services: &Services, id: &str) -> Result<(), String> {
     let task = card(services, id).await?;
     if task.worktree_path.is_some() {
         return Err("remove the card's worktree before deleting it".into());
     }
-    // pool-read-before-write: list review tracks before closing ACP processes
-    // and deleting each review conversation tree ahead of removing the card row.
-    let review_conv_ids = cleanup_reviews_for_card(services, id).await?;
+    // pool-read-before-write: stop review sessions and prepare conversation
+    // leases/processes outside the write lock; the write transaction below
+    // re-reads the card under the lock to close TOCTOU.
+    let review_conv_ids = prepare_reviews_for_card_delete(services, id).await?;
     let deleted_author_conversation = if task.source == BoardSource::Attached {
         if let Some(cid) = task.conversation_id.as_deref() {
             services.board_locks.release_all_for_conversation(cid);
         }
         None
     } else {
-        let conversation_id = task.conversation_id.clone();
-        if let Some(cid) = conversation_id.as_deref() {
+        if let Some(cid) = task.conversation_id.as_deref() {
             services.board_locks.release_all_for_conversation(cid);
-            crate::commands::conversation::delete_conversation_tree(services, cid).await?;
         }
-        conversation_id
+        task.conversation_id.clone()
     };
-    services
+
+    let mut roots = review_conv_ids.clone();
+    if let Some(cid) = deleted_author_conversation.as_ref() {
+        roots.push(cid.clone());
+    }
+    let prepared = crate::commands::conversation::prepare_conversation_trees_delete(services, &roots).await?;
+
+    let extra_reviews = services
         .db
-        .write(async |tx| board_task::delete(tx, id).await)
+        .write(async |tx| {
+            if let Some(live) = board_task::get(tx, id).await?
+                && live.worktree_path.is_some()
+            {
+                return Ok::<_, DbErr>(Err("remove the card's worktree before deleting it".to_string()));
+            }
+            let mut extra_reviews = Vec::new();
+            let live_reviews = review_ops::list_for_task(tx, id).await?;
+            for rev in live_reviews {
+                if !roots.iter().any(|r| r == &rev.conversation_id) {
+                    roots.push(rev.conversation_id.clone());
+                    extra_reviews.push(rev.conversation_id);
+                }
+            }
+            if !roots.is_empty() {
+                conversation_ops::delete_trees(tx, &roots).await?;
+            }
+            board_task::delete(tx, id).await?;
+            Ok(Ok(extra_reviews))
+        })
         .await
-        .map_err(|e| e.to_string())?;
-    announce(services, None);
-    // The sidebar refetches on this channel. `board-updated` only reloads
-    // cards, and `delete_conversation_tree` writes the rows without emitting.
-    if let Some(cid) = deleted_author_conversation.as_deref() {
-        let _ = services.events.emit_conversation_updated(cid);
-    }
-    for cid in review_conv_ids {
-        let _ = services.events.emit_conversation_updated(&cid);
-    }
+        .map_err(|e| e.to_string())??;
+
+    prepared.cleanup_files().await?;
+    let mut all_reviews = review_conv_ids;
+    all_reviews.extend(extra_reviews);
+    emit_card_deleted_events(services, deleted_author_conversation.as_deref(), &all_reviews);
     Ok(())
 }
 

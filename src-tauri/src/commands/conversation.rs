@@ -355,90 +355,102 @@ pub struct ConversationDeleteRequest {
     pub id: String,
 }
 
-/// Delete a conversation and everything in it.
-///
-/// Refused while a turn is running. The front end sends a stop first, but a
-/// stop is only a signal — the turn goes on appending messages, moving the head
-/// and writing todos and plans for as long as it takes to notice, all of it
-/// against a conversation that is no longer there. Waiting for the turn to
-/// actually exit needs a turn that can be waited on, which is phase 1's job;
-/// until then this refuses rather than races.
-#[tauri::command]
-pub async fn delete_conversation(app: tauri::AppHandle, request: ConversationDeleteRequest) -> Result<(), String> {
-    let id = request.id;
-    let services = app.services();
-    // A local board card's conversation goes with its card, from the board:
-    // deleted on its own it would leave a card pointing at nothing, and the
-    // card is what says the worktree is gone. An attached (no-worktree) card
-    // merely tracks an existing conversation, so deleting the conversation
-    // removes its tracking card cleanly instead of deadlocking the user.
-    #[cfg(not(target_os = "android"))]
-    let attached_card_id = if let Some(card) =
-        meridian_core::db::sea::ops::board_task::for_conversation(&services.db, &id)
-            .await
-            .map_err(|e| e.to_string())?
-    {
-        if card.source == meridian_core::db::entity::board_task::BoardSource::Attached {
-            Some(card.id)
-        } else {
-            return Err(format!(
-                "this conversation works board card \"{}\"; delete the card on the board instead",
-                card.title
-            ));
-        }
-    } else {
-        None
-    };
-    Box::pin(delete_conversation_tree(&services, &id)).await?;
-    #[cfg(not(target_os = "android"))]
-    if let Some(card_id) = attached_card_id {
-        Box::pin(crate::commands::board::detach_attached_card_on_conversation_delete(
-            &services, &card_id,
-        ))
-        .await?;
-    }
-    Ok(())
+/// Turn leases and on-disk directories gathered before an atomic conversation
+/// delete transaction runs. Dropping this releases the turn leases; call
+/// [`PreparedConversationDelete::cleanup_files`] only after the database write
+/// has committed.
+pub(crate) struct PreparedConversationDelete {
+    pub(crate) roots: Vec<String>,
+    attachment_dirs: Vec<std::path::PathBuf>,
+    _parent_leases: Vec<meridian_core::turn::MutationLease>,
+    _child_leases: Vec<meridian_core::turn::MutationLease>,
 }
 
-/// Delete a conversation with its delegated runs, their processes and their
-/// files. `delete_conversation` after its board check; the board's own delete
-/// calls it for a card's conversation.
-pub(crate) async fn delete_conversation_tree(
+impl PreparedConversationDelete {
+    /// Post-commit filesystem cleanup. Runs only after the database transaction
+    /// that deleted the conversation rows has committed.
+    pub(crate) async fn cleanup_files(self) -> Result<(), String> {
+        let attachment_dirs = self.attachment_dirs;
+        drop(self._child_leases);
+        drop(self._parent_leases);
+        if attachment_dirs.is_empty() {
+            return Ok(());
+        }
+        tokio::task::spawn_blocking(move || {
+            // Best-effort, and every run's directory as well as the parent's: the
+            // rows are the source of truth, so a failed cleanup must not fail the
+            // delete — but a directory nobody deletes is one nothing will ever come
+            // back for either.
+            for dir in attachment_dirs {
+                if dir.exists() {
+                    let _ = std::fs::remove_dir_all(&dir);
+                }
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())
+    }
+}
+
+/// Phase 1 of an atomic conversation-tree delete: acquire mutation leases on
+/// every root and descendant conversation and stop all associated runtime
+/// processes (ACP sessions, containers, background tasks) while holding no
+/// database transaction.
+pub(crate) async fn prepare_conversation_trees_delete(
     services: &meridian_core::services::Services,
-    id: &str,
-) -> Result<(), String> {
-    let id = id.to_owned();
-    services.cache_lifecycle.cancel(&id);
+    raw_roots: &[String],
+) -> Result<PreparedConversationDelete, String> {
+    let mut seen = HashSet::new();
+    let mut roots = Vec::with_capacity(raw_roots.len());
+    for root in raw_roots {
+        if seen.insert(root.as_str()) {
+            roots.push(root.clone());
+        }
+    }
+    if roots.is_empty() {
+        return Ok(PreparedConversationDelete {
+            roots,
+            attachment_dirs: Vec::new(),
+            _parent_leases: Vec::new(),
+            _child_leases: Vec::new(),
+        });
+    }
+
+    for id in &roots {
+        services.cache_lifecycle.cancel(id);
+    }
     let coordinator = services.turns.clone();
     let sea = services.db.clone();
 
-    // This one first, and on its own. A delegated run is started from inside a
-    // turn on this conversation, and a turn cannot exist while a mutation holds
-    // it — so from here the set of children is fixed, and reading it next cannot
-    // miss one that appears in between.
-    let _parent = coordinator
-        .try_acquire_mutations(std::slice::from_ref(&id), "a delete")
+    // Roots first. A delegated run is started from inside a turn on its parent,
+    // and a turn cannot exist while a mutation holds it — so from here the set
+    // of descendants is fixed, and reading it next cannot miss one that appears
+    // in between.
+    let parent_leases = coordinator
+        .try_acquire_mutations(&roots, "a delete")
         .map_err(|busy| busy.to_string())?;
 
     let doomed = sea
-        .read(async |tx| conversation_ops::descendants(tx, &id).await)
+        .read(async |tx| conversation_ops::descendants_of_many(tx, &roots).await)
         .await
         .map_err(|e| e.to_string())?;
     // All of them or none. Any one can have a sub-agent running on it, and
     // taking them one at a time would mean holding part of a tree while being
     // refused the rest.
-    let _children = coordinator
+    let child_leases = coordinator
         .try_acquire_mutations(&doomed, "a delete")
         .map_err(|busy| busy.to_string())?;
 
     #[allow(unused_mut)]
-    let mut attachment_dirs: Vec<std::path::PathBuf> = std::iter::once(&id)
+    let mut attachment_dirs: Vec<std::path::PathBuf> = roots
+        .iter()
         .chain(doomed.iter())
         .map(|c| meridian_core::files::conversation_files_dir(&services.paths.data_dir, c))
         .collect();
     #[cfg(not(target_os = "android"))]
     attachment_dirs.extend(
-        std::iter::once(&id)
+        roots
+            .iter()
             .chain(doomed.iter())
             .map(|c| meridian_core::background::log_dir(&services.paths.data_dir, c)),
     );
@@ -450,8 +462,8 @@ pub(crate) async fn delete_conversation_tree(
     // look up any more is the only handle on it.
     #[cfg(not(target_os = "android"))]
     {
-        let mut all = doomed.clone();
-        all.push(id.clone());
+        let mut all = doomed;
+        all.extend(roots.iter().cloned());
         services.acp.close_each(&all).await;
         // The command container is keyed by conversation id the same way, and
         // deleting the row is the last moment anything can still name it —
@@ -468,22 +480,132 @@ pub(crate) async fn delete_conversation_tree(
         }
     }
 
-    sea.write(async |tx| conversation_ops::delete(tx, &id).await)
+    Ok(PreparedConversationDelete {
+        roots,
+        attachment_dirs,
+        _parent_leases: parent_leases,
+        _child_leases: child_leases,
+    })
+}
+
+/// Delete a conversation and everything in it.
+///
+/// Refused while a turn is running. When an attached board card tracks this
+/// conversation, the conversation, its tracking card, and any review tracks
+/// under that card are deleted in one atomic database transaction after
+/// external processes have been stopped.
+#[tauri::command]
+pub async fn delete_conversation(app: tauri::AppHandle, request: ConversationDeleteRequest) -> Result<(), String> {
+    let services = app.services();
+    Box::pin(delete_conversation_inner(services, request.id)).await
+}
+
+async fn delete_conversation_inner(services: meridian_core::services::Services, id: String) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        Box::pin(delete_conversation_tree(&services, &id)).await
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        use meridian_core::db::entity::board_task::BoardSource;
+        use meridian_core::db::sea::ops::{board_task, board_task_review as review_ops};
+
+        // A local board card's conversation goes with its card, from the board:
+        // deleted on its own it would leave a card pointing at nothing, and the
+        // card is what says the worktree is gone. An attached (no-worktree) card
+        // merely tracks an existing conversation, so deleting the conversation
+        // removes its tracking card cleanly instead of deadlocking the user.
+        // pool-read-before-write: only chooses which review processes/leases to
+        // prepare outside the transaction; the write transaction below re-reads
+        // `board_task::for_conversation` under the write lock to close TOCTOU.
+        let (attached_card_id, mut roots, review_conv_ids) = if let Some(card) =
+            board_task::for_conversation(&services.db, &id)
+                .await
+                .map_err(|e| e.to_string())?
+        {
+            if card.source == BoardSource::Attached {
+                let reviews = crate::commands::board::prepare_reviews_for_card_delete(&services, &card.id).await?;
+                services.board_locks.release_all_for_conversation(&id);
+                let mut roots = Vec::with_capacity(reviews.len() + 1);
+                roots.push(id.clone());
+                roots.extend(reviews.iter().cloned());
+                (Some(card.id), roots, reviews)
+            } else {
+                return Err(format!(
+                    "this conversation works board card \"{}\"; delete the card on the board instead",
+                    card.title
+                ));
+            }
+        } else {
+            (None, vec![id.clone()], Vec::new())
+        };
+
+        let prepared = Box::pin(prepare_conversation_trees_delete(&services, &roots)).await?;
+
+        // Single atomic transaction: re-check the board-card invariant under
+        // the write lock and remove the conversation tree(s) + attached card
+        // together so a failure never leaves half-deleted rows.
+        let (deleted_card, extra_reviews) = services
+            .db
+            .write(async |tx| {
+                let mut extra_reviews = Vec::new();
+                let mut deleted_card = false;
+                if let Some(live_card) = board_task::for_conversation(tx, &id).await? {
+                    if live_card.source != BoardSource::Attached {
+                        return Ok::<_, DbErr>(Err(format!(
+                            "this conversation works board card \"{}\"; delete the card on the board instead",
+                            live_card.title
+                        )));
+                    }
+                    let live_reviews = review_ops::list_for_task(tx, &live_card.id).await?;
+                    for rev in live_reviews {
+                        if !roots.iter().any(|r| r == &rev.conversation_id) {
+                            roots.push(rev.conversation_id.clone());
+                            extra_reviews.push(rev.conversation_id);
+                        }
+                    }
+                    conversation_ops::delete_trees(tx, &roots).await?;
+                    board_task::delete(tx, &live_card.id).await?;
+                    deleted_card = true;
+                } else {
+                    conversation_ops::delete_trees(tx, &prepared.roots).await?;
+                    if let Some(card_id) = attached_card_id.as_deref() {
+                        board_task::delete(tx, card_id).await?;
+                        deleted_card = true;
+                    }
+                }
+                Ok(Ok((deleted_card, extra_reviews)))
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+
+        // Post-commit side effects: filesystem cleanup and UI notifications run
+        // only after the atomic DB commit has succeeded.
+        prepared.cleanup_files().await?;
+        if deleted_card {
+            let mut all_reviews = review_conv_ids;
+            all_reviews.extend(extra_reviews);
+            crate::commands::board::emit_card_deleted_events(&services, None, &all_reviews);
+        }
+        Ok(())
+    }
+}
+
+/// Delete a single conversation with its delegated runs, their processes and
+/// their files.
+#[cfg(target_os = "android")]
+pub(crate) async fn delete_conversation_tree(
+    services: &meridian_core::services::Services,
+    id: &str,
+) -> Result<(), String> {
+    let prepared = Box::pin(prepare_conversation_trees_delete(services, &[id.to_owned()])).await?;
+    services
+        .db
+        .write(async |tx| conversation_ops::delete_trees(tx, &prepared.roots).await)
         .await
         .map_err(|e| e.to_string())?;
-    tokio::task::spawn_blocking(move || {
-        // Best-effort, and every run's directory as well as the parent's: the
-        // rows are the source of truth, so a failed cleanup must not fail the
-        // delete — but a directory nobody deletes is one nothing will ever come
-        // back for either.
-        for dir in attachment_dirs {
-            if dir.exists() {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())
+    prepared.cleanup_files().await
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize)]

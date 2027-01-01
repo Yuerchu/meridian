@@ -435,6 +435,51 @@ describe('AppSidebar project groups', () => {
       }
     })
 
+    it('passes explicit target flags when unarchiving or pinning an archived conversation', async () => {
+      const user = userEvent.setup()
+      const onToggleArchive = vi.fn().mockResolvedValue(undefined)
+      const onTogglePin = vi.fn().mockResolvedValue(undefined)
+      apiMocks.listConversations.mockResolvedValue([
+        { ...conversation('c-old', '旧对话', 'p-code'), is_archived: true, is_pinned: false },
+      ])
+      try {
+        renderSidebar({ onToggleArchive, onTogglePin })
+        await user.click(await screen.findByRole('button', { name: i18n.t('sidebar.archivedCount', { count: 1 }) }))
+        const archivedRow = await waitFor(() => convItem(group('1 条已归档对话'), /旧对话/))
+
+        await user.pointer({ keys: '[MouseRight]', target: archivedRow })
+        await user.click(within(await screen.findByRole('menu')).getByText(i18n.t('contextMenu.unarchive')))
+        expect(onToggleArchive).toHaveBeenCalledWith('c-old', false)
+
+        await user.pointer({ keys: '[MouseRight]', target: archivedRow })
+        await user.click(within(await screen.findByRole('menu')).getByText(i18n.t('contextMenu.pin')))
+        expect(onTogglePin).toHaveBeenCalledWith('c-old', true)
+      } finally {
+        apiMocks.listConversations.mockResolvedValue([])
+      }
+    })
+
+    it('marks an archived conversation current project in the move dialog', async () => {
+      const user = userEvent.setup()
+      apiMocks.listConversations.mockResolvedValue([
+        { ...conversation('c-old', '旧对话', 'p-code'), is_archived: true },
+      ])
+      try {
+        renderSidebar()
+        await user.click(await screen.findByRole('button', { name: i18n.t('sidebar.archivedCount', { count: 1 }) }))
+        const archivedRow = await waitFor(() => convItem(group('1 条已归档对话'), /旧对话/))
+
+        await user.pointer({ keys: '[MouseRight]', target: archivedRow })
+        await user.click(within(await screen.findByRole('menu')).getByText('移动到项目…'))
+
+        const dialog = await screen.findByRole('dialog')
+        expect(within(dialog).getByRole('option', { name: /Meridian/ })).toHaveAttribute('aria-disabled', 'true')
+        expect(within(dialog).getByRole('option', { name: /不归属项目/ })).not.toHaveAttribute('aria-disabled', 'true')
+      } finally {
+        apiMocks.listConversations.mockResolvedValue([])
+      }
+    })
+
     it('still asks before deleting a conversation with a turn running', async () => {
       const user = userEvent.setup()
       const onDelete = vi.fn().mockResolvedValue(undefined)

@@ -109,8 +109,8 @@ interface AppSidebarProps {
    *  sidebar says so in its footer rather than leaving the click unanswered. */
   onDelete: (id: string) => Promise<void>
   onRename: (id: string, newTitle: string) => Promise<void>
-  onTogglePin: (id: string) => Promise<void>
-  onToggleArchive: (id: string) => Promise<void>
+  onTogglePin: (id: string, pinned: boolean) => Promise<void>
+  onToggleArchive: (id: string, archived: boolean) => Promise<void>
   /** Refile a conversation under another project, or under none (`null`). */
   onMoveToProject: (id: string, projectId: string | null) => Promise<string | null>
   page: Page
@@ -936,7 +936,8 @@ export function AppSidebar({
   }, [])
 
   // Whatever is on screen has its group opened for it.
-  const activeConversation = conversations.find((c) => c.id === activeId)
+  const activeConversation =
+    conversations.find((c) => c.id === activeId) ?? archivedConversations.find((c) => c.id === activeId)
   const activeGroupKey = activeConversation ? (activeConversation.project_id ?? LOOSE_KEY) : null
   useEffect(() => {
     if (!activeGroupKey) return
@@ -968,7 +969,8 @@ export function AppSidebar({
         if (item.kind !== 'text' || !item.types.has(CONVERSATION_DRAG_TYPE)) continue
         const id = await item.getText(CONVERSATION_DRAG_TYPE)
         if (!id) continue
-        const current = conversations.find((c) => c.id === id)?.project_id ?? null
+        const current =
+          (conversations.find((c) => c.id === id) ?? archivedConversations.find((c) => c.id === id))?.project_id ?? null
         if (current === projectId) continue
         const failure = await onMoveToProject(id, projectId)
         if (failure) {
@@ -978,7 +980,7 @@ export function AppSidebar({
         }
       }
     },
-    [conversations, onMoveToProject],
+    [archivedConversations, conversations, onMoveToProject],
   )
 
   const boardTasks = useBoardStore((s) => s.tasks)
@@ -1030,8 +1032,8 @@ export function AppSidebar({
   }, [activeId, splitFocusedPaneId, splitMaximizedPaneId, splitRoot])
 
   const conversationActions = useConversationActions({
-    onTogglePin: (id) => reportFailure('sidebar.pinFailed', onTogglePin(id)),
-    onToggleArchive: (id) => reportFailure('sidebar.archiveFailed', onToggleArchive(id)),
+    onTogglePin: (id, pinned) => reportFailure('sidebar.pinFailed', onTogglePin(id, pinned)),
+    onToggleArchive: (id, archived) => reportFailure('sidebar.archiveFailed', onToggleArchive(id, archived)),
     onRequestRename: (id) => setRenameTarget({ type: 'conversation', id }),
     onRequestMove: (id) => {
       setMoveError(null)
@@ -1508,7 +1510,10 @@ export function AppSidebar({
           }
         }}
         projects={projects}
-        currentProjectId={conversations.find((c) => c.id === moveTarget)?.project_id ?? null}
+        currentProjectId={
+          (conversations.find((c) => c.id === moveTarget) ?? archivedConversations.find((c) => c.id === moveTarget))
+            ?.project_id ?? null
+        }
         error={moveError}
         isPending={movePending}
         onMove={async (projectId) => {
