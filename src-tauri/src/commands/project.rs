@@ -1,39 +1,13 @@
 use crate::ServicesExt;
 use crate::commands::entity_response::{ProjectInfoResponse, ProjectListResponse};
-use crate::commands::model_config::RequiredNullable;
 use meridian_core::db::entity::project;
-use meridian_core::db::entity::project::{ProjectChangeset, ProjectSource};
+use meridian_core::db::entity::project::ProjectChangeset;
 use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::cap::WriteTx;
 use meridian_core::db::sea::ops::{conversation as conversation_ops, project as project_ops};
 use meridian_core::util::now_ms;
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProjectCreateRequest {
-    name: String,
-    path: RequiredNullable<String>,
-    source_type: ProjectSource,
-    source_id: RequiredNullable<String>,
-    assistant_id: RequiredNullable<String>,
-    description: RequiredNullable<String>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProjectUpdateRequest {
-    id: String,
-    name: Option<String>,
-    path: Option<String>,
-    assistant_id: Option<String>,
-    description: Option<String>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProjectDeleteRequest {
-    id: String,
-}
+pub use meridian_core::ipc::project::{ProjectCreateRequest, ProjectDeleteRequest, ProjectUpdateRequest};
 #[derive(Debug)]
 enum GuardedProjectMutation<T> {
     Applied(T),
@@ -231,6 +205,7 @@ pub async fn delete_project(app: tauri::AppHandle, request: ProjectDeleteRequest
 mod tests {
     use super::*;
     use meridian_core::db;
+    use meridian_core::db::entity::project::ProjectSource;
 
     fn project_row() -> project::Model {
         project::Model {

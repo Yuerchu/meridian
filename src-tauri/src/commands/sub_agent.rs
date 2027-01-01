@@ -9,12 +9,7 @@ use meridian_core::agent::engine;
 use meridian_core::agent::sub_agent_runner::{ApprovalsFactory, SubAgentApprovalContext};
 use meridian_core::services::Services;
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConversationSteerRequest {
-    conversation_id: String,
-    text: String,
-}
+pub use meridian_core::ipc::sub_agent::ConversationSteerRequest;
 
 /// Say something to a run that is already going.
 ///

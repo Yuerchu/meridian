@@ -330,33 +330,7 @@ async fn sorted_conversation_ids(db: &Db) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
-/// A nullable field that must still be present in the request object.
-///
-/// Plain `Option<T>` makes serde treat an omitted key and an explicit `null` as
-/// the same value. Prices use `null` as a real state (unconfigured), so omission
-/// is a malformed DTO rather than another spelling for that state.
-#[derive(Debug, Clone)]
-pub struct RequiredNullable<T>(pub Option<T>);
-
-impl<'de, T> serde::Deserialize<'de> for RequiredNullable<T>
-where
-    T: serde::de::DeserializeOwned,
-{
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
-        if value.is_null() {
-            Ok(Self(None))
-        } else {
-            serde_json::from_value(value)
-                .map(Some)
-                .map(Self)
-                .map_err(serde::de::Error::custom)
-        }
-    }
-}
+pub use meridian_core::ipc::RequiredNullable;
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

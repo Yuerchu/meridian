@@ -1,6 +1,5 @@
 use crate::ServicesExt;
 use crate::commands::entity_response::{AssistantInfoResponse, AssistantListResponse};
-use crate::commands::model_config::RequiredNullable;
 use meridian_core::db::entity::assistant;
 use meridian_core::db::entity::assistant::AssistantChangeset;
 use meridian_core::db::sea::DbErr;
@@ -9,7 +8,9 @@ use meridian_core::db::sea::ops::{
     assistant as assistant_ops, conversation as conversation_ops, model_config as config_ops,
 };
 use meridian_core::db::types::{Json, SqlBool};
-use meridian_core::util::{double_option, now_ms};
+use meridian_core::util::now_ms;
+
+pub use meridian_core::ipc::assistant::{AssistantCreateRequest, AssistantDeleteRequest, AssistantUpdateRequest};
 
 #[derive(Debug)]
 enum GuardedAssistantMutation<T> {
@@ -117,17 +118,6 @@ async fn sorted_conversation_ids(db: &Db) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AssistantCreateRequest {
-    name: String,
-    system_prompt: String,
-    model_id: RequiredNullable<String>,
-    temperature: RequiredNullable<f32>,
-    top_p: RequiredNullable<f32>,
-    max_tokens: RequiredNullable<i32>,
-}
-
 #[tauri::command]
 pub async fn list_assistants(app: tauri::AppHandle) -> Result<AssistantListResponse, String> {
     let rows = assistant_ops::list(&app.services().db)
@@ -181,32 +171,6 @@ pub async fn create_assistant(
         .map_err(|e| e.to_string())
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AssistantUpdateRequest {
-    id: String,
-    name: Option<String>,
-    system_prompt: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
-    provider_id: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    model_id: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    temperature: Option<Option<f32>>,
-    context_limit: Option<i32>,
-    #[serde(default, deserialize_with = "double_option")]
-    enabled_tools: Option<Option<Vec<String>>>,
-    thinking_enabled: Option<bool>,
-    #[serde(default, deserialize_with = "double_option")]
-    thinking_budget: Option<Option<i32>>,
-    auto_compact_enabled: Option<bool>,
-    #[serde(default, deserialize_with = "double_option")]
-    cache_ttl: Option<Option<meridian_core::provider::PromptCacheTtl>>,
-    cache_expiry_policy: Option<meridian_core::agent::cache_warmer::CacheExpiryPolicy>,
-    cache_max_warm_count: Option<i32>,
-    cache_compact_min_tokens: Option<i32>,
-}
-
 #[tauri::command]
 pub async fn update_assistant(
     app: tauri::AppHandle,
@@ -251,12 +215,6 @@ pub async fn update_assistant(
         .await
         .map_err(|e| e.to_string())?;
     finish_guarded_assistant_mutation(guarded).map(Into::into)
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AssistantDeleteRequest {
-    id: String,
 }
 
 #[tauri::command]

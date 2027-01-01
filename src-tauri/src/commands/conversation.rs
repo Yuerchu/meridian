@@ -17,20 +17,13 @@ use meridian_core::db::sea::cap::{Db, WriteTx};
 use meridian_core::db::sea::ops::conversation as conversation_ops;
 use meridian_core::events::{CompactDoneEvent, CompactOutcome, CompactStartEvent, CompactTrigger};
 use meridian_core::provider::ChatMessage;
-use meridian_core::util::{double_option, now_ms};
+use meridian_core::util::now_ms;
 
-/// Summarise the conversation's history down to a summary row.
-///
-/// Refused while a turn is running: the turn does its own compaction from a
-/// path it read at the top, so the two would delete each other's summaries and
-/// anchor the survivor to ids that are no longer on the path. The OneBot side
-/// has refused this since it was written; the desktop side never did.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConversationCompactionRequest {
-    pub conversation_id: String,
-    pub custom_instructions: RequiredNullable<String>,
-}
+use meridian_core::ipc::conversation::{ContextCacheUsageResponse, ContextTokenBreakdownResponse};
+pub use meridian_core::ipc::conversation::{
+    ContextInfoResponse, ConversationCompactionRequest, ConversationCreateRequest, ConversationDeleteRequest,
+    ConversationListRequest, ConversationSearchHitListResponse, ConversationSearchRequest, ConversationUpdateRequest,
+};
 
 #[tauri::command]
 pub async fn invoke_conversation_compaction(
@@ -124,13 +117,6 @@ pub async fn invoke_conversation_compaction(
 // the same question, and the caller had to ask all three and hope nothing moved
 // in between. `conversation_snapshot` answers it once.
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConversationListRequest {
-    pub archived: bool,
-    pub project_id: RequiredNullable<String>,
-}
-
 #[tauri::command]
 pub async fn list_conversations(
     app: tauri::AppHandle,
@@ -142,13 +128,6 @@ pub async fn list_conversations(
     }
     .map_err(|e| e.to_string())?;
     rows.into_iter().map(TryInto::try_into).collect()
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConversationCreateRequest {
-    title: RequiredNullable<String>,
-    project_id: RequiredNullable<String>,
 }
 
 #[tauri::command]
@@ -176,35 +155,6 @@ pub async fn create_conversation(
         .await
         .map_err(|e| e.to_string())?;
     row.try_into()
-}
-
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConversationUpdateRequest {
-    pub id: String,
-    pub title: Option<String>,
-    pub is_pinned: Option<bool>,
-    pub is_archived: Option<bool>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub mode: Option<Option<meridian_core::agent::modes::ChatMode>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub assistant_id: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub thinking_level: Option<Option<meridian_core::provider::capabilities::StoredThinkingLevel>>,
-    pub fast_mode: Option<bool>,
-    pub accept_edits: Option<bool>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub project_id: Option<Option<String>>,
-}
-
-impl ConversationUpdateRequest {
-    fn needs_turn_guard(&self) -> bool {
-        self.assistant_id.is_some()
-            || self.thinking_level.is_some()
-            || self.fast_mode.is_some()
-            || self.accept_edits.is_some()
-            || self.project_id.is_some()
-    }
 }
 
 /// Applies every requested conversation field in one write transaction.
@@ -283,55 +233,6 @@ pub async fn update_conversation(
     row.try_into()
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConversationSearchRequest {
-    query: String,
-    limit: RequiredNullable<u32>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TranscriptRole {
-    User,
-    Assistant,
-}
-
-impl TranscriptRole {
-    fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "user" => Ok(Self::User),
-            "assistant" => Ok(Self::Assistant),
-            _ => Err(format!("unknown transcript role `{value}`")),
-        }
-    }
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct ConversationSearchHitInfoResponse {
-    pub conversation_id: String,
-    pub title: Option<String>,
-    pub role: TranscriptRole,
-    pub snippet: String,
-    pub created_at: i64,
-}
-
-impl TryFrom<conversation_ops::TranscriptHit> for ConversationSearchHitInfoResponse {
-    type Error = String;
-
-    fn try_from(hit: conversation_ops::TranscriptHit) -> Result<Self, Self::Error> {
-        Ok(Self {
-            conversation_id: hit.conversation_id,
-            title: hit.title,
-            role: TranscriptRole::parse(&hit.role)?,
-            snippet: hit.snippet,
-            created_at: hit.created_at,
-        })
-    }
-}
-
-pub type ConversationSearchHitListResponse = Vec<ConversationSearchHitInfoResponse>;
-
 /// Conversations whose transcript says the query, newest mention first.
 #[tauri::command]
 pub async fn search_conversations(
@@ -347,12 +248,6 @@ pub async fn search_conversations(
         .await
         .map_err(|e| e.to_string())?;
     hits.into_iter().map(TryInto::try_into).collect()
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConversationDeleteRequest {
-    pub id: String,
 }
 
 /// Turn leases and on-disk directories gathered before an atomic conversation
@@ -606,54 +501,6 @@ pub(crate) async fn delete_conversation_tree(
         .await
         .map_err(|e| e.to_string())?;
     prepared.cleanup_files().await
-}
-
-#[derive(Debug, Clone, Default, serde::Serialize)]
-pub struct ContextMessageBreakdownResponse {
-    pub user: usize,
-    pub assistant: usize,
-    pub tool: usize,
-    pub media: usize,
-    pub summary: usize,
-}
-
-#[derive(Debug, Clone, Default, serde::Serialize)]
-pub struct ContextTokenBreakdownResponse {
-    pub messages: usize,
-    pub messages_detail: ContextMessageBreakdownResponse,
-    pub system_prompt: usize,
-    pub system_tools: usize,
-    pub sub_agents: usize,
-    pub skills: usize,
-    pub plugins: usize,
-    pub rules: usize,
-    pub free: usize,
-}
-
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub struct ContextCacheUsageResponse {
-    pub input_tokens: u64,
-    pub cache_read_tokens: u64,
-    pub uncached_input_tokens: u64,
-}
-
-#[derive(serde::Serialize)]
-pub struct ContextInfoResponse {
-    pub estimated_tokens: usize,
-    pub context_limit: usize,
-    pub compact_threshold: usize,
-    pub auto_compact_enabled: bool,
-    pub circuit_breaker_state: meridian_core::agent::CompactCircuitBreakerState,
-    pub message_count: usize,
-    /// Whose window this is. A number on its own cannot say, and a delegated run
-    /// routinely has a different one from the conversation that started it.
-    pub model: String,
-    /// `explore` | `agent` when this conversation is a delegated run, `None`
-    /// when it is somebody's own. Read off the row rather than inferred from the
-    /// sidebar, which cannot see these at all.
-    pub agent_kind: Option<ConversationAgentKind>,
-    pub breakdown: ContextTokenBreakdownResponse,
-    pub last_turn_cache: Option<ContextCacheUsageResponse>,
 }
 
 /// Test scaffolding only. Production assembly lives in
@@ -1456,7 +1303,7 @@ mod tests {
             created_at: 1,
         };
 
-        assert!(ConversationSearchHitInfoResponse::try_from(hit).is_err());
+        assert!(meridian_core::ipc::conversation::ConversationSearchHitInfoResponse::try_from(hit).is_err());
     }
 
     fn make_assistant(id: &str, name: &str, prompt: &str) -> assistant::Model {

@@ -7,60 +7,19 @@
 
 use crate::ServicesExt;
 use crate::commands::entity_response::{QueuedPromptInfoResponse, QueuedPromptListResponse};
-use crate::commands::model_config::RequiredNullable;
 use meridian_core::agent::queue as runner;
 use meridian_core::db::entity::queued_prompt;
 use meridian_core::db::models::queue::Delivery;
 use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::cap::WriteTx;
 use meridian_core::db::sea::ops::queue as ops;
+use meridian_core::ipc::RequiredNullable;
 use meridian_core::util::now_ms;
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QueuedPromptListRequest {
-    conversation_id: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QueuedPromptCreateRequest {
-    conversation_id: String,
-    content: String,
-    delivery: Delivery,
-    context_refs: RequiredNullable<Vec<meridian_core::workspace::reference::WorkspaceReferenceRequest>>,
-    /// Conversations dragged into the composer, frozen at enqueue time like
-    /// the workspace references above.
-    conversation_refs: RequiredNullable<Vec<String>>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QueuedPromptUpdateRequest {
-    conversation_id: String,
-    id: String,
-    delivery: Delivery,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QueuedPromptDeleteRequest {
-    conversation_id: String,
-    id: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QueuedPromptReorderRequest {
-    conversation_id: String,
-    ids: Vec<String>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct QueuedPromptReleaseRequest {
-    conversation_id: String,
-}
+pub use meridian_core::ipc::queue::{
+    QueuedPromptCreateRequest, QueuedPromptDeleteRequest, QueuedPromptListRequest, QueuedPromptReleaseRequest,
+    QueuedPromptReorderRequest, QueuedPromptUpdateRequest,
+};
 
 /// An interjection is text: neither runner has anywhere mid-turn to put an
 /// image or a file. `ops::set_delivery` refuses the same for the steer button,

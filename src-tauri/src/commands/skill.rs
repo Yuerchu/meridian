@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use crate::ServicesExt;
 use crate::commands::entity_response::{SkillInfoResponse, SkillListResponse};
-use crate::commands::model_config::RequiredNullable;
 use meridian_core::agent::skills;
 use meridian_core::db::entity::skill::SkillChangeset;
 use meridian_core::db::sea::ops::skill as skill_ops;
@@ -11,26 +10,10 @@ use meridian_core::db::sea::ops::skill_binding::{MAX_BINDINGS_PER_ANCHOR, SkillL
 use meridian_core::db::types::SqlBool;
 use meridian_core::util::now_ms;
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillCreateRequest {
-    dir_name: String,
-    llm_description: String,
-    body: String,
-    display_name: RequiredNullable<String>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillBodyReadRequest {
-    dir_name: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillDeleteRequest {
-    dir_name: String,
-}
+pub use meridian_core::ipc::skill::{
+    SkillBindingListRequest, SkillBindingNamesResponse, SkillBindingUpdateRequest, SkillBodyReadRequest,
+    SkillCreateRequest, SkillDeleteRequest, SkillUpdateRequest,
+};
 
 pub fn skills_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let services = app.services();
@@ -109,16 +92,6 @@ pub async fn create_skill(app: tauri::AppHandle, request: SkillCreateRequest) ->
         .ok_or_else(|| format!("skill '{dir_name}' was not indexed after it was written"))
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillUpdateRequest {
-    dir_name: String,
-    display_name: Option<String>,
-    llm_description: Option<String>,
-    body: Option<String>,
-    is_enabled: Option<bool>,
-}
-
 async fn existing_skill(
     services: &meridian_core::services::Services,
     dir_name: &str,
@@ -191,24 +164,6 @@ pub async fn delete_skill(app: tauri::AppHandle, request: SkillDeleteRequest) ->
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillBindingListRequest {
-    pub layer: SkillLayer,
-    pub anchor_id: Option<String>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SkillBindingUpdateRequest {
-    pub layer: SkillLayer,
-    pub anchor_id: Option<String>,
-    pub dir_name: String,
-    pub bound: bool,
-}
-
-pub type SkillBindingNamesResponse = Vec<String>;
 
 #[tauri::command]
 pub async fn list_skill_bindings(

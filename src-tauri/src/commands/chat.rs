@@ -603,12 +603,7 @@ impl Drop for TurnGuard<'_> {
 ///
 /// Succeeds either way. A stop aimed at a turn that already ended is not a
 /// failure the user needs to see; the front end clears its own state regardless.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChatStopRequest {
-    pub conversation_id: String,
-    pub turn_id: RequiredNullable<String>,
-}
+pub use meridian_core::ipc::chat::{ChatStartRequest, ChatStopRequest};
 
 #[tauri::command]
 pub async fn stop_chat(app: tauri::AppHandle, request: ChatStopRequest) -> Result<(), String> {
@@ -835,28 +830,6 @@ impl meridian_core::services::StartTurn for DesktopTurns {
         ))
         .await
     }
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ChatStartRequest {
-    pub conversation_id: String,
-    pub message: RequiredNullable<String>,
-    pub turn_id: RequiredNullable<String>,
-    pub replaces: RequiredNullable<String>,
-    pub model_override: RequiredNullable<String>,
-    pub provider_override: RequiredNullable<String>,
-    pub thinking_level: RequiredNullable<meridian_core::provider::capabilities::StoredThinkingLevel>,
-    pub assistant_id: RequiredNullable<String>,
-    pub fast: RequiredNullable<bool>,
-    pub mode: RequiredNullable<meridian_core::agent::modes::ChatMode>,
-    pub voice: RequiredNullable<bool>,
-    pub context_refs: RequiredNullable<Vec<meridian_core::workspace::reference::WorkspaceReferenceRequest>>,
-    /// Conversations the user dragged into the composer, as bare ids. Not part
-    /// of `context_refs`: a dragged thread has no `@` marker in the visible
-    /// text, so the reconcile-against-the-message contract cannot apply — the
-    /// backend validates these on their own terms instead.
-    pub conversation_refs: RequiredNullable<Vec<String>>,
 }
 
 #[tauri::command]

@@ -10,10 +10,12 @@ import {
   isBooleanField,
   isMoneyLeafField,
   rustEnumDeclarations,
+  rustIpcFieldExpectation,
   rustIpcTypeToExpectedTs,
   rustProductionText,
   rustStringLiterals,
   rustStructDeclarations,
+  rustStructFieldDeclarations,
   rustStructFields,
   rustTauriCommandDeclarations,
   rustTestOnlyFiles,
@@ -482,4 +484,76 @@ test('parses Rust enums, type aliases, and multiline TS type aliases cleanly', (
     'grant',
   ])
   assert.equal(aliases.get('DeviceListResponse'), 'DeviceInfoResponse[]')
+})
+
+test('handles Fable minors: leading-pipe TS unions, :: paths, field serde(rename), and data-carrying enums', () => {
+  // Minor 2: multiline leading-pipe union accepted (even across block comments);
+  // double/middle/trailing empty branch rejected.
+  const leadingPipe = typescriptTypeAliases(`
+    export type LeadingUnion =
+      | 'alpha'
+      /** Comment before final variant */
+      | 'beta'
+
+    export interface NextShape {
+      id: string
+    }
+  `)
+  assert.deepEqual(typescriptStringUnionValues(leadingPipe.get('LeadingUnion')), ['alpha', 'beta'])
+  assert.equal(typescriptStringUnionValues("| | 'alpha'"), null)
+  assert.equal(typescriptStringUnionValues("'alpha' | | 'beta'"), null)
+  assert.equal(typescriptStringUnionValues("'alpha' |"), null)
+  assert.equal(tsTypeMatchesExpected('| DecimalString | null', 'DecimalString | null'), true)
+  assert.equal(tsTypeMatchesExpected('DecimalString | | null', 'DecimalString | null'), false)
+
+  // Minor 3: leading `::` and fully-qualified std::option::Option paths.
+  assert.equal(rustIpcTypeToExpectedTs('std::option::Option<Decimal>'), 'DecimalString | null')
+  assert.equal(rustIpcTypeToExpectedTs('::std::option::Option<::meridian_decimal::Decimal>'), 'DecimalString | null')
+  assert.equal(rustIpcTypeToExpectedTs('::std::vec::Vec<::std::string::String>'), 'string[]')
+  assert.deepEqual(
+    rustIpcFieldExpectation('::std::option::Option<::meridian_decimal::Decimal>', { isRequest: false }),
+    {
+      optional: false,
+      type: 'DecimalString | null',
+      nullable: true,
+    },
+  )
+  assert.deepEqual(rustIpcFieldExpectation('Option<String>', { isRequest: true }), {
+    optional: true,
+    type: 'string',
+    nullable: false,
+  })
+  assert.deepEqual(rustIpcFieldExpectation('Option<Option<String>>', { isRequest: true, hasDoubleOptionAttr: true }), {
+    optional: true,
+    type: 'string | null',
+    nullable: true,
+  })
+
+  // Minor 1: field serde(rename) and data-carrying enum variants are explicitly flagged.
+  const renamedStruct = rustStructFieldDeclarations(
+    `
+    pub struct RenamedRequest {
+      #[serde(rename = "type")]
+      pub kind: String,
+    }
+    `,
+    'RenamedRequest',
+  )
+  assert.equal(renamedStruct.get('kind').hasFieldRename, true)
+
+  const dataEnum = rustEnumDeclarations(`
+    pub enum MixedEnum {
+      Unit,
+      Tuple(String),
+      Struct { x: i32 },
+    }
+  `)
+  assert.deepEqual(
+    dataEnum[0].variants.map((v) => [v.name, v.hasData]),
+    [
+      ['Unit', false],
+      ['Tuple', true],
+      ['Struct', true],
+    ],
+  )
 })

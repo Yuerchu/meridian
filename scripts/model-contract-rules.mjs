@@ -62,11 +62,118 @@ export function rustStructBody(source, name) {
 }
 
 export function rustStructFields(source, name) {
+  const declarations = rustStructFieldDeclarations(source, name)
+  if (declarations == null) return null
+  return new Map([...declarations].map(([field, decl]) => [field, decl.type]))
+}
+
+function stripRustComments(source) {
+  let out = ''
+  let i = 0
+  let inStr = false
+  while (i < source.length) {
+    if (!inStr && source[i] === '/' && source[i + 1] === '/') {
+      while (i < source.length && source[i] !== '\n') i += 1
+      continue
+    }
+    if (!inStr && source[i] === '/' && source[i + 1] === '*') {
+      let depth = 1
+      i += 2
+      while (i < source.length && depth > 0) {
+        if (source[i] === '/' && source[i + 1] === '*') {
+          depth += 1
+          i += 2
+        } else if (source[i] === '*' && source[i + 1] === '/') {
+          depth -= 1
+          i += 2
+        } else {
+          i += 1
+        }
+      }
+      continue
+    }
+    if (!inStr && source[i] === '"') {
+      inStr = true
+      out += source[i]
+      i += 1
+      continue
+    }
+    if (inStr) {
+      if (source[i] === '\\' && i + 1 < source.length) {
+        out += source[i] + source[i + 1]
+        i += 2
+        continue
+      }
+      if (source[i] === '"') inStr = false
+      out += source[i]
+      i += 1
+      continue
+    }
+    out += source[i]
+    i += 1
+  }
+  return out
+}
+
+export function rustStructFieldDeclarations(source, name) {
   const body = rustStructBody(source, name)
   if (body == null) return null
   const fields = new Map()
-  for (const match of body.matchAll(/^\s*(?:#\[[^\r\n]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*(.+),\s*$/gm)) {
-    fields.set(match[1], match[2].replace(/\s+/g, ' ').trim())
+  for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
+    const item = rawItem.trim()
+    if (!item) continue
+    // Split leading `#[...]` attribute lines from `pub field: Type`
+    let idx = 0
+    while (idx < item.length) {
+      while (idx < item.length && /\s/.test(item[idx])) idx += 1
+      if (item[idx] === '#' && item[idx + 1] === '[') {
+        let depth = 0
+        let quote = null
+        let j = idx + 1
+        while (j < item.length) {
+          const ch = item[j]
+          if (quote != null) {
+            if (ch === '\\') j += 2
+            else {
+              if (ch === quote) quote = null
+              j += 1
+            }
+            continue
+          }
+          if (ch === '"' || ch === "'") {
+            quote = ch
+            j += 1
+            continue
+          }
+          if (ch === '[') depth += 1
+          else if (ch === ']') {
+            depth -= 1
+            if (depth === 0) {
+              j += 1
+              break
+            }
+          }
+          j += 1
+        }
+        idx = j
+        continue
+      }
+      break
+    }
+    const attributes = item.slice(0, idx)
+    const rest = item.slice(idx).trim()
+    const fm = rest.match(/^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*([\s\S]+)$/)
+    if (!fm) continue
+    const fieldName = fm[1]
+    const fieldType = fm[2].replace(/\s+/g, ' ').trim()
+    fields.set(fieldName, {
+      attributes,
+      type: fieldType,
+      hasFieldRename: /#\[serde\([^\]]*\brename\s*=/.test(attributes),
+      hasRequiredNullableAttr: /deserialize_required_nullable/.test(attributes),
+      hasDoubleOptionAttr: /double_option/.test(attributes),
+      hasPatchNullableAttr: /patch_nullable/.test(attributes),
+    })
   }
   return fields
 }
@@ -224,17 +331,24 @@ export function hasForbiddenChannelIdentifier(name) {
 }
 
 export function splitTopLevelType(expr, separator) {
+  let input = expr.trim()
+  if (!input) return []
+  if (separator === '|' && input.startsWith('|')) {
+    // Allow Prettier-style leading `|` on multiline TS unions, stripping only
+    // that single leading delimiter so `| | 'a'` still produces an empty branch.
+    input = input.slice(1)
+  }
   const parts = []
   let current = ''
   let depth = 0
   let quote = null
-  for (let i = 0; i < expr.length; i += 1) {
-    const ch = expr[i]
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]
     if (quote != null) {
       current += ch
-      if (ch === '\\' && i + 1 < expr.length) {
+      if (ch === '\\' && i + 1 < input.length) {
         i += 1
-        current += expr[i]
+        current += input[i]
       } else if (ch === quote) {
         quote = null
       }
@@ -254,7 +368,9 @@ export function splitTopLevelType(expr, separator) {
       current += ch
     }
   }
-  if (current.trim().length > 0) parts.push(current.trim())
+  if (separator === '|' || current.trim().length > 0) {
+    parts.push(current.trim())
+  }
   return parts
 }
 
@@ -275,18 +391,68 @@ function unwrapRustGeneric(type, wrapperName) {
   return null
 }
 
-function stripRustModulePath(type) {
-  let start = 0
-  while (start < type.length) {
+export function stripRustModulePath(type) {
+  const trimmed = type.trim()
+  let start = trimmed.startsWith('::') ? 2 : 0
+  while (start < trimmed.length) {
     let i = start
-    while (i < type.length && /[A-Za-z0-9_]/.test(type[i])) i += 1
-    if (i > start && type[i] === ':' && type[i + 1] === ':') {
+    while (i < trimmed.length && /[A-Za-z0-9_]/.test(trimmed[i])) i += 1
+    if (i > start && trimmed[i] === ':' && trimmed[i + 1] === ':') {
       start = i + 2
       continue
     }
     break
   }
-  return type.slice(start)
+  return trimmed.slice(start)
+}
+
+/**
+ * Resolve a Rust shared-IPC struct field type (taking into account whether it
+ * lives on a Request vs Response and whether it carries `double_option`,
+ * `patch_nullable`, or `deserialize_required_nullable`) into its exact expected
+ * TypeScript wire type and optionality.
+ */
+export function rustIpcFieldExpectation(
+  rustType,
+  {
+    isRequest = false,
+    hasRequiredNullableAttr = false,
+    hasDoubleOptionAttr = false,
+    hasPatchNullableAttr = false,
+  } = {},
+) {
+  const normalized = stripRustModulePath(rustType.replace(/\s+/g, ' ').trim())
+  if (!normalized) return null
+
+  const optInner = unwrapRustGeneric(normalized, 'Option')
+  if (optInner != null) {
+    const normInner = stripRustModulePath(optInner)
+    const reqNullInside = unwrapRustGeneric(normInner, 'RequiredNullable')
+    if (reqNullInside != null || hasPatchNullableAttr) {
+      const mapped = rustIpcTypeToExpectedTs(reqNullInside ?? normInner)
+      return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
+    }
+    const nestedOpt = unwrapRustGeneric(normInner, 'Option')
+    if (nestedOpt != null || hasDoubleOptionAttr) {
+      const mapped = rustIpcTypeToExpectedTs(nestedOpt ?? normInner)
+      return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
+    }
+    if (isRequest && !hasRequiredNullableAttr) {
+      const mapped = rustIpcTypeToExpectedTs(normInner)
+      return mapped == null ? null : { optional: true, type: mapped, nullable: false }
+    }
+    const mapped = rustIpcTypeToExpectedTs(normInner)
+    return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
+  }
+
+  const reqNullInner = unwrapRustGeneric(normalized, 'RequiredNullable')
+  if (reqNullInner != null) {
+    const mapped = rustIpcTypeToExpectedTs(reqNullInner)
+    return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
+  }
+
+  const mapped = rustIpcTypeToExpectedTs(normalized)
+  return mapped == null ? null : { optional: false, type: mapped, nullable: false }
 }
 
 /**
@@ -299,8 +465,10 @@ export function rustIpcTypeToExpectedTs(rustType) {
 
   const optInner = unwrapRustGeneric(normalized, 'Option')
   if (optInner != null) {
-    const reqNullInside = unwrapRustGeneric(optInner, 'RequiredNullable')
-    const mapped = rustIpcTypeToExpectedTs(reqNullInside ?? optInner)
+    const normInner = stripRustModulePath(optInner)
+    const reqNullInside = unwrapRustGeneric(normInner, 'RequiredNullable')
+    const nestedOpt = unwrapRustGeneric(normInner, 'Option')
+    const mapped = rustIpcTypeToExpectedTs(reqNullInside ?? nestedOpt ?? normInner)
     if (mapped == null) return null
     return `${mapped} | null`
   }
@@ -339,11 +507,13 @@ export function rustIpcTypeToExpectedTs(rustType) {
 
 /**
  * Exact set-wise comparison of top-level TypeScript union branches (rejecting
- * widened unions like `DecimalString | number`, dropped `| null`, or duplicates).
+ * widened unions like `DecimalString | number`, dropped `| null`, empty
+ * branches like `'a' | | 'b'`, or duplicates).
  */
 export function tsTypeMatchesExpected(actualTs, expectedTs) {
   const actualParts = splitTopLevelType(actualTs, '|').map((part) => part.replace(/\s+/g, ' ').trim())
   const expectedParts = splitTopLevelType(expectedTs, '|').map((part) => part.replace(/\s+/g, ' ').trim())
+  if (actualParts.length === 0 || actualParts.some((part) => part === '')) return false
   if (actualParts.length !== expectedParts.length) return false
   if (new Set(actualParts).size !== actualParts.length) return false
   const sortedActual = [...actualParts].sort()
@@ -373,14 +543,16 @@ export function rustEnumDeclarations(source) {
     if (body == null) continue
     const renameAll = attributes.match(/rename_all\s*=\s*"([^"]+)"/)?.[1] ?? null
     const variants = []
-    for (const rawItem of splitTopLevelType(body, ',')) {
+    for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
       const item = rawItem.trim()
       if (!item) continue
-      const vm = item.match(/^((?:#\[[^\]]*\]\s*)*)([A-Z]\w*)\b/)
+      const vm = item.match(/^((?:#\[[^\]]*\]\s*)*)([A-Z]\w*)\b([\s\S]*)$/)
       if (!vm) continue
-      const [, vAttrs, vName] = vm
+      const [, vAttrs, vName, trailing] = vm
+      const rest = trailing.trim()
+      const hasData = rest.startsWith('(') || rest.startsWith('{')
       const explicitRename = vAttrs.match(/rename\s*=\s*"([^"]+)"/)?.[1] ?? null
-      variants.push({ name: vName, wireName: explicitRename ?? convertEnumCase(vName, renameAll) })
+      variants.push({ name: vName, wireName: explicitRename ?? convertEnumCase(vName, renameAll), hasData })
     }
     declarations.push({ attributes, isPublic, name, renameAll, variants })
   }
@@ -452,9 +624,20 @@ export function typescriptTypeAliases(source) {
       if (ch === '{' || ch === '(' || ch === '[' || ch === '<') depth += 1
       else if (ch === '}' || ch === ')' || ch === ']' || ch === '>') depth = Math.max(0, depth - 1)
       if (depth === 0 && ch === '\n') {
-        const rest = clean.slice(i + 1)
-        const nextLine = rest.match(/^[ \t]*([^\n]*)/)?.[1] ?? ''
-        if (/^(?:export\s|$)/.test(nextLine)) {
+        let nextIdx = i + 1
+        while (
+          nextIdx < clean.length &&
+          (clean[nextIdx] === ' ' || clean[nextIdx] === '\t' || clean[nextIdx] === '\n')
+        ) {
+          nextIdx += 1
+        }
+        const rest = clean.slice(nextIdx)
+        if (
+          !rest ||
+          (!rest.startsWith('|') &&
+            !rest.startsWith('&') &&
+            /^(?:export|interface|type|const|let|var|function|class|import|declare)\b/.test(rest))
+        ) {
           end = i
           break
         }
