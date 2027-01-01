@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import {
@@ -10,7 +11,9 @@ import {
   isBooleanField,
   isMoneyLeafField,
   parseRustSerdeFieldAttributes,
+  parseTsDiscriminatedUnion,
   rustEnumDeclarations,
+  rustIntegerEnumWireValues,
   rustIpcFieldExpectation,
   rustIpcTypeToExpectedTs,
   rustProductionText,
@@ -29,8 +32,11 @@ import {
   tsTypeMatchesExpected,
   typescriptInterfaceFieldDeclarations,
   typescriptInterfaceFields,
+  typescriptInterfaceGenericBounds,
+  typescriptNumberUnionValues,
   typescriptStringUnionValues,
   typescriptTypeAliases,
+  validatePreferenceKeyConsistency,
   validateSharedIpcFieldSerde,
 } from './model-contract-rules.mjs'
 
@@ -1055,4 +1061,467 @@ test('validates OverrideField patch structs fail-closed and maps typed map keys 
   assert.equal(tsTypeMatchesExpected('null | JsonValue', 'unknown | null'), true)
   assert.equal(tsTypeMatchesExpected('JsonValue | unknown', 'unknown | null'), false)
   assert.equal(tsTypeMatchesExpected('unknown', 'JsonValue'), false)
+})
+
+test('allows simple bidirectional snake_case field rename and rejects asymmetric, raw, camelCase, or duplicate renames', () => {
+  const fields = rustStructFieldDeclarations(
+    `
+    pub struct ToolCallInfoResponse {
+      #[serde(rename = "type")]
+      pub kind: ToolCallKind,
+      #[serde(rename(deserialize = "label"))]
+      pub asym_de: String,
+      #[serde(rename(serialize = "label"))]
+      pub asym_ser: String,
+      #[serde(rename(serialize = "label", deserialize = "label"))]
+      pub asym_both: String,
+      #[serde(rename = r#"type"#)]
+      pub raw_str: String,
+      #[serde(rename = "camelCase")]
+      pub camel_key: String,
+      #[serde(rename = "a", rename = "b")]
+      pub dup_rename: String,
+    }
+    `,
+    'ToolCallInfoResponse',
+  )
+  assert.equal(fields.get('kind').serde.fieldRename, 'type')
+  assert.equal(fields.get('kind').serde.hasUnsupportedFieldRename, false)
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('ToolCallInfoResponse.kind', fields.get('kind'), {
+      isRequest: false,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: false,
+    }),
+    [],
+  )
+
+  for (const badField of ['asym_de', 'asym_ser', 'asym_both', 'raw_str', 'camel_key', 'dup_rename']) {
+    const decl = fields.get(badField)
+    assert.equal(decl.serde.fieldRename, null, `${badField} must not yield fieldRename`)
+    assert.equal(decl.serde.hasUnsupportedFieldRename, true, `${badField} must flag hasUnsupportedFieldRename`)
+    assert.ok(
+      validateSharedIpcFieldSerde(`ToolCallInfoResponse.${badField}`, decl, {
+        isRequest: false,
+        structDerivesSerialize: true,
+        structDerivesDeserialize: false,
+      }).some((m) => m.includes('serde(rename)')),
+      `${badField} must fail validateSharedIpcFieldSerde`,
+    )
+  }
+})
+
+test('validates closed integer enums strictly across From/TryFrom match arms and TS numeric literal unions', () => {
+  const validSource = `
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+    #[serde(try_from = "i32", into = "i32")]
+    pub enum MessageRating {
+      Negative,
+      Positive,
+    }
+    impl TryFrom<i32> for MessageRating {
+      type Error = String;
+      fn try_from(value: i32) -> Result<Self, Self::Error> {
+        match value {
+          -1 => Ok(Self::Negative),
+          1 => Ok(Self::Positive),
+          _ => Err(format!("invalid {value}")),
+        }
+      }
+    }
+    impl From<MessageRating> for i32 {
+      fn from(rating: MessageRating) -> Self {
+        match rating {
+          MessageRating::Negative => -1,
+          MessageRating::Positive => 1,
+        }
+      }
+    }
+  `
+  const [validDecl] = rustEnumDeclarations(validSource)
+  assert.deepEqual(rustIntegerEnumWireValues(validSource, validDecl), [-1, 1])
+  assert.deepEqual(typescriptNumberUnionValues('-1 | 1'), [-1, 1])
+  assert.deepEqual(typescriptNumberUnionValues('| -1\n| 1'), [-1, 1])
+  assert.equal(typescriptNumberUnionValues('1 | 1'), null)
+  assert.equal(typescriptNumberUnionValues('number'), null)
+  assert.equal(typescriptNumberUnionValues("'-1' | '1'"), null)
+
+  // Multi-pattern arm `0 | 1 => Ok(...)` must fail closed.
+  const multiPattern = validSource.replace('1 => Ok(Self::Positive),', '0 | 1 => Ok(Self::Positive),')
+  assert.equal(rustIntegerEnumWireValues(multiPattern, rustEnumDeclarations(multiPattern)[0]), null)
+
+  // Range arm `1..=2 => Ok(...)` must fail closed.
+  const rangePattern = validSource.replace('1 => Ok(Self::Positive),', '1..=2 => Ok(Self::Positive),')
+  assert.equal(rustIntegerEnumWireValues(rangePattern, rustEnumDeclarations(rangePattern)[0]), null)
+
+  // Missing catch-all Err arm must fail closed.
+  const noFallback = validSource.replace('_ => Err(format!("invalid {value}")),', '')
+  assert.equal(rustIntegerEnumWireValues(noFallback, rustEnumDeclarations(noFallback)[0]), null)
+
+  // Non-JS-safe integer width `i64` must fail closed.
+  const wideInt = validSource.replaceAll('i32', 'i64')
+  assert.equal(rustIntegerEnumWireValues(wideInt, rustEnumDeclarations(wideInt)[0]), null)
+
+  // Mismatched From vs TryFrom values must fail closed.
+  const mismatch = validSource.replace('MessageRating::Positive => 1,', 'MessageRating::Positive => 2,')
+  assert.equal(rustIntegerEnumWireValues(mismatch, rustEnumDeclarations(mismatch)[0]), null)
+})
+
+test('parses tagged data-carrying enums, rejects unsupported container/variant attrs, and parses TS discriminated unions', () => {
+  const rustSource = `
+    #[derive(Debug, Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub enum ApprovalDecisionInput {
+      Approve {},
+      Deny { reason: RequiredNullable<String> },
+      Respond { response: String },
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(tag = "kind", rename_all_fields = "camelCase", deny_unknown_fields)]
+    pub enum BadContainerAttr {
+      A { some_field: String },
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(tag = "kind", deny_unknown_fields)]
+    pub enum BadVariantAttr {
+      #[serde(alias = "ok")]
+      Ok {},
+      #[serde(rename(deserialize = "no"))]
+      No {},
+    }
+  `
+  const [good, badContainer, badVariant] = rustEnumDeclarations(rustSource)
+  assert.equal(good.serde.tag, 'kind')
+  assert.equal(good.serde.hasDenyUnknownFields, true)
+  assert.equal(good.serde.hasUnsupportedContainerAttr, false)
+  assert.equal(good.variants[0].kind, 'struct')
+  assert.equal(good.variants[0].wireName, 'approve')
+  assert.equal(badContainer.serde.hasUnsupportedContainerAttr, true)
+  assert.equal(badVariant.variants[0].hasUnsupportedVariantAttr, true)
+  assert.equal(badVariant.variants[1].hasUnsupportedRename, true)
+
+  const tsSource = `
+    export type MessageFileUploadSource =
+      | {
+          kind: 'path'
+          file_path: string
+        }
+      | {
+          kind: 'bytes'
+          file_name: string
+          data_base64: string
+        }
+
+    export type PreferenceKey = 'shell' | 'sandbox.enabled'
+    export interface PreferenceValueByKey {
+      shell: ShellType | null
+      'sandbox.enabled': SandboxMode | null
+    }
+    export type PreferenceInfoResponse<K extends PreferenceKey = PreferenceKey> = {
+      [P in K]: { key: P; value: PreferenceValueByKey[P] }
+    }[K]
+    export interface PreferenceReadRequest<K extends PreferenceKey = PreferenceKey> {
+      key: K
+    }
+  `
+  const aliases = typescriptTypeAliases(tsSource)
+  const uploadVariants = parseTsDiscriminatedUnion(aliases.get('MessageFileUploadSource'), 'kind', {
+    tsAliases: aliases,
+    tsSource,
+    aliasName: 'MessageFileUploadSource',
+  })
+  assert.deepEqual([...uploadVariants.keys()], ['path', 'bytes'])
+  assert.deepEqual([...uploadVariants.get('bytes').keys()], ['file_name', 'data_base64'])
+
+  const prefVariants = parseTsDiscriminatedUnion(aliases.get('PreferenceInfoResponse'), 'key', {
+    tsAliases: aliases,
+    tsSource,
+    aliasName: 'PreferenceInfoResponse',
+  })
+  assert.deepEqual([...prefVariants.keys()], ['shell', 'sandbox.enabled'])
+  assert.equal(prefVariants.get('sandbox.enabled').get('value').type, 'SandboxMode | null')
+
+  assert.equal(typescriptInterfaceGenericBounds(tsSource, 'PreferenceReadRequest').get('K'), 'PreferenceKey')
+
+  // Rejects optional tag, duplicate tag, and empty middle branch.
+  assert.equal(parseTsDiscriminatedUnion("{ kind?: 'a' }", 'kind'), null)
+  assert.equal(parseTsDiscriminatedUnion("{ kind: 'a' } | { kind: 'a'; x: string }", 'kind'), null)
+  assert.equal(parseTsDiscriminatedUnion("{ kind: 'a' } | | { kind: 'b' }", 'kind'), null)
+})
+
+test('enforces 5-way preference key consistency across Key, as_str, Update, Response, into_storage, and decode_preference', () => {
+  const realCore = readFileSync(new URL('../src-tauri/crates/core/src/ipc/preference.rs', import.meta.url), 'utf8')
+  const realShell = readFileSync(new URL('../src-tauri/src/commands/preference.rs', import.meta.url), 'utf8')
+  assert.deepEqual(validatePreferenceKeyConsistency(realCore, realShell), [])
+
+  const coreBase = `
+    #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+    pub enum PreferenceKey {
+      #[serde(rename = "shell")]
+      Shell,
+      #[serde(rename = "sandbox.enabled")]
+      SandboxMode,
+      #[serde(rename = "autoreview.model")]
+      AutoReviewModel,
+    }
+    impl PreferenceKey {
+      pub const fn as_str(self) -> &'static str {
+        match self {
+          Self::Shell => "shell",
+          Self::SandboxMode => "sandbox.enabled",
+          Self::AutoReviewModel => "autoreview.model",
+        }
+      }
+    }
+    #[derive(Debug, Deserialize)]
+    #[serde(tag = "key", deny_unknown_fields)]
+    pub enum PreferenceUpdateRequest {
+      #[serde(rename = "shell")]
+      Shell { value: ShellType },
+      #[serde(rename = "sandbox.enabled")]
+      SandboxMode { value: SandboxMode },
+      #[serde(rename = "autoreview.model")]
+      AutoReviewModel { value: RequiredNullable<PreferenceModelSelectionRequest> },
+    }
+    #[derive(Debug, Serialize)]
+    #[serde(tag = "key", content = "value")]
+    pub enum PreferenceInfoResponse {
+      #[serde(rename = "shell")]
+      Shell(Option<ShellType>),
+      #[serde(rename = "sandbox.enabled")]
+      SandboxMode(Option<SandboxMode>),
+      #[serde(rename = "autoreview.model")]
+      AutoReviewModel(Option<PreferenceModelSelectionInfoResponse>),
+    }
+  `
+  const shellBase = `
+    fn decode_preference(key: PreferenceKey, raw: Option<String>) -> Result<PreferenceInfoResponse, String> {
+      Ok(match key {
+        PreferenceKey::Shell => PreferenceInfoResponse::Shell(None),
+        PreferenceKey::SandboxMode => {
+          PreferenceInfoResponse::SandboxMode(None)
+        }
+        PreferenceKey::AutoReviewModel => PreferenceInfoResponse::AutoReviewModel(None),
+      })
+    }
+    fn into_storage(request: PreferenceUpdateRequest) -> Result<(PreferenceKey, Option<String>), String> {
+      Ok(match request {
+        PreferenceUpdateRequest::Shell { value } => {
+          let v = value;
+          (PreferenceKey::Shell, Some(v.into()))
+        }
+        PreferenceUpdateRequest::SandboxMode { value } => (PreferenceKey::SandboxMode, Some(value.as_str().into())),
+        PreferenceUpdateRequest::AutoReviewModel { value } => (
+          PreferenceKey::AutoReviewModel,
+          encode_model_selection(PreferenceKey::AutoReviewModel, value.0)?,
+        ),
+      })
+    }
+  `
+  assert.deepEqual(validatePreferenceKeyConsistency(coreBase, shellBase), [])
+
+  // 1. Missing variant in PreferenceUpdateRequest
+  const missingUpdate = coreBase.replace(
+    '#[serde(rename = "sandbox.enabled")]\n      SandboxMode { value: SandboxMode },',
+    '',
+  )
+  assert.ok(
+    validatePreferenceKeyConsistency(missingUpdate, shellBase).some((m) =>
+      m.includes('PreferenceUpdateRequest 缺少变体 SandboxMode'),
+    ),
+  )
+
+  // 2. Wire key drift in PreferenceInfoResponse
+  const driftedResp = coreBase.replace(
+    '#[serde(rename = "sandbox.enabled")]\n      SandboxMode(Option<SandboxMode>),',
+    '#[serde(rename = "sandbox.mode")]\n      SandboxMode(Option<SandboxMode>),',
+  )
+  assert.ok(
+    validatePreferenceKeyConsistency(driftedResp, shellBase).some((m) =>
+      m.includes('PreferenceInfoResponse::SandboxMode wire key 不一致'),
+    ),
+  )
+
+  // 3. Wire key drift in PreferenceKey::as_str
+  const driftedAsStr = coreBase.replace('Self::SandboxMode => "sandbox.enabled",', 'Self::SandboxMode => "sandbox",')
+  assert.ok(
+    validatePreferenceKeyConsistency(driftedAsStr, shellBase).some((m) =>
+      m.includes('PreferenceKey::as_str::SandboxMode wire key 不一致'),
+    ),
+  )
+
+  // 4a. Cross-wired key in into_storage tuple
+  const crossStorage = shellBase.replace(
+    '(PreferenceKey::SandboxMode, Some(value.as_str().into()))',
+    '(PreferenceKey::Shell, Some(value.as_str().into()))',
+  )
+  assert.ok(
+    validatePreferenceKeyConsistency(coreBase, crossStorage).some((m) =>
+      m.includes('into_storage::SandboxMode 误映射到 PreferenceKey::Shell'),
+    ),
+  )
+
+  // 4b. Cross-wired helper arg in into_storage arm body
+  const crossHelper = shellBase.replace(
+    'encode_model_selection(PreferenceKey::AutoReviewModel, value.0)?',
+    'encode_model_selection(PreferenceKey::Shell, value.0)?',
+  )
+  assert.ok(
+    validatePreferenceKeyConsistency(coreBase, crossHelper).some((m) =>
+      m.includes('into_storage::AutoReviewModel 分支体内引用了不匹配的 PreferenceKey::Shell'),
+    ),
+  )
+
+  // 5. Cross-wired decode_preference arm
+  const crossDecode = shellBase.replace(
+    'PreferenceKey::SandboxMode => {\n          PreferenceInfoResponse::SandboxMode(None)',
+    'PreferenceKey::SandboxMode => {\n          PreferenceInfoResponse::Shell(None)',
+  )
+  assert.ok(
+    validatePreferenceKeyConsistency(coreBase, crossDecode).some((m) =>
+      m.includes('decode_preference::SandboxMode 误返回 PreferenceInfoResponse::Shell'),
+    ),
+  )
+})
+
+test('meridian#258 R1/R2/R3: rejects transformed integer-enum scrutinees, whitespace in tag/content, and raw/unparseable fields', () => {
+  // R1: From/TryFrom match must directly match the untouched parameter.
+  const validIntEnum = `
+    #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+    #[serde(try_from = "i32", into = "i32")]
+    pub enum MessageRating {
+      Negative,
+      Positive,
+    }
+    impl TryFrom<i32> for MessageRating {
+      type Error = String;
+      fn try_from(value: i32) -> Result<Self, Self::Error> {
+        match value {
+          -1 => Ok(Self::Negative),
+          1 => Ok(Self::Positive),
+          _ => Err(format!("invalid {value}")),
+        }
+      }
+    }
+    impl From<MessageRating> for i32 {
+      fn from(rating: MessageRating) -> Self {
+        match rating {
+          MessageRating::Negative => -1,
+          MessageRating::Positive => 1,
+        }
+      }
+    }
+  `
+  const [validDecl] = rustEnumDeclarations(validIntEnum)
+  assert.deepEqual(rustIntegerEnumWireValues(validIntEnum, validDecl), [-1, 1])
+
+  const transformedScrutinee = validIntEnum.replace('match value {', 'match value.signum() {')
+  assert.equal(rustIntegerEnumWireValues(transformedScrutinee, rustEnumDeclarations(transformedScrutinee)[0]), null)
+
+  const preTransformed = validIntEnum.replace('match value {', 'let value = value.signum();\n        match value {')
+  assert.equal(rustIntegerEnumWireValues(preTransformed, rustEnumDeclarations(preTransformed)[0]), null)
+
+  const postTransformedFrom = validIntEnum.replace(
+    'MessageRating::Positive => 1,\n        }',
+    'MessageRating::Positive => 1,\n        } * 1',
+  )
+  assert.equal(rustIntegerEnumWireValues(postTransformedFrom, rustEnumDeclarations(postTransformedFrom)[0]), null)
+
+  // R2: serde tag / content must not trim whitespace away.
+  const [badTag, badContent, badRenameAll] = rustEnumDeclarations(`
+    #[derive(Serialize)]
+    #[serde(tag = "type ", rename_all = "snake_case")]
+    pub enum BadTagSpace {
+      ImageUrl { image_url: String },
+    }
+    #[derive(Serialize)]
+    #[serde(tag = "key", content = " value")]
+    pub enum BadContentSpace {
+      Shell(Option<String>),
+    }
+    #[derive(Serialize)]
+    #[serde(rename_all = "snake_case ")]
+    pub enum BadRenameAllSpace {
+      Alpha,
+    }
+  `)
+  assert.equal(badTag.serde.tag, null)
+  assert.equal(badTag.serde.hasUnsupportedContainerAttr, true)
+  assert.equal(badContent.serde.content, null)
+  assert.equal(badContent.serde.hasUnsupportedContainerAttr, true)
+  assert.equal(badRenameAll.serde.renameAll, null)
+  assert.equal(badRenameAll.serde.hasUnsupportedRenameAll, true)
+
+  // R3: raw identifiers (r#type) are mapped to their wire key ("type") and unparseable fields fail closed.
+  const [enumWithRawAndBad] = rustEnumDeclarations(`
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    pub enum ApprovalDecisionInput {
+      Approve { r#type: String },
+      Broken { unexpected_macro!(x) },
+    }
+  `)
+  assert.equal(enumWithRawAndBad.variants[0].fields.get('type')?.type, 'String')
+  assert.equal(enumWithRawAndBad.variants[0].fields.get('type')?.isRawIdent, true)
+  assert.deepEqual(enumWithRawAndBad.variants[0].unparseableFields, [])
+  assert.equal(enumWithRawAndBad.variants[1].unparseableFields.length, 1)
+
+  const structWithRaw = rustStructFieldDeclarations(
+    `
+    pub struct RawFieldStruct {
+      pub r#type: String,
+    }
+    `,
+    'RawFieldStruct',
+  )
+  assert.equal(structWithRaw.get('type')?.type, 'String')
+  assert.equal(structWithRaw.get('type')?.isRawIdent, true)
+  assert.deepEqual(structWithRaw.unparseableFields, [])
+
+  const structWithUnparseable = rustStructFieldDeclarations(
+    `
+    pub struct BrokenFieldStruct {
+      pub ok: String,
+      weird_macro!(bar),
+    }
+    `,
+    'BrokenFieldStruct',
+  )
+  assert.equal(structWithUnparseable.unparseableFields.length, 1)
+
+  // Tuple structs followed by `impl` must not read the `impl` block as struct fields.
+  assert.equal(
+    rustStructFieldDeclarations(
+      `
+      pub struct I64String(pub i64);
+      impl I64String {
+        pub const fn get(self) -> i64 { self.0 }
+      }
+      `,
+      'I64String',
+    ),
+    null,
+  )
+})
+
+test('meridian#258 R4: tuple struct I64String keeps fieldDecls === null while branded export check runs before skip', () => {
+  const ipcMod = readFileSync(new URL('../src-tauri/crates/core/src/ipc/mod.rs', import.meta.url), 'utf8')
+  const typesTs = readFileSync(new URL('../src/types.ts', import.meta.url), 'utf8')
+  const guardSrc = readFileSync(new URL('./check-model-contracts.mjs', import.meta.url), 'utf8')
+
+  const i64Decl = rustStructDeclarations(ipcMod).find((d) => d.name === 'I64String' && d.isPublic)
+  assert.ok(i64Decl, 'I64String must be discovered as a public struct declaration')
+  assert.equal(rustStructFieldDeclarations(ipcMod, 'I64String'), null)
+  assert.match(typesTs, /export\s+type\s+\{\s*I64String\s*\}\s+from\s+['"]\.\/lib\/i64['"]/)
+
+  const i64CheckIdx = guardSrc.indexOf("if (name === 'I64String')")
+  const fieldDeclsSkipIdx = guardSrc.indexOf('if (fieldDecls == null) continue')
+  assert.ok(i64CheckIdx > 0, 'check-model-contracts.mjs must check I64String branded export')
+  assert.ok(fieldDeclsSkipIdx > 0, 'check-model-contracts.mjs must skip tuple structs after primitive checks')
+  assert.ok(
+    i64CheckIdx < fieldDeclsSkipIdx,
+    'I64String branded export check must run before `if (fieldDecls == null) continue`',
+  )
 })

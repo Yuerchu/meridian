@@ -58,7 +58,7 @@ function blockAfter(source, declaration) {
 }
 
 export function rustStructBody(source, name) {
-  return blockAfter(source, new RegExp(`^[ \\t]*(?:pub(?:\\([^)]*\\))?\\s+)?struct\\s+${name}\\b[^\\{]*\\{`, 'm'))
+  return blockAfter(source, new RegExp(`^[ \\t]*(?:pub(?:\\([^)]*\\))?\\s+)?struct\\s+${name}\\b[^\\{;]*\\{`, 'm'))
 }
 
 export function rustStructFields(source, name) {
@@ -131,6 +131,8 @@ export function parseRustSerdeFieldAttributes(attributes) {
     hasBareDefault: false,
     hasCustomDefault: false,
     hasFieldRename: false,
+    fieldRename: null,
+    hasUnsupportedFieldRename: false,
     hasAlias: false,
     hasSkip: false,
     hasSkipSerializing: false,
@@ -189,6 +191,13 @@ export function parseRustSerdeFieldAttributes(attributes) {
         result.hasDefault = true
       } else if (/^rename(?:\s*=|\s*\()/.test(item)) {
         result.hasFieldRename = true
+        const simple = item.match(/^rename\s*=\s*"([a-z][a-z0-9_]*)"$/)
+        if (simple && result.fieldRename == null && !result.hasUnsupportedFieldRename) {
+          result.fieldRename = simple[1]
+        } else {
+          result.hasUnsupportedFieldRename = true
+          result.fieldRename = null
+        }
       } else if (/^alias\s*=/.test(item)) {
         result.hasAlias = true
       } else if (/^skip$/.test(item)) {
@@ -227,66 +236,11 @@ export function parseRustSerdeFieldAttributes(attributes) {
 export function rustStructFieldDeclarations(source, name) {
   const body = rustStructBody(source, name)
   if (body == null) return null
-  const fields = new Map()
-  for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
-    const item = rawItem.trim()
-    if (!item) continue
-    // Split leading `#[...]` attribute lines from `pub field: Type`
-    let idx = 0
-    while (idx < item.length) {
-      while (idx < item.length && /\s/.test(item[idx])) idx += 1
-      if (item[idx] === '#' && item[idx + 1] === '[') {
-        let depth = 0
-        let inStr = false
-        let j = idx + 1
-        while (j < item.length) {
-          const ch = item[j]
-          if (inStr) {
-            if (ch === '\\') j += 2
-            else {
-              if (ch === '"') inStr = false
-              j += 1
-            }
-            continue
-          }
-          if (ch === '"') {
-            inStr = true
-            j += 1
-            continue
-          }
-          if (ch === '[') depth += 1
-          else if (ch === ']') {
-            depth -= 1
-            if (depth === 0) {
-              j += 1
-              break
-            }
-          }
-          j += 1
-        }
-        idx = j
-        continue
-      }
-      break
-    }
-    const attributes = item.slice(0, idx)
-    const rest = item.slice(idx).trim()
-    const fm = rest.match(/^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*([\s\S]+)$/)
-    if (!fm) continue
-    const fieldName = fm[1]
-    const fieldType = fm[2].replace(/\s+/g, ' ').trim()
-    const serde = parseRustSerdeFieldAttributes(attributes)
-    fields.set(fieldName, {
-      attributes,
-      type: fieldType,
-      serde,
-      hasDefault: serde.hasDefault,
-      hasFieldRename: serde.hasFieldRename,
-      hasRequiredNullableAttr: serde.isRequiredNullableDeserializer,
-      hasDoubleOptionAttr: serde.isDoubleOptionDeserializer,
-      hasPatchNullableAttr: serde.isPatchNullableDeserializer,
-    })
-  }
+  const { fields, unparseable } = parseRustFieldBlock(body)
+  Object.defineProperty(fields, 'unparseableFields', {
+    value: unparseable,
+    enumerable: false,
+  })
   return fields
 }
 
@@ -304,10 +258,11 @@ export function typescriptInterfaceFieldDeclarations(source, name) {
   const body = typescriptInterfaceBody(source, name)
   if (body == null) return null
   const fields = new Map()
-  for (const match of body.matchAll(/^\s*(?:readonly\s+)?(\w+)(\?)?\s*:\s*([^;\r\n]+);?\s*$/gm)) {
-    fields.set(match[1], {
-      optional: match[2] === '?',
-      type: match[3].replace(/\s+/g, ' ').trim(),
+  for (const match of body.matchAll(/^\s*(?:readonly\s+)?(?:['"]([^'"]+)['"]|(\w+))(\?)?\s*:\s*([^;\r\n]+);?\s*$/gm)) {
+    const key = match[1] ?? match[2]
+    fields.set(key, {
+      optional: match[3] === '?',
+      type: match[4].replace(/\s+/g, ' ').trim(),
     })
   }
   return fields
@@ -543,8 +498,10 @@ export function validateSharedIpcFieldSerde(
   const normalized = stripRustModulePath((fieldDecl.type ?? '').replace(/\s+/g, ' ').trim())
   const serde = fieldDecl.serde ?? parseRustSerdeFieldAttributes(fieldDecl.attributes ?? '')
 
-  if (serde.hasFieldRename) {
-    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(rename)，当前守卫不支持`)
+  if (serde.hasUnsupportedFieldRename) {
+    problems.push(
+      `共享 IPC 字段 ${qualified} 使用了不支持的 serde(rename) 形式（仅允许简单双向 snake_case rename = "..."）`,
+    )
   }
   if (serde.hasAlias) {
     problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(alias)，当前守卫不支持`)
@@ -887,6 +844,10 @@ export function rustIpcTypeToExpectedTs(rustType) {
   if (normalized === 'ApiFormat') return 'ProviderApiFormat'
   if (normalized === 'CredentialKind') return 'ProviderCredentialKind'
   if (normalized === 'TransportProfile') return 'ProviderTransportProfile'
+  if (normalized === 'Origin') return 'MemoryOrigin'
+  if (normalized === 'Visibility') return 'MemoryVisibility'
+  if (normalized === 'DeletedBy') return 'MemoryDeletedBy'
+  if (normalized === 'DenyAskScope') return 'AutoReviewDenyAskScope'
   if (/^[A-Z][A-Za-z0-9_]*$/.test(normalized)) return normalized
   return null
 }
@@ -922,6 +883,259 @@ function convertEnumCase(name, mode) {
   return name
 }
 
+function parseRustSerdeContainerAttributes(attributes) {
+  const result = {
+    renameAll: null,
+    hasRenameAll: false,
+    hasUnsupportedRenameAll: false,
+    tag: null,
+    hasTag: false,
+    content: null,
+    hasContent: false,
+    tryFrom: null,
+    hasTryFrom: false,
+    into: null,
+    hasInto: false,
+    hasUntagged: false,
+    hasDenyUnknownFields: false,
+    hasDefault: false,
+    hasUnsupportedContainerAttr: false,
+    derivesSerialize: /\bSerialize\b/.test(attributes ?? ''),
+    derivesDeserialize: /\bDeserialize\b/.test(attributes ?? ''),
+  }
+  if (!attributes) return result
+
+  const clean = stripRustComments(attributes)
+  const serdePattern = /#\s*\[\s*serde\s*\(/g
+  let match
+  while ((match = serdePattern.exec(clean)) != null) {
+    let depth = 1
+    let inStr = false
+    let i = match.index + match[0].length
+    const start = i
+    while (i < clean.length && depth > 0) {
+      const ch = clean[i]
+      if (inStr) {
+        if (ch === '\\') i += 2
+        else {
+          if (ch === '"') inStr = false
+          i += 1
+        }
+        continue
+      }
+      if (ch === '"') {
+        inStr = true
+        i += 1
+        continue
+      }
+      if (ch === '(') depth += 1
+      else if (ch === ')') depth -= 1
+      i += 1
+    }
+    if (depth !== 0) continue
+    const inner = clean.slice(start, i - 1)
+    for (const rawItem of splitTopLevelType(inner, ',')) {
+      const item = rawItem.trim()
+      if (!item) continue
+      if (/^rename_all_fields(?:\s*=|\s*\()/.test(item)) {
+        result.hasUnsupportedContainerAttr = true
+      } else if (/^rename_all(?:\s*=|\s*\()/.test(item)) {
+        result.hasRenameAll = true
+        const val = item.match(/^rename_all\s*=\s*"([^"]*)"$/)
+        if (val && result.renameAll == null && !result.hasUnsupportedRenameAll) {
+          const mode = val[1]
+          if (
+            mode === 'snake_case' ||
+            mode === 'SCREAMING_SNAKE_CASE' ||
+            mode === 'kebab-case' ||
+            mode === 'lowercase' ||
+            mode === 'camelCase'
+          ) {
+            result.renameAll = mode
+          } else {
+            result.hasUnsupportedRenameAll = true
+            result.renameAll = null
+          }
+        } else {
+          result.hasUnsupportedRenameAll = true
+          result.renameAll = null
+        }
+      } else if (/^rename(?:\s*=|\s*\()/.test(item)) {
+        result.hasUnsupportedContainerAttr = true
+      } else if (/^tag\s*=/.test(item)) {
+        result.hasTag = true
+        const val = item.match(/^tag\s*=\s*"([^"]+)"$/)
+        if (val && result.tag == null && !/\s/.test(val[1])) result.tag = val[1]
+        else {
+          result.tag = null
+          result.hasUnsupportedContainerAttr = true
+        }
+      } else if (/^content\s*=/.test(item)) {
+        result.hasContent = true
+        const val = item.match(/^content\s*=\s*"([^"]+)"$/)
+        if (val && result.content == null && !/\s/.test(val[1])) result.content = val[1]
+        else {
+          result.content = null
+          result.hasUnsupportedContainerAttr = true
+        }
+      } else if (/^try_from\s*=/.test(item)) {
+        result.hasTryFrom = true
+        const val = item.match(/^try_from\s*=\s*"([^"]+)"$/)
+        if (val && result.tryFrom == null && !/\s/.test(val[1])) result.tryFrom = val[1]
+        else result.tryFrom = null
+      } else if (/^into\s*=/.test(item)) {
+        result.hasInto = true
+        const val = item.match(/^into\s*=\s*"([^"]+)"$/)
+        if (val && result.into == null && !/\s/.test(val[1])) result.into = val[1]
+        else result.into = null
+      } else if (/^untagged$/.test(item)) {
+        result.hasUntagged = true
+      } else if (/^deny_unknown_fields$/.test(item)) {
+        result.hasDenyUnknownFields = true
+      } else if (/^default(?:\s*=|$)/.test(item)) {
+        result.hasDefault = true
+      } else if (/^(?:from\s*=|transparent$|remote\s*=|expecting\s*=|bound(?:\s*=|\s*\())/.test(item)) {
+        result.hasUnsupportedContainerAttr = true
+      }
+    }
+    serdePattern.lastIndex = i
+  }
+  return result
+}
+
+function parseRustSerdeVariantAttributes(attributes) {
+  const result = {
+    rename: null,
+    hasUnsupportedRename: false,
+    hasUnsupportedVariantAttr: false,
+  }
+  if (!attributes) return result
+
+  const clean = stripRustComments(attributes)
+  const serdePattern = /#\s*\[\s*serde\s*\(/g
+  let match
+  while ((match = serdePattern.exec(clean)) != null) {
+    let depth = 1
+    let inStr = false
+    let i = match.index + match[0].length
+    const start = i
+    while (i < clean.length && depth > 0) {
+      const ch = clean[i]
+      if (inStr) {
+        if (ch === '\\') i += 2
+        else {
+          if (ch === '"') inStr = false
+          i += 1
+        }
+        continue
+      }
+      if (ch === '"') {
+        inStr = true
+        i += 1
+        continue
+      }
+      if (ch === '(') depth += 1
+      else if (ch === ')') depth -= 1
+      i += 1
+    }
+    if (depth !== 0) continue
+    const inner = clean.slice(start, i - 1)
+    for (const rawItem of splitTopLevelType(inner, ',')) {
+      const item = rawItem.trim()
+      if (!item) continue
+      if (/^rename(?:\s*=|\s*\()/.test(item)) {
+        const simple = item.match(/^rename\s*=\s*"([^"]+)"$/)
+        if (simple && result.rename == null && !result.hasUnsupportedRename) {
+          result.rename = simple[1]
+        } else {
+          result.hasUnsupportedRename = true
+          result.rename = null
+        }
+      } else {
+        result.hasUnsupportedVariantAttr = true
+      }
+    }
+    serdePattern.lastIndex = i
+  }
+  return result
+}
+
+function parseRustFieldBlock(body) {
+  const fields = new Map()
+  const unparseable = []
+  for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
+    const item = rawItem.trim()
+    if (!item) continue
+    let idx = 0
+    while (idx < item.length) {
+      while (idx < item.length && /\s/.test(item[idx])) idx += 1
+      if (item[idx] === '#' && item[idx + 1] === '[') {
+        let depth = 0
+        let inStr = false
+        let j = idx + 1
+        while (j < item.length) {
+          const ch = item[j]
+          if (inStr) {
+            if (ch === '\\') j += 2
+            else {
+              if (ch === '"') inStr = false
+              j += 1
+            }
+            continue
+          }
+          if (ch === '"') {
+            inStr = true
+            j += 1
+            continue
+          }
+          if (ch === '[') depth += 1
+          else if (ch === ']') {
+            depth -= 1
+            if (depth === 0) {
+              j += 1
+              break
+            }
+          }
+          j += 1
+        }
+        idx = j
+      } else {
+        break
+      }
+    }
+    const attrs = item.slice(0, idx)
+    const decl = item.slice(idx).trim()
+    const match = decl.match(/^(?:pub(?:\([^)]*\))?\s+)?(r#)?([A-Za-z_]\w*)\s*:\s*([\s\S]+)$/)
+    if (!match) {
+      unparseable.push(item)
+      continue
+    }
+    const isRawIdent = match[1] === 'r#'
+    const fieldName = match[2]
+    const fieldType = match[3].replace(/\s+/g, ' ').trim()
+    if (!fieldType || fields.has(fieldName)) {
+      unparseable.push(item)
+      continue
+    }
+    const serde = parseRustSerdeFieldAttributes(attrs)
+    fields.set(fieldName, {
+      rawName: isRawIdent ? `r#${fieldName}` : fieldName,
+      isRawIdent,
+      type: fieldType,
+      attributes: attrs,
+      serde,
+      hasDefault: serde.hasDefault,
+      hasBareDefault: serde.hasBareDefault,
+      hasCustomDefault: serde.hasCustomDefault,
+      hasRequiredNullableAttr: serde.isRequiredNullableDeserializer,
+      hasDoubleOptionAttr: serde.isDoubleOptionDeserializer,
+      hasPatchNullableAttr: serde.isPatchNullableDeserializer,
+      hasFieldRename: serde.hasFieldRename,
+    })
+  }
+  return { fields, unparseable }
+}
+
 export function rustEnumDeclarations(source) {
   const declarations = []
   const pattern = /^[ \t]*((?:#\[[^\]]*\][ \t]*(?:\r?\n[ \t]*)?)*)(pub(?:\([^)]*\))?\s+)?enum\s+(\w+)\b/gm
@@ -931,7 +1145,8 @@ export function rustEnumDeclarations(source) {
     const name = match[3]
     const body = blockAfter(source.slice(match.index), new RegExp(`\\benum\\s+${name}\\b[^\\{]*\\{`))
     if (body == null) continue
-    const renameAll = attributes.match(/rename_all\s*=\s*"([^"]+)"/)?.[1] ?? null
+    const container = parseRustSerdeContainerAttributes(attributes)
+    const renameAll = container.renameAll
     const variants = []
     for (const rawItem of splitTopLevelType(stripRustComments(body), ',')) {
       const item = rawItem.trim()
@@ -940,13 +1155,645 @@ export function rustEnumDeclarations(source) {
       if (!vm) continue
       const [, vAttrs, vName, trailing] = vm
       const rest = trailing.trim()
-      const hasData = rest.startsWith('(') || rest.startsWith('{')
-      const explicitRename = vAttrs.match(/rename\s*=\s*"([^"]+)"/)?.[1] ?? null
-      variants.push({ name: vName, wireName: explicitRename ?? convertEnumCase(vName, renameAll), hasData })
+      let kind = 'unit'
+      let fields = null
+      let unparseableFields = []
+      let tupleTypes = null
+      if (rest.startsWith('{') && rest.endsWith('}')) {
+        kind = 'struct'
+        const parsed = parseRustFieldBlock(rest.slice(1, -1))
+        fields = parsed.fields
+        unparseableFields = parsed.unparseable
+      } else if (rest.startsWith('(') && rest.endsWith(')')) {
+        kind = 'tuple'
+        tupleTypes = splitTopLevelType(rest.slice(1, -1), ',')
+          .map((t) => t.replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+      }
+      const hasData = kind !== 'unit'
+      const vSerde = parseRustSerdeVariantAttributes(vAttrs)
+      variants.push({
+        name: vName,
+        wireName: vSerde.rename ?? convertEnumCase(vName, renameAll),
+        hasData,
+        kind,
+        fields,
+        unparseableFields,
+        tupleTypes,
+        hasUnsupportedRename: vSerde.hasUnsupportedRename,
+        hasUnsupportedVariantAttr: vSerde.hasUnsupportedVariantAttr,
+      })
     }
-    declarations.push({ attributes, isPublic, name, renameAll, variants })
+    declarations.push({
+      attributes,
+      isPublic,
+      name,
+      renameAll,
+      serde: container,
+      variants,
+    })
   }
   return declarations
+}
+
+const SAFE_JS_INTEGER_PRIMITIVES = new Set(['i8', 'i16', 'i32', 'u8', 'u16', 'u32'])
+
+function advanceRustToken(text, index) {
+  const ch = text[index]
+  // Raw string literal: r"..." or r#"..."#
+  if (ch === 'r' && (text[index + 1] === '"' || text[index + 1] === '#')) {
+    let h = index + 1
+    while (text[h] === '#') h += 1
+    if (text[h] === '"') {
+      const closeToken = `"${'#'.repeat(h - (index + 1))}`
+      const closePos = text.indexOf(closeToken, h + 1)
+      if (closePos !== -1) return closePos + closeToken.length
+    }
+  }
+  // Regular string literal
+  if (ch === '"') {
+    let k = index + 1
+    while (k < text.length) {
+      if (text[k] === '\\') k += 2
+      else if (text[k] === '"') return k + 1
+      else k += 1
+    }
+    return text.length
+  }
+  // Char literal (not lifetime `'a` or `'static`)
+  if (ch === "'") {
+    if (text[index + 1] === '\\') {
+      let k = index + 2
+      while (k < text.length && text[k] !== "'" && text[k] !== '\n') k += 1
+      if (text[k] === "'") return k + 1
+    } else if (text[index + 1] != null && text[index + 1] !== "'" && text[index + 2] === "'") {
+      return index + 3
+    }
+  }
+  return index + 1
+}
+
+function splitRustMatchArms(body) {
+  const clean = stripRustComments(body)
+  const arms = []
+  let i = 0
+  while (i < clean.length) {
+    while (i < clean.length && /\s/.test(clean[i])) i += 1
+    if (i >= clean.length) break
+    const patStart = i
+    let depth = 0
+    let arrowIdx = -1
+    while (i < clean.length) {
+      const ch = clean[i]
+      if (ch === '"' || ch === "'" || (ch === 'r' && (clean[i + 1] === '"' || clean[i + 1] === '#'))) {
+        i = advanceRustToken(clean, i)
+        continue
+      }
+      if (ch === '{' || ch === '(' || ch === '[') depth += 1
+      else if (ch === '}' || ch === ')' || ch === ']') depth = Math.max(0, depth - 1)
+      else if (depth === 0 && ch === '=' && clean[i + 1] === '>') {
+        arrowIdx = i
+        break
+      }
+      i += 1
+    }
+    if (arrowIdx === -1) return null
+    const pattern = clean.slice(patStart, arrowIdx).trim()
+    if (!pattern) return null
+    i = arrowIdx + 2
+    while (i < clean.length && /\s/.test(clean[i])) i += 1
+    if (i >= clean.length) return null
+    const exprStart = i
+    let expr = ''
+    if (clean[i] === '{') {
+      let bDepth = 0
+      while (i < clean.length) {
+        const ch = clean[i]
+        if (ch === '"' || ch === "'" || (ch === 'r' && (clean[i + 1] === '"' || clean[i + 1] === '#'))) {
+          i = advanceRustToken(clean, i)
+          continue
+        }
+        if (ch === '{') bDepth += 1
+        else if (ch === '}') {
+          bDepth -= 1
+          if (bDepth === 0) {
+            i += 1
+            break
+          }
+        }
+        i += 1
+      }
+      if (bDepth !== 0) return null
+      expr = clean.slice(exprStart, i).trim()
+      while (i < clean.length && /\s/.test(clean[i])) i += 1
+      if (clean[i] === ',') i += 1
+    } else {
+      let eDepth = 0
+      while (i < clean.length) {
+        const ch = clean[i]
+        if (ch === '"' || ch === "'" || (ch === 'r' && (clean[i + 1] === '"' || clean[i + 1] === '#'))) {
+          i = advanceRustToken(clean, i)
+          continue
+        }
+        if (ch === '{' || ch === '(' || ch === '[') eDepth += 1
+        else if (ch === '}' || ch === ')' || ch === ']') eDepth = Math.max(0, eDepth - 1)
+        else if (eDepth === 0 && ch === ',') break
+        i += 1
+      }
+      expr = clean.slice(exprStart, i).trim()
+      if (clean[i] === ',') i += 1
+    }
+    if (!expr) return null
+    arms.push({ pattern, expr })
+  }
+  return arms
+}
+
+function extractDirectParamMatchBody(fnBody, paramName) {
+  const trimmed = fnBody.trim()
+  const head = trimmed.match(new RegExp(`^match\\s+${paramName}\\s*\\{`))
+  if (!head) return null
+  const matchBody = blockAfter(trimmed, new RegExp(`^match\\s+${paramName}\\s*\\{`))
+  if (matchBody == null) return null
+  const consumed = head[0].length + matchBody.length + 1
+  if (trimmed.slice(consumed).trim() !== '') return null
+  return matchBody
+}
+
+/**
+ * Extract the exact integer wire values for a `#[serde(try_from = "i32", into = "i32")]`
+ * closed integer enum by verifying both `impl From<E> for Int` and `impl TryFrom<Int> for E`.
+ * Returns null (fail-closed) if either impl is missing, transforms the parameter before
+ * matching, is mismatched or non-exhaustive, has multi-pattern / range / guarded arms, or
+ * lacks a catch-all rejection arm in `TryFrom`.
+ */
+export function rustIntegerEnumWireValues(source, enumDecl) {
+  const { name, variants, serde } = enumDecl
+  if (!serde?.hasTryFrom || !serde?.hasInto) return null
+  if (
+    serde.hasTag ||
+    serde.hasContent ||
+    serde.hasUntagged ||
+    serde.hasRenameAll ||
+    serde.hasUnsupportedContainerAttr
+  ) {
+    return null
+  }
+  if (!serde.tryFrom || serde.tryFrom !== serde.into || !SAFE_JS_INTEGER_PRIMITIVES.has(serde.tryFrom)) {
+    return null
+  }
+  if (variants.length === 0 || variants.some((v) => v.hasData)) return null
+  const intType = serde.tryFrom
+  const clean = stripRustComments(source)
+
+  const fromBlock = blockAfter(clean, new RegExp(`\\bimpl\\s+From<${name}>\\s+for\\s+${intType}\\b[^{]*\\{`))
+  const tryFromBlock = blockAfter(clean, new RegExp(`\\bimpl\\s+TryFrom<${intType}>\\s+for\\s+${name}\\b[^{]*\\{`))
+  if (fromBlock == null || tryFromBlock == null) return null
+
+  const fromSigRe = new RegExp(
+    `\\bfn\\s+from\\s*\\(\\s*(\\w+)\\s*:\\s*(?:${name}|Self)\\s*\\)\\s*->\\s*(?:${intType}|Self)\\s*\\{`,
+  )
+  const tryFromSigRe = new RegExp(
+    `\\bfn\\s+try_from\\s*\\(\\s*(\\w+)\\s*:\\s*${intType}\\s*\\)\\s*->\\s*(?:std::result::)?Result<[^>]+>\\s*\\{`,
+  )
+  const fromParam = fromBlock.match(fromSigRe)?.[1]
+  const tryFromParam = tryFromBlock.match(tryFromSigRe)?.[1]
+  if (!fromParam || !tryFromParam) return null
+
+  const fromFnBody = blockAfter(fromBlock, fromSigRe)
+  const tryFromFnBody = blockAfter(tryFromBlock, tryFromSigRe)
+  if (fromFnBody == null || tryFromFnBody == null) return null
+
+  const fromMatchBody = extractDirectParamMatchBody(fromFnBody, fromParam)
+  const tryFromMatchBody = extractDirectParamMatchBody(tryFromFnBody, tryFromParam)
+  if (fromMatchBody == null || tryFromMatchBody == null) return null
+
+  const fromArms = splitRustMatchArms(fromMatchBody)
+  const tryFromArms = splitRustMatchArms(tryFromMatchBody)
+  if (fromArms == null || tryFromArms == null) return null
+
+  const fromMap = new Map()
+  const fromPatRe = new RegExp(`^(?:${name}|Self)::(\\w+)$`)
+  for (const arm of fromArms) {
+    const pm = arm.pattern.match(fromPatRe)
+    const em = arm.expr.match(/^(-?(?:0|[1-9]\d*))$/)
+    if (!pm || !em) return null
+    const vName = pm[1]
+    const num = Number(em[1])
+    if (!Number.isSafeInteger(num) || fromMap.has(vName)) return null
+    fromMap.set(vName, num)
+  }
+  if (fromMap.size !== variants.length) return null
+  for (const v of variants) {
+    if (!fromMap.has(v.name)) return null
+  }
+  const uniqueValues = new Set(fromMap.values())
+  if (uniqueValues.size !== variants.length) return null
+
+  const tryFromMap = new Map()
+  const okExprRe = new RegExp(`^Ok\\(\\s*(?:${name}|Self)::(\\w+)\\s*\\)$`)
+  let sawFallbackErr = false
+  for (const arm of tryFromArms) {
+    const litPat = arm.pattern.match(/^(-?(?:0|[1-9]\d*))$/)
+    if (litPat) {
+      const okMatch = arm.expr.match(okExprRe)
+      if (!okMatch) return null
+      const num = Number(litPat[1])
+      if (!Number.isSafeInteger(num) || tryFromMap.has(num)) return null
+      tryFromMap.set(num, okMatch[1])
+      continue
+    }
+    if (/^(?:_|[a-z_]\w*)$/.test(arm.pattern) && /^Err\s*\([\s\S]+\)$/.test(arm.expr)) {
+      if (sawFallbackErr) return null
+      sawFallbackErr = true
+      continue
+    }
+    return null
+  }
+  if (!sawFallbackErr || tryFromMap.size !== variants.length) return null
+  for (const [vName, num] of fromMap) {
+    if (tryFromMap.get(num) !== vName) return null
+  }
+
+  return variants.map((v) => fromMap.get(v.name))
+}
+
+export function typescriptNumberUnionValues(expr) {
+  const normalized = expr.trim().replace(/^\|\s*/, '')
+  const parts = splitTopLevelType(normalized, '|')
+  if (parts.length === 0) return null
+  const values = []
+  for (const part of parts) {
+    const trimmed = part.trim()
+    if (!/^-?(?:0|[1-9]\d*)$/.test(trimmed)) return null
+    const num = Number(trimmed)
+    if (!Number.isSafeInteger(num)) return null
+    values.push(num)
+  }
+  if (new Set(values).size !== values.length) return null
+  return values
+}
+
+function rawTypescriptTypeAliasExpr(source, name) {
+  const clean = stripTsComments(source.replace(/\r\n/g, '\n'))
+  const pattern = new RegExp(`^[ \\t]*export\\s+type\\s+${name}(?:<[^>\\r\\n]*>)?\\s*=\\s*`, 'm')
+  const match = clean.match(pattern)
+  if (!match || match.index == null) return null
+  const start = match.index + match[0].length
+  let depth = 0
+  let end = clean.length
+  for (let i = start; i < clean.length; i += 1) {
+    const ch = clean[i]
+    if (ch === '{' || ch === '(' || ch === '[' || ch === '<') depth += 1
+    else if (ch === '}' || ch === ')' || ch === ']' || ch === '>') depth = Math.max(0, depth - 1)
+    if (depth === 0 && ch === '\n') {
+      let nextIdx = i + 1
+      while (nextIdx < clean.length && (clean[nextIdx] === ' ' || clean[nextIdx] === '\t' || clean[nextIdx] === '\n')) {
+        nextIdx += 1
+      }
+      const rest = clean.slice(nextIdx)
+      if (
+        !rest ||
+        (!rest.startsWith('|') &&
+          !rest.startsWith('&') &&
+          /^(?:export|interface|type|const|let|var|function|class|import|declare)\b/.test(rest))
+      ) {
+        end = i
+        break
+      }
+    }
+  }
+  return clean.slice(start, end).trim()
+}
+
+function splitTopLevelObjectMembers(body) {
+  const members = []
+  let start = 0
+  let depth = 0
+  let quote = null
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i]
+    if (quote != null) {
+      if (ch === '\\') i += 1
+      else if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch
+      continue
+    }
+    if (ch === '{' || ch === '(' || ch === '[' || ch === '<') depth += 1
+    else if (ch === '}' || ch === ')' || ch === ']' || ch === '>') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && (ch === ';' || ch === '\n')) {
+      const piece = body.slice(start, i).trim()
+      if (piece) members.push(piece)
+      start = i + 1
+    }
+  }
+  const tail = body.slice(start).trim()
+  if (tail) members.push(tail)
+  return members
+}
+
+/**
+ * Parse a TypeScript discriminated union (either explicit `{ <tag>: 'v'; ... } | ...`
+ * or a key-mapped union `{ [P in KeyType]: { <tag>: P; <content>: ValueMap[P] } }[KeyType]`).
+ * Returns `Map<wireTag, Map<fieldName, { optional, type }>>` or `null` if malformed.
+ */
+export function parseTsDiscriminatedUnion(
+  tsExpr,
+  tagKey,
+  { tsAliases = new Map(), tsSource = '', aliasName = null } = {},
+) {
+  if (!tsExpr || !tagKey) return null
+  const collapsed = tsExpr.trim()
+
+  // Key-mapped union form: `{ [P in KeyType]: { <tag>: P; <content>: ValueMap[P] } }[KeyType]` (or `[K]`)
+  const mapped = collapsed.match(
+    /^\{\s*\[\s*(\w+)\s+in\s+(\w+)\s*\]\s*:\s*\{\s*(\w+)\s*:\s*(\w+)\s*;\s*(\w+)\s*:\s*(\w+)\s*\[\s*(\w+)\s*\]\s*;?\s*\}\s*;?\s*\}\s*\[\s*(\w+)\s*\]$/,
+  )
+  if (mapped) {
+    const [, iterVar, keySource, objTagKey, tagValVar, contentKey, valueMapName, indexVar, lookupKey] = mapped
+    if (objTagKey !== tagKey || tagValVar !== iterVar || indexVar !== iterVar) return null
+    let keyUnionName = keySource
+    if (keySource === lookupKey && !tsAliases.has(keySource)) {
+      const genericDefault = tsSource.match(
+        new RegExp(
+          `export\\s+type\\s+${aliasName ?? '\\w+'}\\s*<\\s*${keySource}\\s+extends\\s+(\\w+)(?:\\s*=\\s*\\w+)?\\s*>`,
+        ),
+      )?.[1]
+      if (!genericDefault) return null
+      keyUnionName = genericDefault
+    }
+    const keyExpr = tsAliases.get(keyUnionName)
+    const keys = keyExpr == null ? null : typescriptStringUnionValues(keyExpr)
+    if (keys == null) return null
+    const valueMap = typescriptInterfaceFieldDeclarations(tsSource, valueMapName)
+    if (valueMap == null) return null
+    const variants = new Map()
+    for (const k of keys) {
+      const entry = valueMap.get(k)
+      if (entry == null || entry.optional) return null
+      variants.set(k, new Map([[contentKey, { optional: false, type: entry.type }]]))
+    }
+    return variants
+  }
+
+  // Explicit union of object literals: preserve multiline newlines when `aliasName` is available.
+  const rawExpr = ((aliasName && tsSource ? rawTypescriptTypeAliasExpr(tsSource, aliasName) : null) ?? collapsed)
+    .trim()
+    .replace(/^\|\s*/, '')
+  const parts = splitTopLevelType(rawExpr, '|')
+  if (parts.length === 0) return null
+  const variants = new Map()
+  for (const rawPart of parts) {
+    const part = rawPart.trim()
+    if (!part.startsWith('{') || !part.endsWith('}')) return null
+    const inner = part.slice(1, -1).trim()
+    const fields = new Map()
+    let tagValue = null
+    for (const member of splitTopLevelObjectMembers(inner)) {
+      const fm = member.match(/^(?:readonly\s+)?(?:['"]([^'"]+)['"]|([A-Za-z_]\w*))(\??)\s*:\s*([\s\S]+)$/)
+      if (!fm) return null
+      const fieldName = fm[1] ?? fm[2]
+      const optional = fm[3] === '?'
+      const fieldType = fm[4].replace(/\s+/g, ' ').trim()
+      if (fieldName === tagKey) {
+        if (optional) return null
+        const lit = fieldType.match(/^['"]([^'"]+)['"]$/)
+        if (!lit) return null
+        tagValue = lit[1]
+      } else {
+        if (fields.has(fieldName)) return null
+        fields.set(fieldName, { optional, type: fieldType })
+      }
+    }
+    if (tagValue == null || variants.has(tagValue)) return null
+    variants.set(tagValue, fields)
+  }
+  return variants
+}
+
+export function typescriptInterfaceGenericBounds(source, name) {
+  const clean = stripTsComments(source.replace(/\r\n/g, '\n'))
+  const m = clean.match(new RegExp(`export\\s+interface\\s+${name}\\s*<([^>\\r\\n]+)>`))
+  const bounds = new Map()
+  if (!m) return bounds
+  for (const rawParam of splitTopLevelType(m[1], ',')) {
+    const pm = rawParam.trim().match(/^(\w+)\s+extends\s+([\w]+)(?:\s*=\s*[\w]+)?$/)
+    if (pm) bounds.set(pm[1], pm[2])
+  }
+  return bounds
+}
+
+function extractTrailingRustExpression(expr) {
+  const trimmed = expr.trim()
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return trimmed
+  const inner = trimmed.slice(1, -1).trim()
+  const stmts = splitTopLevelType(inner, ';')
+  return (stmts[stmts.length - 1] ?? '').trim()
+}
+
+/**
+ * Verify 5-way consistency of all preference keys across:
+ *   1. `PreferenceKey` enum (`core/src/ipc/preference.rs`)
+ *   2. `PreferenceKey::as_str` (`core/src/ipc/preference.rs`)
+ *   3. `PreferenceUpdateRequest` enum (`core/src/ipc/preference.rs`)
+ *   4. `PreferenceInfoResponse` enum (`core/src/ipc/preference.rs`)
+ *   5. `into_storage` (`src-tauri/src/commands/preference.rs`)
+ * Plus `decode_preference` (`src-tauri/src/commands/preference.rs`) when present.
+ * Returns an array of human-readable problem descriptions (empty = PASS).
+ */
+export function validatePreferenceKeyConsistency(corePreferenceSource, shellPreferenceSource) {
+  const problems = []
+  if (!corePreferenceSource) {
+    return ['缺少 core/src/ipc/preference.rs，无法校验偏好键一致性']
+  }
+  if (!shellPreferenceSource) {
+    return ['缺少 src-tauri/src/commands/preference.rs，无法校验偏好键一致性']
+  }
+
+  const coreProd = rustProductionWithLiterals(corePreferenceSource)
+  const shellProd = rustProductionWithLiterals(shellPreferenceSource)
+  const enumByName = new Map(rustEnumDeclarations(coreProd).map((decl) => [decl.name, decl]))
+
+  const extractEnumVariantWireMap = (enumName) => {
+    const decl = enumByName.get(enumName)
+    if (!decl) {
+      problems.push(`偏好键一致性门禁：未找到枚举 ${enumName}`)
+      return null
+    }
+    const map = new Map()
+    const seenWire = new Set()
+    for (const variant of decl.variants) {
+      if (variant.hasUnsupportedRename || variant.hasUnsupportedVariantAttr) {
+        problems.push(`偏好键一致性门禁：${enumName}::${variant.name} 使用了不支持的 serde 属性`)
+      }
+      if (map.has(variant.name)) {
+        problems.push(`偏好键一致性门禁：${enumName} 存在重复变体 ${variant.name}`)
+        continue
+      }
+      if (seenWire.has(variant.wireName)) {
+        problems.push(`偏好键一致性门禁：${enumName} 存在重复 wire key "${variant.wireName}"`)
+      }
+      seenWire.add(variant.wireName)
+      map.set(variant.name, variant.wireName)
+    }
+    if (map.size === 0) {
+      problems.push(`偏好键一致性门禁：${enumName} 不得为空`)
+      return null
+    }
+    return map
+  }
+
+  const keyMap = extractEnumVariantWireMap('PreferenceKey')
+  const updateMap = extractEnumVariantWireMap('PreferenceUpdateRequest')
+  const responseMap = extractEnumVariantWireMap('PreferenceInfoResponse')
+  if (keyMap == null) return problems
+
+  const compareVariantWireMap = (label, otherMap) => {
+    if (otherMap == null) return
+    for (const [vName, wire] of keyMap) {
+      if (!otherMap.has(vName)) {
+        problems.push(`偏好键一致性门禁：${label} 缺少变体 ${vName} ("${wire}")`)
+      } else if (otherMap.get(vName) !== wire) {
+        problems.push(
+          `偏好键一致性门禁：${label}::${vName} wire key 不一致（期望 "${wire}"，实际 "${otherMap.get(vName)}"）`,
+        )
+      }
+    }
+    for (const [vName, wire] of otherMap) {
+      if (!keyMap.has(vName)) {
+        problems.push(`偏好键一致性门禁：${label} 多出未在 PreferenceKey 中声明的变体 ${vName} ("${wire}")`)
+      }
+    }
+  }
+
+  compareVariantWireMap('PreferenceUpdateRequest', updateMap)
+  compareVariantWireMap('PreferenceInfoResponse', responseMap)
+
+  // Place 4: `impl PreferenceKey { pub const fn as_str(self) -> &'static str { match self { ... } } }`
+  const implKeyBlock = blockAfter(coreProd, /\bimpl\s+PreferenceKey\b[^{]*\{/)
+  const asStrBlock = implKeyBlock == null ? null : blockAfter(implKeyBlock, /\bfn\s+as_str\b[^{]*\{/)
+  const asStrMatchBody = asStrBlock == null ? null : blockAfter(asStrBlock, /\bmatch\s+self\s*\{/)
+  const asStrArms = asStrMatchBody == null ? null : splitRustMatchArms(asStrMatchBody)
+  if (asStrArms == null) {
+    problems.push('偏好键一致性门禁：无法解析 PreferenceKey::as_str 的 match self 分支')
+  } else {
+    const asStrMap = new Map()
+    for (const arm of asStrArms) {
+      const pm = arm.pattern.match(/^(?:Self|PreferenceKey)::(\w+)$/)
+      const em = arm.expr.match(/^"([^"]+)"$/)
+      if (!pm || !em) {
+        problems.push(`偏好键一致性门禁：PreferenceKey::as_str 存在非法或非一对一分支 ${arm.pattern} => ${arm.expr}`)
+        continue
+      }
+      if (asStrMap.has(pm[1])) {
+        problems.push(`偏好键一致性门禁：PreferenceKey::as_str 存在重复分支 ${pm[1]}`)
+        continue
+      }
+      asStrMap.set(pm[1], em[1])
+    }
+    compareVariantWireMap('PreferenceKey::as_str', asStrMap)
+  }
+
+  // Place 5: `fn into_storage(request: PreferenceUpdateRequest)` in `commands/preference.rs`
+  const intoStorageBlock = blockAfter(shellProd, /\bfn\s+into_storage\b[^{]*\{/)
+  const intoStorageMatchBody = intoStorageBlock == null ? null : blockAfter(intoStorageBlock, /\bmatch\s+request\s*\{/)
+  const intoStorageArms = intoStorageMatchBody == null ? null : splitRustMatchArms(intoStorageMatchBody)
+  if (intoStorageArms == null) {
+    problems.push('偏好键一致性门禁：无法解析 commands/preference.rs 中 into_storage 的 match request 分支')
+  } else {
+    const intoStorageVariants = new Set()
+    for (const arm of intoStorageArms) {
+      const pm = arm.pattern.match(
+        /^(?:meridian_core::ipc::preference::)?PreferenceUpdateRequest::(\w+)\s*\{\s*value(?:\s*:\s*\w+)?\s*\}$/,
+      )
+      if (!pm) {
+        problems.push(`偏好键一致性门禁：into_storage 存在非法或通配分支 ${arm.pattern}`)
+        continue
+      }
+      const reqVariant = pm[1]
+      if (intoStorageVariants.has(reqVariant)) {
+        problems.push(`偏好键一致性门禁：into_storage 存在重复分支 ${reqVariant}`)
+        continue
+      }
+      intoStorageVariants.add(reqVariant)
+
+      const tail = extractTrailingRustExpression(arm.expr)
+      if (!tail.startsWith('(') || !tail.endsWith(')')) {
+        problems.push(`偏好键一致性门禁：into_storage::${reqVariant} 必须返回 (PreferenceKey::${reqVariant}, ...) 元组`)
+        continue
+      }
+      const tupleItems = splitTopLevelType(tail.slice(1, -1), ',')
+      const keyMatch = (tupleItems[0] ?? '').trim().match(/^(?:meridian_core::ipc::preference::)?PreferenceKey::(\w+)$/)
+      if (tupleItems.length !== 2 || !keyMatch) {
+        problems.push(`偏好键一致性门禁：into_storage::${reqVariant} 返回元组首元素必须是 PreferenceKey::${reqVariant}`)
+      } else if (keyMatch[1] !== reqVariant) {
+        problems.push(`偏好键一致性门禁：into_storage::${reqVariant} 误映射到 PreferenceKey::${keyMatch[1]}`)
+      }
+      for (const refMatch of arm.expr.matchAll(/\bPreferenceKey::(\w+)\b/g)) {
+        if (refMatch[1] !== reqVariant) {
+          problems.push(
+            `偏好键一致性门禁：into_storage::${reqVariant} 分支体内引用了不匹配的 PreferenceKey::${refMatch[1]}`,
+          )
+        }
+      }
+    }
+    for (const [vName, wire] of keyMap) {
+      if (!intoStorageVariants.has(vName)) {
+        problems.push(`偏好键一致性门禁：into_storage 缺少变体 ${vName} ("${wire}")`)
+      }
+    }
+    for (const vName of intoStorageVariants) {
+      if (!keyMap.has(vName)) {
+        problems.push(`偏好键一致性门禁：into_storage 多出未在 PreferenceKey 中声明的变体 ${vName}`)
+      }
+    }
+  }
+
+  // Bonus read-side parity: `fn decode_preference(key: PreferenceKey, ...)` when present
+  const decodeBlock = blockAfter(shellProd, /\bfn\s+decode_preference\b[^{]*\{/)
+  if (decodeBlock != null) {
+    const decodeMatchBody = blockAfter(decodeBlock, /\bmatch\s+key\s*\{/)
+    const decodeArms = decodeMatchBody == null ? null : splitRustMatchArms(decodeMatchBody)
+    if (decodeArms == null) {
+      problems.push('偏好键一致性门禁：无法解析 commands/preference.rs 中 decode_preference 的 match key 分支')
+    } else {
+      const decodeVariants = new Set()
+      for (const arm of decodeArms) {
+        const pm = arm.pattern.match(/^(?:meridian_core::ipc::preference::)?PreferenceKey::(\w+)$/)
+        if (!pm) {
+          problems.push(`偏好键一致性门禁：decode_preference 存在非法或通配分支 ${arm.pattern}`)
+          continue
+        }
+        const keyVariant = pm[1]
+        if (decodeVariants.has(keyVariant)) {
+          problems.push(`偏好键一致性门禁：decode_preference 存在重复分支 ${keyVariant}`)
+          continue
+        }
+        decodeVariants.add(keyVariant)
+        const tail = extractTrailingRustExpression(arm.expr)
+        const respMatch = tail.match(/^(?:meridian_core::ipc::preference::)?PreferenceInfoResponse::(\w+)\s*\(/)
+        if (!respMatch) {
+          problems.push(
+            `偏好键一致性门禁：decode_preference::${keyVariant} 必须构造 PreferenceInfoResponse::${keyVariant}(...)`,
+          )
+        } else if (respMatch[1] !== keyVariant) {
+          problems.push(
+            `偏好键一致性门禁：decode_preference::${keyVariant} 误返回 PreferenceInfoResponse::${respMatch[1]}`,
+          )
+        }
+      }
+      for (const [vName, wire] of keyMap) {
+        if (!decodeVariants.has(vName)) {
+          problems.push(`偏好键一致性门禁：decode_preference 缺少变体 ${vName} ("${wire}")`)
+        }
+      }
+    }
+  }
+
+  return problems
 }
 
 export function rustTypeAliasDeclarations(source) {
@@ -1206,6 +2053,27 @@ export function hasCanonicalDecimalCheck(tableBody, column) {
 export function rustProductionText(source) {
   const text = blank(source)
   const out = text.split('')
+  const wipe = (from, to) => {
+    for (let index = from; index < to; index += 1) if (out[index] !== '\n') out[index] = ' '
+  }
+  const modules = /#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{/g
+  let match
+  while ((match = modules.exec(text))) {
+    const open = match.index + match[0].length - 1
+    const close = matching(text, open)
+    if (close > 0) wipe(match.index, close + 1)
+  }
+  for (const fn of functions(text)) if (fn.test) wipe(fn.at, fn.body[1] + 1)
+  return out.join('')
+}
+
+/**
+ * 与 `rustProductionText` 一样抹除 `#[cfg(test)]` 模块与测试函数，但保留生产代码中的
+ * 字符串字面量与 `#[serde(...)]` 属性内容。
+ */
+export function rustProductionWithLiterals(source) {
+  const text = blank(source)
+  const out = source.split('')
   const wipe = (from, to) => {
     for (let index = from; index < to; index += 1) if (out[index] !== '\n') out[index] = ' '
   }

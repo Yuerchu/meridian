@@ -1,7 +1,10 @@
 use crate::ServicesExt;
-use crate::commands::model_config::RequiredNullable;
 
 use meridian_core::agent::engine::ApprovalDecision;
+
+pub use meridian_core::ipc::approval::{
+    ApprovalDecisionRequest, PendingApprovalInfoResponse, PendingApprovalListResponse,
+};
 
 /// Hand a decision to the turn waiting on it.
 ///
@@ -139,77 +142,11 @@ pub(crate) fn resolve_live_response(
         .map_err(|_| "that turn is no longer waiting for an answer".to_string())
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ApprovalDecisionInput {
-    Approve,
-    Deny { reason: RequiredNullable<String> },
-    Respond { response: String },
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ApprovalDecisionRequest {
-    approval_id: String,
-    decision: ApprovalDecisionInput,
-}
-
 #[tauri::command]
 pub async fn submit_approval_decision(app: tauri::AppHandle, request: ApprovalDecisionRequest) -> Result<(), String> {
     let ApprovalDecisionRequest { approval_id, decision } = request;
-    let mapped = match decision {
-        ApprovalDecisionInput::Approve => ApprovalDecision::Approved,
-        ApprovalDecisionInput::Deny {
-            reason: RequiredNullable(reason),
-        } => ApprovalDecision::Denied(reason),
-        ApprovalDecisionInput::Respond { response } => ApprovalDecision::Response(response),
-    };
-    decide(&app, &approval_id, mapped)
+    decide(&app, &approval_id, decision.into())
 }
-
-/// Enough to redraw a card that is still waiting for an answer.
-///
-/// Nullable fields remain present as `null`; the card distinguishes states by
-/// their values, never by accepting an incomplete response shape.
-#[derive(serde::Serialize)]
-pub struct PendingApprovalInfoResponse {
-    pub approval_id: String,
-    /// Which conversation this view belongs to. Redundant when the caller asked
-    /// for one conversation by name, and the whole point when it asked for all
-    /// of them: a queue drawn outside any transcript has nothing else to say
-    /// where a question came from.
-    pub conversation_id: String,
-    /// The row the card hangs off *in the conversation that asked for this
-    /// list*. For a delegated run the parent sees its own `run_agent` row and
-    /// the sub-agent sees the row the call is actually on.
-    pub assistant_message_id: String,
-    pub provider_call_id: String,
-    pub tool_name: String,
-    /// What the call was made with. Sent even though an ordinary card could
-    /// read it off the transcript, because a bubbled one cannot: that row is in
-    /// another conversation.
-    pub arguments: String,
-    /// Set when this asks to run an already-asked call outside the sandbox:
-    /// the same value the announcing event carried.
-    pub retry: Option<meridian_core::events::ApprovalRetry>,
-    /// Escalation context from a hosted ACP agent's automatic reviewer.
-    pub acp_escalation: Option<meridian_core::events::AcpApprovalEscalation>,
-    /// When the question was registered, in Unix milliseconds — the same
-    /// value its announcing event carried, so a queue rebuilt from this list
-    /// says when each question was asked instead of saying nothing.
-    pub asked_at: i64,
-    /// This approval belongs to a delegated run and is being shown where it is
-    /// *happening*, not where it can be answered. The card draws itself without
-    /// buttons.
-    pub bubbled: bool,
-    /// Which `run_agent` call to hang the card under. Non-null only in the
-    /// parent's view, which is the only place it means anything.
-    pub parent_call_id: Option<String>,
-    /// Where the delegated run can be watched.
-    pub sub_conversation_id: Option<String>,
-}
-
-pub type PendingApprovalListResponse = Vec<PendingApprovalInfoResponse>;
 
 /// Which of this conversation's tool calls are still waiting on the user.
 ///
@@ -349,6 +286,8 @@ pub fn list_pending_approvals(app: tauri::AppHandle) -> Result<PendingApprovalLi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meridian_core::ipc::RequiredNullable;
+    use meridian_core::ipc::approval::ApprovalDecisionInput;
     use meridian_core::state::{Bubble, PendingApproval};
     use std::collections::HashMap;
 
@@ -402,7 +341,7 @@ mod tests {
         }))
         .expect("valid approve");
         assert_eq!(approve.approval_id, "appr-0");
-        assert!(matches!(approve.decision, ApprovalDecisionInput::Approve));
+        assert!(matches!(approve.decision, ApprovalDecisionInput::Approve {}));
 
         let deny: ApprovalDecisionRequest = serde_json::from_value(serde_json::json!({
             "approval_id": "appr-1",

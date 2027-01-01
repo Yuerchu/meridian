@@ -4,13 +4,13 @@
 //! lists explicit: adding a column to a persistence row must not silently expand
 //! the desktop or remote API.
 
-use meridian_core::db::entity::memory::{DeletedBy, MemoryScope, MemoryType, Origin, Visibility};
-use meridian_core::db::entity::{custom_tool, journal_version, memory, memory_subject};
+use meridian_core::db::entity::{custom_tool, journal_version};
 use meridian_core::db::types::Json;
 
 pub use meridian_core::ipc::assistant::{AssistantInfoResponse, AssistantListResponse};
 pub use meridian_core::ipc::conversation::{ConversationAgentKind, ConversationInfoResponse, ConversationListResponse};
 pub use meridian_core::ipc::mcp::{McpServerInfoResponse, McpServerListResponse};
+pub use meridian_core::ipc::memory::{MemoryInfoResponse, MemoryListResponse, MemorySubjectListResponse};
 pub use meridian_core::ipc::model_config::{
     LogicalModelInfoResponse, LogicalModelListResponse, ModelConfigInfoResponse, ModelConfigListResponse,
     ModelDeploymentInfoResponse, ModelPricingInfoResponse, ModelProfileInfoResponse, ModelProfileListResponse,
@@ -127,74 +127,6 @@ impl TryFrom<journal_version::Model> for JournalVersionInfoResponse {
 }
 
 pub type JournalVersionListResponse = Vec<JournalVersionInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct MemoryInfoResponse {
-    pub id: String,
-    pub scope_type: MemoryScope,
-    pub scope_id: String,
-    pub key: String,
-    pub content: String,
-    pub memory_type: MemoryType,
-    pub subject_scope_id: Option<String>,
-    pub origin: Origin,
-    pub visibility: Visibility,
-    pub source_session_id: Option<String>,
-    pub deleted_at: Option<i64>,
-    pub deleted_by: Option<DeletedBy>,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-impl From<memory::Model> for MemoryInfoResponse {
-    fn from(row: memory::Model) -> Self {
-        Self {
-            id: row.id,
-            scope_type: row.scope_type,
-            scope_id: row.scope_id,
-            key: row.key,
-            content: row.content,
-            memory_type: row.memory_type,
-            subject_scope_id: row.subject_scope_id,
-            origin: row.origin,
-            visibility: row.visibility,
-            source_session_id: row.source_session_id,
-            deleted_at: row.deleted_at,
-            deleted_by: row.deleted_by,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-        }
-    }
-}
-
-pub type MemoryListResponse = Vec<MemoryInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct MemorySubjectInfoResponse {
-    pub scope_id: String,
-    pub display_name: Option<String>,
-    pub last_seen_at: i64,
-    pub created_at: i64,
-    pub is_protected: bool,
-    pub is_pinned: bool,
-    pub opted_out: bool,
-}
-
-impl From<memory_subject::Model> for MemorySubjectInfoResponse {
-    fn from(row: memory_subject::Model) -> Self {
-        Self {
-            scope_id: row.scope_id,
-            display_name: row.display_name,
-            last_seen_at: row.last_seen_at,
-            created_at: row.created_at,
-            is_protected: row.is_protected.get(),
-            is_pinned: row.is_pinned.get(),
-            opted_out: row.opted_out.get(),
-        }
-    }
-}
-
-pub type MemorySubjectListResponse = Vec<MemorySubjectInfoResponse>;
 
 /// An agent board card, as the board draws it.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -428,6 +360,7 @@ pub type CustomToolListResponse = Vec<CustomToolInfoResponse>;
 mod tests {
     use super::*;
     use meridian_core::db::entity::conversation;
+    use meridian_core::db::entity::memory::DeletedBy;
     use meridian_core::db::entity::skill::SkillSource;
     use meridian_core::db::entity::{model_config, model_profile};
 
