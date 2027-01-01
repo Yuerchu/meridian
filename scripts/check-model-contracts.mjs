@@ -25,7 +25,9 @@ import {
   isBooleanField,
   isMoneyLeafField,
   parseRustSerdeFieldAttributes,
+  parseTsDiscriminatedUnion,
   rustEnumDeclarations,
+  rustIntegerEnumWireValues,
   rustIpcFieldExpectation,
   rustIpcTypeToExpectedTs,
   rustProductionText,
@@ -42,8 +44,11 @@ import {
   tsTypeMatchesExpected,
   typescriptInterfaceFieldDeclarations,
   typescriptInterfaceFields,
+  typescriptInterfaceGenericBounds,
+  typescriptNumberUnionValues,
   typescriptStringUnionValues,
   typescriptTypeAliases,
+  validatePreferenceKeyConsistency,
   validateSharedIpcFieldSerde,
 } from './model-contract-rules.mjs'
 
@@ -107,6 +112,7 @@ const REQUIRED_FILES = [
   'src-tauri/crates/core/src/events.rs',
   'src-tauri/crates/core/src/hooks/mod.rs',
   'src-tauri/crates/core/src/ipc/mod.rs',
+  'src-tauri/crates/core/src/ipc/approval.rs',
   'src-tauri/crates/core/src/ipc/assistant.rs',
   'src-tauri/crates/core/src/ipc/chat.rs',
   'src-tauri/crates/core/src/ipc/composer_draft.rs',
@@ -116,7 +122,10 @@ const REQUIRED_FILES = [
   'src-tauri/crates/core/src/ipc/dream.rs',
   'src-tauri/crates/core/src/ipc/mcp.rs',
   'src-tauri/crates/core/src/ipc/media_gen.rs',
+  'src-tauri/crates/core/src/ipc/memory.rs',
+  'src-tauri/crates/core/src/ipc/message.rs',
   'src-tauri/crates/core/src/ipc/model_config.rs',
+  'src-tauri/crates/core/src/ipc/preference.rs',
   'src-tauri/crates/core/src/ipc/project.rs',
   'src-tauri/crates/core/src/ipc/provider.rs',
   'src-tauri/crates/core/src/ipc/queue.rs',
@@ -446,7 +455,7 @@ requireRustFields(entityResponseFile, 'JournalVersionInfoResponse', {
   source: /^JournalSource$/,
   origin: /^Option<(?:\w+::)*TurnOrigin>$/,
 })
-requireRustFields(entityResponseFile, 'MemoryInfoResponse', {
+requireRustFields('src-tauri/crates/core/src/ipc/memory.rs', 'MemoryInfoResponse', {
   scope_type: /^(?:\w+::)*MemoryScope$/,
   memory_type: /^(?:\w+::)*MemoryType$/,
   origin: /^(?:\w+::)*Origin$/,
@@ -482,7 +491,7 @@ requireRustFields('src-tauri/crates/core/src/ipc/assistant.rs', 'AssistantCreate
   top_p: /^RequiredNullable<f32>$/,
   max_tokens: /^RequiredNullable<i32>$/,
 })
-requireRustFields('src-tauri/src/commands/memory.rs', 'MemoryCreateRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/memory.rs', 'MemoryCreateRequest', {
   project_id: /^RequiredNullable<String>$/,
   subject_scope_id: /^RequiredNullable<String>$/,
   memory_type: /^RequiredNullable<MemoryType>$/,
@@ -720,10 +729,10 @@ requireRustFields('src-tauri/src/commands/dev.rs', 'VoiceProbeEchoRequest', {
   sample_rate: /^u32$/,
   pcm: /^String$/,
 })
-requireRustFields('src-tauri/src/commands/memory.rs', 'MemoryUpdateRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/memory.rs', 'MemoryUpdateRequest', {
   memory_type: /^Option<MemoryType>$/,
 })
-requireRustFields('src-tauri/src/commands/memory.rs', 'MemorySubjectUpdateRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/memory.rs', 'MemorySubjectUpdateRequest', {
   subject_scope_id: /^String$/,
   is_pinned: /^RequiredNullable<bool>$/,
   opted_out: /^RequiredNullable<bool>$/,
@@ -766,43 +775,42 @@ if (/pub async fn get_usage_report[\s\S]{0,300}?(?:db::ops::usage::|UsageFilter)
   add(usageCommandFile, 'get_usage_report 禁止直接暴露 core db-ops 查询类型')
 }
 
-const messageCommandFile = 'src-tauri/src/commands/message.rs'
-const messageCommandSource = readAt(messageCommandFile)
-requireRustFields(messageCommandFile, 'MessageContextInfoResponse', { kind: /^MessageContextKind$/ })
-requireRustFields(messageCommandFile, 'MessageInfoResponse', {
+const messageIpcFile = 'src-tauri/crates/core/src/ipc/message.rs'
+const messageIpcSource = readAt(messageIpcFile)
+requireRustFields(messageIpcFile, 'MessageContextInfoResponse', { kind: /^MessageContextKind$/ })
+requireRustFields(messageIpcFile, 'MessageInfoResponse', {
   rating: /^Option<MessageRating>$/,
   tool_outcome: /^Option<ToolOutcome>$/,
   auto_review: /^Option<(?:std::collections::)?BTreeMap<String, AutoReviewVerdictInfoResponse>>$/,
   tool_diffs: /^Option<(?:std::collections::)?BTreeMap<String, Vec<ToolCallDiffInfoResponse>>>$/,
 })
-if (/struct AutoReviewVerdictInfoResponse[\s\S]{0,900}?skip_serializing_if/.test(messageCommandSource ?? '')) {
-  add(messageCommandFile, 'AutoReviewVerdictInfoResponse nullable key 与 evidence 必须始终序列化')
+if (/struct AutoReviewVerdictInfoResponse[\s\S]{0,900}?skip_serializing_if/.test(messageIpcSource ?? '')) {
+  add(messageIpcFile, 'AutoReviewVerdictInfoResponse nullable key 与 evidence 必须始终序列化')
 }
-requireRustFields(messageCommandFile, 'TurnInfoResponse', {
+requireRustFields(messageIpcFile, 'TurnInfoResponse', {
   status: /^TurnStatus$/,
   phase: /^Option<TurnPhase>$/,
   usage: /^Option<TurnUsageInfoResponse>$/,
 })
-requireRustFields(messageCommandFile, 'TurnUsageInfoResponse', {
-  input_cost: /^Option<meridian_core::decimal::Decimal>$/,
-  output_cost: /^Option<meridian_core::decimal::Decimal>$/,
-  cache_cost: /^Option<meridian_core::decimal::Decimal>$/,
-  tool_cost: /^Option<meridian_core::decimal::Decimal>$/,
-  total_cost: /^Option<meridian_core::decimal::Decimal>$/,
+requireRustFields(messageIpcFile, 'TurnUsageInfoResponse', {
+  input_cost: /^Option<(?:\w+::)*Decimal>$/,
+  output_cost: /^Option<(?:\w+::)*Decimal>$/,
+  cache_cost: /^Option<(?:\w+::)*Decimal>$/,
+  tool_cost: /^Option<(?:\w+::)*Decimal>$/,
+  total_cost: /^Option<(?:\w+::)*Decimal>$/,
   pricing_status: /^TurnPricingStatus$/,
 })
-requireRustFields(messageCommandFile, 'SubAgentRunInfoResponse', {
+requireRustFields(messageIpcFile, 'SubAgentRunInfoResponse', {
   agent_kind: /^SubAgentKind$/,
   status: /^Option<TurnStatus>$/,
 })
 for (const forbidden of [
-  /pub\s+kind:\s*meridian_core::workspace::reference::MessageContextKind/,
-  /pub\s+tool_outcome:\s*Option<meridian_core::events::ToolOutcome>/,
-  /pub\s+auto_review:\s*Option<[^>]*meridian_core::events::AutoReviewVerdict/,
+  /pub\s+kind:\s*(?:meridian_core|crate)::workspace::reference::MessageContextKind/,
+  /pub\s+tool_outcome:\s*Option<(?:meridian_core|crate)::events::ToolOutcome>/,
+  /pub\s+auto_review:\s*Option<[^>]*(?:meridian_core|crate)::events::AutoReviewVerdict/,
   /pub\s+(?:status|phase|usage|agent_kind):\s*(?:Option<)?(?:db::|meridian_core::)/,
 ]) {
-  if (forbidden.test(messageCommandSource ?? ''))
-    add(messageCommandFile, 'message IPC response 禁止直接嵌入 core/db 类型')
+  if (forbidden.test(messageIpcSource ?? '')) add(messageIpcFile, 'message IPC response 禁止直接嵌入 core/db 类型')
 }
 for (const alias of [
   'MessageListResponse = Vec<MessageInfoResponse>',
@@ -810,8 +818,8 @@ for (const alias of [
   'TurnListResponse = Vec<TurnInfoResponse>',
   'SubAgentRunListResponse = Vec<SubAgentRunInfoResponse>',
 ]) {
-  if (!(messageCommandSource ?? '').includes(`pub type ${alias};`)) {
-    add(messageCommandFile, `缺少实体列表别名 ${alias}`)
+  if (!(messageIpcSource ?? '').includes(`pub type ${alias};`)) {
+    add(messageIpcFile, `缺少实体列表别名 ${alias}`)
   }
 }
 
@@ -876,10 +884,12 @@ if (!/export type SecretKey\s*=\s*['"]REMOTE_TOKEN['"]/.test(typescriptContracts
 
 const preferenceCommandFile = 'src-tauri/src/commands/preference.rs'
 const preferenceCommandSource = readAt(preferenceCommandFile)
-requireRustFields(preferenceCommandFile, 'PreferenceReadRequest', {
+const preferenceIpcFile = 'src-tauri/crates/core/src/ipc/preference.rs'
+const preferenceIpcSource = readAt(preferenceIpcFile)
+requireRustFields(preferenceIpcFile, 'PreferenceReadRequest', {
   key: /^PreferenceKey$/,
 })
-requireRustFields(preferenceCommandFile, 'PreferenceModelSelectionRequest', {
+requireRustFields(preferenceIpcFile, 'PreferenceModelSelectionRequest', {
   provider_id: /^String$/,
   model_id: /^String$/,
 })
@@ -956,10 +966,10 @@ for (const [interfaceName, expected] of [
 
 if (
   !/#\[serde\(tag\s*=\s*"key",\s*deny_unknown_fields\)\]\s*pub enum PreferenceUpdateRequest\b/.test(
-    preferenceCommandSource ?? '',
+    preferenceIpcSource ?? '',
   )
 ) {
-  add(preferenceCommandFile, 'PreferenceUpdateRequest 必须是拒绝未知字段的 key/value tagged union')
+  add(preferenceIpcFile, 'PreferenceUpdateRequest 必须是拒绝未知字段的 key/value tagged union')
 }
 for (const [variant, payload] of [
   ['VoiceDownloadUrl', 'String'],
@@ -969,21 +979,21 @@ for (const [variant, payload] of [
 ]) {
   if (
     !new RegExp(`${variant}\\s*\\{\\s*value:\\s*RequiredNullable<${payload}>\\s*,?\\s*\\}`).test(
-      preferenceCommandSource ?? '',
+      preferenceIpcSource ?? '',
     )
   ) {
-    add(preferenceCommandFile, `PreferenceUpdateRequest.${variant} 必须要求显式 value，nullable 只能用 null 表达`)
+    add(preferenceIpcFile, `PreferenceUpdateRequest.${variant} 必须要求显式 value，nullable 只能用 null 表达`)
   }
 }
 if (
   !/#\[serde\(tag\s*=\s*"key",\s*content\s*=\s*"value"\)\]\s*pub enum PreferenceInfoResponse\b/.test(
-    preferenceCommandSource ?? '',
+    preferenceIpcSource ?? '',
   )
 ) {
-  add(preferenceCommandFile, 'PreferenceInfoResponse 必须保持 key 与强类型 value 关联')
+  add(preferenceIpcFile, 'PreferenceInfoResponse 必须保持 key 与强类型 value 关联')
 }
-if (/serde\([^\]]*\b(?:default|alias|untagged)\b/.test(preferenceCommandSource ?? '')) {
-  add(preferenceCommandFile, 'preference DTO 禁止 default / alias / untagged 兼容分支')
+if (/serde\([^\]]*\b(?:default|alias|untagged)\b/.test(preferenceIpcSource ?? '')) {
+  add(preferenceIpcFile, 'preference DTO 禁止 default / alias / untagged 兼容分支')
 }
 if (
   /pub async fn (?:get|set)_preference\([\s\S]{0,260}?\b(?:key|value):\s*String/.test(preferenceCommandSource ?? '')
@@ -2291,19 +2301,19 @@ requireRustFields('src-tauri/crates/core/src/ipc/queue.rs', 'QueuedPromptReorder
   conversation_id: /^String$/,
   ids: /^Vec<String>$/,
 })
-requireRustFields('src-tauri/src/commands/approval.rs', 'ApprovalDecisionRequest', {
+requireRustFields('src-tauri/crates/core/src/ipc/approval.rs', 'ApprovalDecisionRequest', {
   approval_id: /^String$/,
   decision: /^ApprovalDecisionInput$/,
 })
-requireRustFields('src-tauri/src/commands/approval.rs', 'PendingApprovalInfoResponse', {
-  retry: /^Option<meridian_core::events::ApprovalRetry>$/,
+requireRustFields('src-tauri/crates/core/src/ipc/approval.rs', 'PendingApprovalInfoResponse', {
+  retry: /^Option<(?:\w+::)*ApprovalRetry>$/,
   asked_at: /^i64$/,
   parent_call_id: /^Option<String>$/,
   sub_conversation_id: /^Option<String>$/,
 })
-const approvalCommandSource = readAt('src-tauri/src/commands/approval.rs')
-if (/struct PendingApprovalInfoResponse[\s\S]{0,1200}?skip_serializing_if/.test(approvalCommandSource ?? '')) {
-  add('src-tauri/src/commands/approval.rs', 'PendingApprovalInfoResponse nullable key 必须显式序列化为 null')
+const approvalIpcSource = readAt('src-tauri/crates/core/src/ipc/approval.rs')
+if (/struct PendingApprovalInfoResponse[\s\S]{0,1200}?skip_serializing_if/.test(approvalIpcSource ?? '')) {
+  add('src-tauri/crates/core/src/ipc/approval.rs', 'PendingApprovalInfoResponse nullable key 必须显式序列化为 null')
 }
 requireRustFields('src-tauri/crates/core/src/ipc/sub_agent.rs', 'ConversationSteerRequest', {
   conversation_id: /^String$/,
@@ -2355,10 +2365,11 @@ requireTypescriptFields(typesFile, 'MessageInfoResponse', {
   auto_review: /^Record<string, AutoReviewVerdictInfoResponse> \| null$/,
 })
 requireTypescriptFields(typesFile, 'AutoReviewVerdictInfoResponse', {
-  risk: /^'low' \| 'medium' \| 'high' \| 'critical' \| null$/,
-  authorization: /^'unknown' \| 'low' \| 'medium' \| 'high' \| null$/,
+  outcome: /^AutoReviewOutcome$/,
+  risk: /^AutoReviewRisk \| null$/,
+  authorization: /^AutoReviewAuthorization \| null$/,
   rationale: /^string \| null$/,
-  stage: /^'quick' \| 'investigate' \| null$/,
+  stage: /^AutoReviewStage \| null$/,
   model: /^string \| null$/,
   evidence: /^AutoReviewEvidenceInfoResponse\[\]$/,
 })
@@ -2903,6 +2914,7 @@ for (const file of coreIpcFiles) {
     const serdeInvalidFields = new Set()
     for (const [field, fDecl] of fieldDecls) {
       const { type } = fDecl
+      const wireKey = fDecl.serde?.fieldRename ?? field
       const qualified = `${name}.${field}`
       if (EXPLICIT_CORE_IPC_MONEY_FIELDS.has(qualified)) seenExplicitCoreIpcMoneyFields.add(qualified)
       const serdeProblems = validateSharedIpcFieldSerde(qualified, fDecl, {
@@ -2919,18 +2931,21 @@ for (const file of coreIpcFiles) {
         add(file, `开源 meridian_core::ipc 禁止包含闭源渠道字段 ${qualified}`)
       }
       if (
-        isBooleanField(field) &&
+        (isBooleanField(field) || isBooleanField(wireKey)) &&
         !(isOverrideStruct ? EXACT_RUST_OVERRIDE_BOOL_TYPE.test(type) : EXACT_RUST_BOOL_TYPE.test(type))
       ) {
         add(file, `公开 IPC 布尔字段 ${qualified} 必须使用 bool，当前为 ${type}`)
       }
-      if (isCoreIpcMoneyField(name, field) && !EXACT_RUST_DECIMAL_TYPE.test(type)) {
+      if (
+        (isCoreIpcMoneyField(name, field) || isCoreIpcMoneyField(name, wireKey)) &&
+        !EXACT_RUST_DECIMAL_TYPE.test(type)
+      ) {
         add(
           file,
           `公开 IPC 金额字段 ${qualified} 必须使用 Decimal（或 Option/RequiredNullable<Decimal>），当前为 ${type}`,
         )
       }
-      if (/\b(?:f32|f64)\b/.test(type) && isCoreIpcMoneyField(name, field)) {
+      if (/\b(?:f32|f64)\b/.test(type) && (isCoreIpcMoneyField(name, field) || isCoreIpcMoneyField(name, wireKey))) {
         add(file, `公开 IPC 金额字段 ${qualified} 禁止二进制浮点，当前为 ${type}`)
       }
     }
@@ -2945,12 +2960,26 @@ for (const file of coreIpcFiles) {
       if (tsDecls == null) {
         add('src/types.ts', `缺少与 meridian_core::ipc::${name} 对应的 TypeScript interface ${name}`)
       } else {
+        const genericBounds = typescriptInterfaceGenericBounds(coreIpcPublicTypes, name)
         for (const tsField of tsDecls.keys()) {
           if (hasForbiddenChannelIdentifier(tsField)) {
             add('src/types.ts', `开源共享 IPC 接口 ${name} 禁止包含闭源渠道字段 ${tsField}`)
           }
         }
-        const rustKeys = [...fieldDecls.keys()].sort()
+        const rustWireEntries = []
+        const seenWireKeys = new Set()
+        for (const [field, fDecl] of fieldDecls) {
+          const wireKey = fDecl.serde?.fieldRename ?? field
+          if (hasForbiddenChannelIdentifier(wireKey)) {
+            add(file, `开源 meridian_core::ipc 禁止包含闭源渠道字段 ${name}.${wireKey}`)
+          }
+          if (seenWireKeys.has(wireKey)) {
+            add(file, `共享 IPC 结构体 ${name} 存在重复 wire 键 ${wireKey}`)
+          }
+          seenWireKeys.add(wireKey)
+          rustWireEntries.push([field, wireKey, fDecl])
+        }
+        const rustKeys = [...seenWireKeys].sort()
         const tsKeys = [...tsDecls.keys()].sort()
         if (rustKeys.join(',') !== tsKeys.join(',')) {
           add(
@@ -2958,8 +2987,8 @@ for (const file of coreIpcFiles) {
             `${name} 字段与 ${file} 不一致：Rust=[${rustKeys.join(', ')}] vs TS=[${tsKeys.join(', ')}]`,
           )
         }
-        for (const [field, fDecl] of fieldDecls) {
-          const tsDecl = tsDecls.get(field)
+        for (const [field, wireKey, fDecl] of rustWireEntries) {
+          const tsDecl = tsDecls.get(wireKey)
           if (tsDecl == null) continue
           const expected = rustIpcFieldExpectation(fDecl.type, {
             isRequest,
@@ -2975,20 +3004,21 @@ for (const file of coreIpcFiles) {
             continue
           }
           if (!expected.optional && tsDecl.optional) {
-            add('src/types.ts', `${name}.${field} 必须是 required key；nullable 只能用显式 null 表达`)
+            add('src/types.ts', `${name}.${wireKey} 必须是 required key；nullable 只能用显式 null 表达`)
           } else if (expected.optional && !tsDecl.optional) {
-            add('src/types.ts', `${name}.${field} 是 patch 字段，必须保持 optional`)
+            add('src/types.ts', `${name}.${wireKey} 是 patch 字段，必须保持 optional`)
           }
-          if (!tsTypeMatchesExpected(tsDecl.type, expected.type)) {
+          const resolvedTsType = genericBounds.get(tsDecl.type) ?? tsDecl.type
+          if (!tsTypeMatchesExpected(resolvedTsType, expected.type)) {
             add(
               'src/types.ts',
-              `${name}.${field} 类型与 Rust ${fDecl.type} 不一致：期望 ${expected.type}，当前为 ${tsDecl.type}`,
+              `${name}.${wireKey} 类型与 Rust ${fDecl.type} 不一致：期望 ${expected.type}，当前为 ${tsDecl.type}`,
             )
           }
-          if (isCoreIpcMoneyField(name, field)) {
+          if (isCoreIpcMoneyField(name, wireKey)) {
             const expectedMoneyTs = expected.nullable ? 'DecimalString | null' : 'DecimalString'
-            if (!tsTypeMatchesExpected(tsDecl.type, expectedMoneyTs)) {
-              add('src/types.ts', `${name}.${field} 是金额字段，必须正好为 ${expectedMoneyTs}，当前为 ${tsDecl.type}`)
+            if (!tsTypeMatchesExpected(resolvedTsType, expectedMoneyTs)) {
+              add('src/types.ts', `${name}.${wireKey} 是金额字段，必须正好为 ${expectedMoneyTs}，当前为 ${tsDecl.type}`)
             }
           }
         }
@@ -2996,39 +3026,274 @@ for (const file of coreIpcFiles) {
     }
   }
 
+  const CORE_IPC_BACKEND_ONLY_PREFERENCE_KEYS = new Set([
+    'google.compat_thinking_mode',
+    'google.include_thoughts_when_off',
+  ])
+
   for (const enumDecl of rustEnumDeclarations(prodWithLiterals)) {
     if (!enumDecl.isPublic) continue
-    if (hasForbiddenChannelIdentifier(enumDecl.name)) {
-      add(file, `开源 meridian_core::ipc 禁止声明闭源渠道枚举 ${enumDecl.name}`)
+    const eName = enumDecl.name
+    const eSerde = enumDecl.serde ?? {}
+    if (hasForbiddenChannelIdentifier(eName)) {
+      add(file, `开源 meridian_core::ipc 禁止声明闭源渠道枚举 ${eName}`)
     }
-    let hasDataVariant = false
+    if (eSerde.hasUntagged) {
+      add(file, `共享 IPC 枚举 ${eName} 禁止使用 #[serde(untagged)]`)
+    }
+    if (eSerde.hasDefault) {
+      add(file, `共享 IPC 枚举 ${eName} 禁止使用枚举级 #[serde(default)]`)
+    }
+    if (eSerde.hasUnsupportedRenameAll) {
+      add(file, `共享 IPC 枚举 ${eName} 使用了不支持的 serde(rename_all) 形式`)
+    }
+    if (eSerde.hasUnsupportedContainerAttr) {
+      add(file, `共享 IPC 枚举 ${eName} 使用了不支持的容器级 serde 属性`)
+    }
     for (const variant of enumDecl.variants) {
-      if (variant.hasData) {
-        hasDataVariant = true
-        add(file, `共享 IPC 枚举 ${enumDecl.name} 的变体 ${variant.name} 携带数据，当前守卫不支持`)
+      if (variant.hasUnsupportedRename) {
+        add(file, `共享 IPC 枚举 ${eName}::${variant.name} 使用了不支持的 serde(rename) 形式`)
+      }
+      if (variant.hasUnsupportedVariantAttr) {
+        add(file, `共享 IPC 枚举 ${eName}::${variant.name} 使用了不支持的变体级 serde 属性`)
       }
       if (hasForbiddenChannelIdentifier(variant.name) || hasForbiddenChannelIdentifier(variant.wireName)) {
-        add(file, `开源 meridian_core::ipc 枚举 ${enumDecl.name} 禁止包含闭源渠道变体 ${variant.name}`)
+        add(file, `开源 meridian_core::ipc 枚举 ${eName} 禁止包含闭源渠道变体 ${variant.name}`)
       }
     }
-    if (hasDataVariant) continue
+
+    const isIntEnum = eSerde.hasTryFrom || eSerde.hasInto
+    const hasDataVariant = enumDecl.variants.some((v) => v.hasData)
+
+    if (isIntEnum) {
+      const rustIntVals = rustIntegerEnumWireValues(prodWithLiterals, enumDecl)
+      if (rustIntVals == null) {
+        add(
+          file,
+          `共享 IPC 整数枚举 ${eName} 必须声明成对的 try_from/into 合法整数类型且 From/TryFrom 映射一致并拒绝未知值`,
+        )
+        continue
+      }
+      if (coreIpcPublicTypes != null) {
+        const tsExpr = coreIpcTsTypeAliases.get(eName)
+        if (tsExpr == null) {
+          add('src/types.ts', `缺少与 meridian_core::ipc::${eName} 对应的 TypeScript type ${eName}`)
+          continue
+        }
+        const tsVals = typescriptNumberUnionValues(tsExpr)
+        if (tsVals == null) {
+          add('src/types.ts', `共享 IPC 整数枚举 ${eName} 必须是精确整数字面量联合，当前为 ${tsExpr}`)
+        } else {
+          const sortedRust = [...rustIntVals].sort((a, b) => a - b)
+          const sortedTs = [...tsVals].sort((a, b) => a - b)
+          if (sortedRust.join(',') !== sortedTs.join(',')) {
+            add(
+              'src/types.ts',
+              `共享 IPC 整数枚举 ${eName} 与 Rust wire 值不一致：Rust=[${sortedRust.join(', ')}] vs TS=[${sortedTs.join(', ')}]`,
+            )
+          }
+        }
+      }
+      continue
+    }
+
+    if (hasDataVariant) {
+      if (!eSerde.hasTag || !eSerde.tag) {
+        add(file, `共享 IPC 携带数据的枚举 ${eName} 必须声明显式 #[serde(tag = "...")]`)
+        continue
+      }
+      if (eSerde.derivesDeserialize && !eSerde.hasDenyUnknownFields) {
+        add(file, `共享 IPC 反序列化枚举 ${eName} 必须使用 serde deny_unknown_fields`)
+      }
+      const isRequestEnum =
+        eName.endsWith('Request') || eName.endsWith('Filter') || eName.endsWith('Input') || eName.endsWith('Source')
+      const rustVariantMap = new Map()
+      let variantError = false
+      for (const variant of enumDecl.variants) {
+        if (rustVariantMap.has(variant.wireName)) {
+          add(file, `共享 IPC 枚举 ${eName} 存在重复 wire 标签 ${variant.wireName}`)
+          variantError = true
+          continue
+        }
+        if (eSerde.hasContent) {
+          if (!eSerde.content) {
+            add(file, `共享 IPC 枚举 ${eName} 的 serde(content = ...) 不可解析`)
+            variantError = true
+            continue
+          }
+          if (variant.kind === 'struct' || (variant.kind === 'tuple' && variant.tupleTypes.length !== 1)) {
+            add(file, `共享 IPC 相邻标签枚举 ${eName}::${variant.name} 仅支持单元测试变体或单元素元组变体`)
+            variantError = true
+            continue
+          }
+          const fieldsMap = new Map()
+          if (variant.kind === 'tuple') {
+            const payloadType = variant.tupleTypes[0]
+            if (/#\s*\[/.test(payloadType)) {
+              add(file, `共享 IPC 相邻标签枚举 ${eName}::${variant.name} 禁止在元组载荷上附加属性`)
+              variantError = true
+              continue
+            }
+            const expected = rustIpcFieldExpectation(payloadType, {
+              isRequest: isRequestEnum,
+              structDerivesSerialize: eSerde.derivesSerialize,
+              structDerivesDeserialize: eSerde.derivesDeserialize,
+            })
+            if (expected == null) {
+              add(file, `无法将共享 IPC 枚举 ${eName}::${variant.name} 载荷类型 ${payloadType} 映射到精确 TS 类型`)
+              variantError = true
+              continue
+            }
+            fieldsMap.set(eSerde.content, expected)
+          }
+          rustVariantMap.set(variant.wireName, fieldsMap)
+        } else {
+          if (variant.kind === 'tuple') {
+            add(file, `共享 IPC 内标签枚举 ${eName}::${variant.name} 不允许元组变体`)
+            variantError = true
+            continue
+          }
+          if (eSerde.derivesDeserialize && variant.kind === 'unit') {
+            add(
+              file,
+              `共享 IPC 反序列化内标签枚举 ${eName}::${variant.name} 必须使用空结构体变体 ${variant.name} {}（serde 会对单元变体静默忽略 deny_unknown_fields）`,
+            )
+            variantError = true
+            continue
+          }
+          const fieldsMap = new Map()
+          if (variant.kind === 'struct') {
+            for (const [fName, fDecl] of variant.fields) {
+              const qualified = `${eName}::${variant.name}.${fName}`
+              const wireKey = fDecl.serde?.fieldRename ?? fName
+              if (hasForbiddenChannelIdentifier(fName) || hasForbiddenChannelIdentifier(wireKey)) {
+                add(file, `开源 meridian_core::ipc 禁止包含闭源渠道字段 ${qualified}`)
+              }
+              const serdeProblems = validateSharedIpcFieldSerde(qualified, fDecl, {
+                isRequest: isRequestEnum,
+                structDerivesSerialize: eSerde.derivesSerialize,
+                structDerivesDeserialize: eSerde.derivesDeserialize,
+              })
+              for (const msg of serdeProblems) add(file, msg)
+              if (isBooleanField(wireKey) && !EXACT_RUST_BOOL_TYPE.test(fDecl.type)) {
+                add(file, `公开 IPC 布尔字段 ${qualified} 必须使用 bool，当前为 ${fDecl.type}`)
+              }
+              const expected = rustIpcFieldExpectation(fDecl.type, {
+                isRequest: isRequestEnum,
+                structDerivesSerialize: eSerde.derivesSerialize,
+                structDerivesDeserialize: eSerde.derivesDeserialize,
+                serde: fDecl.serde,
+              })
+              if (expected == null) {
+                if (serdeProblems.length === 0) {
+                  add(file, `无法将共享 IPC 枚举字段 ${qualified} 的 Rust 类型 ${fDecl.type} 映射到精确 TS 类型`)
+                }
+                variantError = true
+                continue
+              }
+              if (wireKey === eSerde.tag) {
+                add(file, `共享 IPC 枚举 ${eName}::${variant.name} 字段 ${wireKey} 与标签键 tag="${eSerde.tag}" 冲突`)
+                variantError = true
+                continue
+              }
+              if (fieldsMap.has(wireKey)) {
+                add(file, `共享 IPC 枚举 ${eName}::${variant.name} 存在重复 wire 键 ${wireKey}`)
+                variantError = true
+                continue
+              }
+              fieldsMap.set(wireKey, expected)
+            }
+          }
+          rustVariantMap.set(variant.wireName, fieldsMap)
+        }
+      }
+      if (variantError) continue
+
+      if (coreIpcPublicTypes != null) {
+        const tsExpr = coreIpcTsTypeAliases.get(eName)
+        if (tsExpr == null) {
+          add('src/types.ts', `缺少与 meridian_core::ipc::${eName} 对应的 TypeScript type ${eName}`)
+          continue
+        }
+        const tsVariants = parseTsDiscriminatedUnion(tsExpr, eSerde.tag, {
+          tsAliases: coreIpcTsTypeAliases,
+          tsSource: coreIpcPublicTypes,
+          aliasName: eName,
+        })
+        if (tsVariants == null) {
+          add('src/types.ts', `共享 IPC 枚举 ${eName} 必须是精确 tagged union（tag="${eSerde.tag}"），当前为 ${tsExpr}`)
+          continue
+        }
+        const allowBackendOnlyPref = eName === 'PreferenceUpdateRequest' || eName === 'PreferenceInfoResponse'
+        const rustTags = [...rustVariantMap.keys()]
+        const tsTags = [...tsVariants.keys()]
+        const extraTs = tsTags.filter((t) => !rustVariantMap.has(t))
+        const missingTs = rustTags.filter(
+          (t) => !tsVariants.has(t) && !(allowBackendOnlyPref && CORE_IPC_BACKEND_ONLY_PREFERENCE_KEYS.has(t)),
+        )
+        if (extraTs.length > 0 || missingTs.length > 0) {
+          add(
+            'src/types.ts',
+            `共享 IPC 枚举 ${eName} 变体集合不一致：extraTS=[${extraTs.join(', ')}] missingTS=[${missingTs.join(', ')}]`,
+          )
+        }
+        for (const [tagVal, tsFields] of tsVariants) {
+          const rustFields = rustVariantMap.get(tagVal)
+          if (rustFields == null) continue
+          const rk = [...rustFields.keys()].sort()
+          const tk = [...tsFields.keys()].sort()
+          if (rk.join(',') !== tk.join(',')) {
+            add(
+              'src/types.ts',
+              `共享 IPC 枚举 ${eName}[${tagVal}] 字段不一致：Rust=[${rk.join(', ')}] vs TS=[${tk.join(', ')}]`,
+            )
+            continue
+          }
+          for (const [fieldKey, expected] of rustFields) {
+            const tsDecl = tsFields.get(fieldKey)
+            if (tsDecl == null) continue
+            if (!expected.optional && tsDecl.optional) {
+              add('src/types.ts', `${eName}[${tagVal}].${fieldKey} 必须是 required key`)
+            } else if (expected.optional && !tsDecl.optional) {
+              add('src/types.ts', `${eName}[${tagVal}].${fieldKey} 必须保持 optional`)
+            }
+            if (!tsTypeMatchesExpected(tsDecl.type, expected.type)) {
+              add(
+                'src/types.ts',
+                `${eName}[${tagVal}].${fieldKey} 类型不一致：期望 ${expected.type}，当前为 ${tsDecl.type}`,
+              )
+            }
+          }
+        }
+      }
+      continue
+    }
+
+    if (eSerde.hasTag || eSerde.hasContent) {
+      add(file, `共享 IPC 单元枚举 ${eName} 禁止附加 tag / content 标记`)
+      continue
+    }
+
     if (coreIpcPublicTypes != null) {
-      const tsExpr = coreIpcTsTypeAliases.get(enumDecl.name)
+      const tsExpr = coreIpcTsTypeAliases.get(eName)
       if (tsExpr == null) {
-        add('src/types.ts', `缺少与 meridian_core::ipc::${enumDecl.name} 对应的 TypeScript type ${enumDecl.name}`)
+        add('src/types.ts', `缺少与 meridian_core::ipc::${eName} 对应的 TypeScript type ${eName}`)
         continue
       }
       const tsVals = typescriptStringUnionValues(tsExpr)
       const rustVals = enumDecl.variants.map((variant) => variant.wireName)
       if (tsVals == null) {
-        add('src/types.ts', `共享 IPC 枚举 ${enumDecl.name} 必须是精确字符串字面量联合，当前为 ${tsExpr}`)
+        add('src/types.ts', `共享 IPC 枚举 ${eName} 必须是精确字符串字面量联合，当前为 ${tsExpr}`)
       } else {
+        const allowBackendOnlyPref = eName === 'PreferenceKey'
         const extra = tsVals.filter((v) => !rustVals.includes(v))
-        const missing = rustVals.filter((v) => !tsVals.includes(v))
+        const missing = rustVals.filter(
+          (v) => !tsVals.includes(v) && !(allowBackendOnlyPref && CORE_IPC_BACKEND_ONLY_PREFERENCE_KEYS.has(v)),
+        )
         if (extra.length > 0 || missing.length > 0 || new Set(tsVals).size !== tsVals.length) {
           add(
             'src/types.ts',
-            `共享 IPC 枚举 ${enumDecl.name} 与 Rust wire 值不一致：Rust=[${rustVals.join(', ')}] vs TS=[${tsVals.join(', ')}]`,
+            `共享 IPC 枚举 ${eName} 与 Rust wire 值不一致：Rust=[${rustVals.join(', ')}] vs TS=[${tsVals.join(', ')}]`,
           )
         }
       }
@@ -3060,6 +3325,13 @@ for (const expectedMoneyField of EXPLICIT_CORE_IPC_MONEY_FIELDS) {
   if (!seenExplicitCoreIpcMoneyFields.has(expectedMoneyField)) {
     add('scripts/check-model-contracts.mjs', `显式金额字段清单中的 ${expectedMoneyField} 在 core/src/ipc/ 中未找到`)
   }
+}
+
+for (const msg of validatePreferenceKeyConsistency(
+  readAt('src-tauri/crates/core/src/ipc/preference.rs'),
+  readAt('src-tauri/src/commands/preference.rs'),
+)) {
+  add('src-tauri/crates/core/src/ipc/preference.rs', msg)
 }
 
 const creditsUpdatedExpectedRust = {

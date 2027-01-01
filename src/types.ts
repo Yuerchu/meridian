@@ -783,6 +783,7 @@ export type ShellType = 'bash' | 'powershell' | 'cmd'
 export type SandboxMode = 'auto' | 'container' | 'off'
 export type SearchProvider = 'tavily' | 'zhipu'
 export type VoiceFilterLevel = 'off' | 'standard' | 'aggressive'
+export type GoogleCompatThinkingMode = 'auto' | 'google_thinking_config' | 'reasoning_effort'
 export type AnthropicToolSearchStrategy = 'server_bm25' | 'server_regex' | 'client_tool_reference'
 export type AutoReviewDenyAskScope = 'chat' | 'computer_use' | 'phone_use'
 
@@ -925,7 +926,7 @@ export interface WorkspaceReferenceSuggestionInfoResponse {
 }
 
 export type WorkspaceReferenceKind = 'project_file' | 'project_directory'
-export type MessageContextKind = WorkspaceReferenceKind | 'shell_output' | 'conversation'
+export type MessageContextKind = 'project_file' | 'project_directory' | 'shell_output' | 'conversation'
 
 export interface WorkspaceReferenceResolveRequest {
   conversation_id: string | null
@@ -2246,15 +2247,33 @@ export type ContentBlock =
   | { type: 'tool_call'; data: ToolCallDisplay }
   | { type: 'sticker'; sticker_id: string; name?: string }
 
-export interface OpenAIToolCall {
+export type ToolCallKind = 'function'
+
+export interface ToolCallFunctionResponse {
+  name: string
+  arguments: string
+}
+
+export interface ToolCallInfoResponse {
   id: string
-  type: 'function'
-  function: { name: string; arguments: string }
+  type: ToolCallKind
+  function: ToolCallFunctionResponse
+}
+
+export type OpenAIToolCall = ToolCallInfoResponse
+
+export interface UploadedImageResponse {
+  url: string
+}
+
+export interface UploadedFileResponse {
+  url: string
+  mime_type: string
+  name: string
 }
 
 export type UploadFileResponse =
-  | { type: 'image_url'; image_url: { url: string } }
-  | { type: 'file'; file: { url: string; mime_type: string; name: string } }
+  { type: 'image_url'; image_url: UploadedImageResponse } | { type: 'file'; file: UploadedFileResponse }
 
 export type MessageRating = -1 | 1
 
@@ -2399,6 +2418,9 @@ export interface VoiceTranscriptResponse {
   duration_ms: number
 }
 
+export type MessageRole = 'user' | 'assistant' | 'tool' | 'context'
+export type MessageSource = 'voice' | 'shell'
+
 export interface MessageInfoResponse {
   id: string
   conversation_id: string
@@ -2407,7 +2429,7 @@ export interface MessageInfoResponse {
    *  only user and assistant rows. Its `content` and internal source metadata
    *  are redacted at the IPC boundary; the row remains only to preserve the
    *  branch shape. */
-  role: 'user' | 'assistant' | 'tool' | 'context'
+  role: MessageRole
   content: string
   provider_id: string | null
   model_id: string | null
@@ -2425,7 +2447,7 @@ export interface MessageInfoResponse {
   /** Which upstream answered, by the name it had at the time. */
   provider_name: string | null
   /** Parsed persisted message blocks/tool calls. SQLite's JSON encoding does not cross IPC. */
-  tool_calls: OpenAIToolCall[] | null
+  tool_calls: ToolCallInfoResponse[] | null
   tool_call_id: string | null
   sort_order: number
   created_at: number
@@ -2437,7 +2459,7 @@ export interface MessageInfoResponse {
   parent_id: string | null
   /** How the message was produced: null for typed, `voice` for speech input,
    *  `shell` for a literal user-authored `!` command. */
-  source: 'voice' | 'shell' | null
+  source: MessageSource | null
   /** Platform id of whoever sent this, on surfaces where more than one person
    *  can speak. Null on desktop rows, which have a single implicit author, and
    *  on history written before speakers were attributed. The nickname is not
@@ -2483,19 +2505,24 @@ export interface MessageViewModel extends MessageInfoResponse {
  *  and produced nothing usable, so the decision fell back to whoever was
  *  watching. It is recorded because a review that cost money and answered
  *  nothing is worth being able to see. */
+export type AutoReviewOutcome = 'allow' | 'deny' | 'unreadable'
+export type AutoReviewRisk = 'low' | 'medium' | 'high' | 'critical'
+export type AutoReviewAuthorization = 'unknown' | 'low' | 'medium' | 'high'
+export type AutoReviewStage = 'quick' | 'investigate'
+
 export interface AutoReviewEvidenceInfoResponse {
   tool: string
   arguments: string
 }
 
 export interface AutoReviewVerdictInfoResponse {
-  outcome: 'allow' | 'deny' | 'unreadable'
-  risk: 'low' | 'medium' | 'high' | 'critical' | null
-  authorization: 'unknown' | 'low' | 'medium' | 'high' | null
+  outcome: AutoReviewOutcome
+  risk: AutoReviewRisk | null
+  authorization: AutoReviewAuthorization | null
   rationale: string | null
   /** `quick` for the single-request pass, `investigate` when it went and read
    *  the repository before deciding. */
-  stage: 'quick' | 'investigate' | null
+  stage: AutoReviewStage | null
   model: string | null
   /** What the escalating pass looked at, in the order it looked. */
   evidence: AutoReviewEvidenceInfoResponse[]

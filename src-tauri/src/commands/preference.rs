@@ -6,372 +6,19 @@
 //! a remote write API for it.
 
 use crate::ServicesExt;
-use crate::commands::model_config::RequiredNullable;
-use meridian_core::agent::auto_review::{DenyAskScope, encode_deny_ask_scopes, parse_deny_ask_scopes};
+use meridian_core::agent::auto_review::{encode_deny_ask_scopes, parse_deny_ask_scopes};
 use meridian_core::db;
 use meridian_core::provider::AnthropicToolSearchStrategy;
-#[cfg(not(target_os = "android"))]
-use meridian_core::sandbox::ExecutionMode;
 use meridian_core::tools::ShellType;
 use meridian_core::util::now_ms;
 
-const MAX_APPROVAL_TTL_MINUTES: u64 = 7 * 24 * 60;
-
-#[cfg(target_os = "android")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExecutionMode {
-    Off,
-    Auto,
-    Container,
-}
-
-#[cfg(target_os = "android")]
-impl ExecutionMode {
-    fn parse(raw: Option<&str>) -> Result<Self, String> {
-        match raw {
-            None | Some("auto") => Ok(Self::Auto),
-            Some("off") => Ok(Self::Off),
-            Some("container") => Ok(Self::Container),
-            Some(value) => Err(format!("unknown execution mode `{value}`")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-pub enum PreferenceKey {
-    #[serde(rename = "shell")]
-    Shell,
-    #[serde(rename = "sandbox.enabled")]
-    SandboxMode,
-    #[serde(rename = "search_provider")]
-    SearchProvider,
-    #[serde(rename = "voice.filter_level")]
+pub use meridian_core::ipc::preference::{
+    GoogleCompatThinkingMode, PreferenceInfoResponse, PreferenceKey, PreferenceModelSelectionInfoResponse,
+    PreferenceModelSelectionRequest, PreferenceReadRequest, PreferenceUpdateRequest, SandboxMode, SearchProvider,
     VoiceFilterLevel,
-    #[serde(rename = "voice.download_url")]
-    VoiceDownloadUrl,
-    #[serde(rename = "android.manage_storage_enabled")]
-    AndroidManageStorageEnabled,
-    #[serde(rename = "autoreview.enabled")]
-    AutoReviewEnabled,
-    #[serde(rename = "autoreview.model")]
-    AutoReviewModel,
-    #[serde(rename = "autoreview.escalate")]
-    AutoReviewEscalate,
-    #[serde(rename = "autoreview.ask_user_on_deny")]
-    AutoReviewAskUserOnDeny,
-    #[serde(rename = "autoreview.ask_user_on_deny_scopes")]
-    AutoReviewAskUserOnDenyScopes,
-    #[serde(rename = "autoreview.allow_rules")]
-    AutoReviewAllowRules,
-    #[serde(rename = "autoreview.deny_rules")]
-    AutoReviewDenyRules,
-    #[serde(rename = "autoreview.environment")]
-    AutoReviewEnvironment,
-    #[serde(rename = "approvals.ttl_minutes")]
-    ApprovalsTtlMinutes,
-    /// `agent::auxiliary`: the model compaction and titles use instead of the
-    /// conversation's own.
-    #[serde(rename = "auxiliary.model")]
-    AuxiliaryModel,
-    #[serde(rename = "sub_agent.explore.model")]
-    SubAgentExploreModel,
-    #[serde(rename = "sub_agent.agent.model")]
-    SubAgentAgentModel,
-    /// Which Codex release this install claims to be, under `codex_request_shape`.
-    #[serde(rename = "codex.client_version")]
-    CodexClientVersion,
-    /// How Google's OpenAI-compatible chat-completions adapter encodes thinking
-    /// parameters (`auto`, `google_thinking_config`, or `reasoning_effort`).
-    #[serde(rename = "google.compat_thinking_mode")]
-    GoogleCompatThinkingMode,
-    /// Whether `gemini_generate_content` keeps `includeThoughts: true` when
-    /// `thinking_enabled` is false (e.g. background summary/title passes).
-    #[serde(rename = "google.include_thoughts_when_off")]
-    GoogleIncludeThoughtsWhenOff,
-    /// Default logical model ID for `image_gen` (Studio & `generate_image` tool).
-    #[serde(rename = "media.default_image_model_id")]
-    MediaDefaultImageModelId,
-    /// Default logical model ID for `video_gen` (Studio & `generate_video` tool).
-    #[serde(rename = "media.default_video_model_id")]
-    MediaDefaultVideoModelId,
-    /// Deferred tool search strategy used on Anthropic Messages API
-    /// (`server_bm25`, `server_regex`, or `client_tool_reference`).
-    #[serde(rename = "tools.anthropic_search_strategy")]
-    ToolsAnthropicSearchStrategy,
-}
+};
 
-impl PreferenceKey {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Shell => "shell",
-            Self::SandboxMode => "sandbox.enabled",
-            Self::SearchProvider => "search_provider",
-            Self::VoiceFilterLevel => "voice.filter_level",
-            Self::VoiceDownloadUrl => "voice.download_url",
-            Self::AndroidManageStorageEnabled => "android.manage_storage_enabled",
-            Self::AutoReviewEnabled => "autoreview.enabled",
-            Self::AutoReviewModel => "autoreview.model",
-            Self::AutoReviewEscalate => "autoreview.escalate",
-            Self::AutoReviewAskUserOnDeny => "autoreview.ask_user_on_deny",
-            Self::AutoReviewAskUserOnDenyScopes => "autoreview.ask_user_on_deny_scopes",
-            Self::AutoReviewAllowRules => "autoreview.allow_rules",
-            Self::AutoReviewDenyRules => "autoreview.deny_rules",
-            Self::AutoReviewEnvironment => "autoreview.environment",
-            Self::ApprovalsTtlMinutes => "approvals.ttl_minutes",
-            Self::AuxiliaryModel => "auxiliary.model",
-            Self::SubAgentExploreModel => "sub_agent.explore.model",
-            Self::SubAgentAgentModel => "sub_agent.agent.model",
-            Self::CodexClientVersion => "codex.client_version",
-            Self::GoogleCompatThinkingMode => "google.compat_thinking_mode",
-            Self::GoogleIncludeThoughtsWhenOff => "google.include_thoughts_when_off",
-            Self::MediaDefaultImageModelId => "media.default_image_model_id",
-            Self::MediaDefaultVideoModelId => "media.default_video_model_id",
-            Self::ToolsAnthropicSearchStrategy => "tools.anthropic_search_strategy",
-        }
-    }
-
-    /// These values control code execution or who answers an approval. A
-    /// remote client may use the typed command for ordinary preferences, but
-    /// must change these on the host that will execute the result.
-    pub(crate) const fn is_server_owned(self) -> bool {
-        matches!(
-            self,
-            Self::SandboxMode
-                | Self::AutoReviewEnabled
-                | Self::AutoReviewModel
-                | Self::AutoReviewEscalate
-                | Self::AutoReviewAskUserOnDeny
-                | Self::AutoReviewAskUserOnDenyScopes
-                | Self::AutoReviewAllowRules
-                | Self::AutoReviewDenyRules
-                | Self::AutoReviewEnvironment
-                // Pointing it at another provider sends every later summary
-                // there — the whole transcript — so it is set on the machine.
-                | Self::AuxiliaryModel
-        )
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SearchProvider {
-    Tavily,
-    Zhipu,
-}
-
-impl SearchProvider {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Tavily => "tavily",
-            Self::Zhipu => "zhipu",
-        }
-    }
-
-    fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "tavily" => Ok(Self::Tavily),
-            "zhipu" => Ok(Self::Zhipu),
-            _ => Err(format!("preference `search_provider` has unknown value {value:?}")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum VoiceFilterLevel {
-    Off,
-    Standard,
-    Aggressive,
-}
-
-impl VoiceFilterLevel {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Standard => "standard",
-            Self::Aggressive => "aggressive",
-        }
-    }
-
-    fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "off" => Ok(Self::Off),
-            "standard" => Ok(Self::Standard),
-            "aggressive" => Ok(Self::Aggressive),
-            _ => Err(format!("preference `voice.filter_level` has unknown value {value:?}")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GoogleCompatThinkingMode {
-    Auto,
-    GoogleThinkingConfig,
-    ReasoningEffort,
-}
-
-impl GoogleCompatThinkingMode {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::GoogleThinkingConfig => "google_thinking_config",
-            Self::ReasoningEffort => "reasoning_effort",
-        }
-    }
-
-    fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "auto" => Ok(Self::Auto),
-            "google_thinking_config" => Ok(Self::GoogleThinkingConfig),
-            "reasoning_effort" => Ok(Self::ReasoningEffort),
-            _ => Err(format!(
-                "preference `google.compat_thinking_mode` has unknown value {value:?}"
-            )),
-        }
-    }
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PreferenceReadRequest {
-    pub key: PreferenceKey,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PreferenceModelSelectionRequest {
-    provider_id: String,
-    model_id: String,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct PreferenceModelSelectionInfoResponse {
-    pub provider_id: String,
-    pub model_id: String,
-}
-
-/// A tagged union rather than a generic `{ key, value: string }`: serde checks
-/// the value against the selected key before anything reaches storage.
-#[derive(Debug, serde::Deserialize)]
-#[serde(tag = "key", deny_unknown_fields)]
-pub enum PreferenceUpdateRequest {
-    #[serde(rename = "shell")]
-    Shell { value: ShellType },
-    #[serde(rename = "sandbox.enabled")]
-    SandboxMode { value: ExecutionMode },
-    #[serde(rename = "search_provider")]
-    SearchProvider { value: SearchProvider },
-    #[serde(rename = "voice.filter_level")]
-    VoiceFilterLevel { value: VoiceFilterLevel },
-    #[serde(rename = "voice.download_url")]
-    VoiceDownloadUrl { value: RequiredNullable<String> },
-    #[serde(rename = "android.manage_storage_enabled")]
-    AndroidManageStorageEnabled { value: bool },
-    #[serde(rename = "autoreview.enabled")]
-    AutoReviewEnabled { value: bool },
-    #[serde(rename = "autoreview.model")]
-    AutoReviewModel {
-        value: RequiredNullable<PreferenceModelSelectionRequest>,
-    },
-    #[serde(rename = "autoreview.escalate")]
-    AutoReviewEscalate { value: bool },
-    #[serde(rename = "autoreview.ask_user_on_deny")]
-    AutoReviewAskUserOnDeny { value: bool },
-    #[serde(rename = "autoreview.ask_user_on_deny_scopes")]
-    AutoReviewAskUserOnDenyScopes { value: Vec<DenyAskScope> },
-    #[serde(rename = "autoreview.allow_rules")]
-    AutoReviewAllowRules { value: String },
-    #[serde(rename = "autoreview.deny_rules")]
-    AutoReviewDenyRules { value: String },
-    #[serde(rename = "autoreview.environment")]
-    AutoReviewEnvironment { value: String },
-    #[serde(rename = "approvals.ttl_minutes")]
-    ApprovalsTtlMinutes { value: u64 },
-    #[serde(rename = "auxiliary.model")]
-    AuxiliaryModel {
-        value: RequiredNullable<PreferenceModelSelectionRequest>,
-    },
-    #[serde(rename = "sub_agent.explore.model")]
-    SubAgentExploreModel {
-        value: RequiredNullable<PreferenceModelSelectionRequest>,
-    },
-    #[serde(rename = "sub_agent.agent.model")]
-    SubAgentAgentModel {
-        value: RequiredNullable<PreferenceModelSelectionRequest>,
-    },
-    /// Free text: the override exists to answer a backend that started
-    /// refusing a particular version, and a closed list we maintain would be
-    /// the reason it could not be used. `null` clears it back to the default.
-    #[serde(rename = "codex.client_version")]
-    CodexClientVersion { value: RequiredNullable<String> },
-    #[serde(rename = "google.compat_thinking_mode")]
-    GoogleCompatThinkingMode { value: GoogleCompatThinkingMode },
-    #[serde(rename = "google.include_thoughts_when_off")]
-    GoogleIncludeThoughtsWhenOff { value: bool },
-    #[serde(rename = "media.default_image_model_id")]
-    MediaDefaultImageModelId { value: RequiredNullable<String> },
-    #[serde(rename = "media.default_video_model_id")]
-    MediaDefaultVideoModelId { value: RequiredNullable<String> },
-    #[serde(rename = "tools.anthropic_search_strategy")]
-    ToolsAnthropicSearchStrategy { value: AnthropicToolSearchStrategy },
-}
-
-/// Typed current value. `null` means the row is absent; it is not a second
-/// spelling accepted by a non-null update variant.
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(tag = "key", content = "value")]
-pub enum PreferenceInfoResponse {
-    #[serde(rename = "shell")]
-    Shell(Option<ShellType>),
-    #[serde(rename = "sandbox.enabled")]
-    SandboxMode(Option<ExecutionMode>),
-    #[serde(rename = "search_provider")]
-    SearchProvider(Option<SearchProvider>),
-    #[serde(rename = "voice.filter_level")]
-    VoiceFilterLevel(Option<VoiceFilterLevel>),
-    #[serde(rename = "voice.download_url")]
-    VoiceDownloadUrl(Option<String>),
-    #[serde(rename = "android.manage_storage_enabled")]
-    AndroidManageStorageEnabled(Option<bool>),
-    #[serde(rename = "autoreview.enabled")]
-    AutoReviewEnabled(Option<bool>),
-    #[serde(rename = "autoreview.model")]
-    AutoReviewModel(Option<PreferenceModelSelectionInfoResponse>),
-    #[serde(rename = "autoreview.escalate")]
-    AutoReviewEscalate(Option<bool>),
-    #[serde(rename = "autoreview.ask_user_on_deny")]
-    AutoReviewAskUserOnDeny(Option<bool>),
-    #[serde(rename = "autoreview.ask_user_on_deny_scopes")]
-    AutoReviewAskUserOnDenyScopes(Option<Vec<DenyAskScope>>),
-    #[serde(rename = "autoreview.allow_rules")]
-    AutoReviewAllowRules(Option<String>),
-    #[serde(rename = "autoreview.deny_rules")]
-    AutoReviewDenyRules(Option<String>),
-    #[serde(rename = "autoreview.environment")]
-    AutoReviewEnvironment(Option<String>),
-    #[serde(rename = "approvals.ttl_minutes")]
-    ApprovalsTtlMinutes(Option<u64>),
-    #[serde(rename = "auxiliary.model")]
-    AuxiliaryModel(Option<PreferenceModelSelectionInfoResponse>),
-    #[serde(rename = "sub_agent.explore.model")]
-    SubAgentExploreModel(Option<PreferenceModelSelectionInfoResponse>),
-    #[serde(rename = "sub_agent.agent.model")]
-    SubAgentAgentModel(Option<PreferenceModelSelectionInfoResponse>),
-    #[serde(rename = "codex.client_version")]
-    CodexClientVersion(Option<String>),
-    #[serde(rename = "google.compat_thinking_mode")]
-    GoogleCompatThinkingMode(Option<GoogleCompatThinkingMode>),
-    #[serde(rename = "google.include_thoughts_when_off")]
-    GoogleIncludeThoughtsWhenOff(Option<bool>),
-    #[serde(rename = "media.default_image_model_id")]
-    MediaDefaultImageModelId(Option<String>),
-    #[serde(rename = "media.default_video_model_id")]
-    MediaDefaultVideoModelId(Option<String>),
-    #[serde(rename = "tools.anthropic_search_strategy")]
-    ToolsAnthropicSearchStrategy(Option<AnthropicToolSearchStrategy>),
-}
+const MAX_APPROVAL_TTL_MINUTES: u64 = 7 * 24 * 60;
 
 fn parse_anthropic_search_strategy(value: &str) -> Result<AnthropicToolSearchStrategy, String> {
     match value {
@@ -485,7 +132,7 @@ fn decode_preference(key: PreferenceKey, raw: Option<String>) -> Result<Preferen
     Ok(match key {
         PreferenceKey::Shell => PreferenceInfoResponse::Shell(raw.map(|value| ShellType::parse(&value)).transpose()?),
         PreferenceKey::SandboxMode => {
-            PreferenceInfoResponse::SandboxMode(raw.map(|value| ExecutionMode::parse(Some(&value))).transpose()?)
+            PreferenceInfoResponse::SandboxMode(raw.map(|value| SandboxMode::parse(Some(&value))).transpose()?)
         }
         PreferenceKey::SearchProvider => {
             PreferenceInfoResponse::SearchProvider(raw.map(|value| SearchProvider::parse(&value)).transpose()?)
@@ -536,93 +183,92 @@ fn decode_preference(key: PreferenceKey, raw: Option<String>) -> Result<Preferen
     })
 }
 
-impl PreferenceUpdateRequest {
-    fn into_storage(self) -> Result<(PreferenceKey, Option<String>), String> {
-        Ok(match self {
-            Self::Shell { value } => {
-                let value = match value {
-                    ShellType::Bash => "bash",
-                    ShellType::PowerShell => "powershell",
-                    ShellType::Cmd => "cmd",
-                };
-                (PreferenceKey::Shell, Some(value.into()))
-            }
-            Self::SandboxMode { value } => {
-                let value = match value {
-                    ExecutionMode::Off => "off",
-                    ExecutionMode::Auto => "auto",
-                    ExecutionMode::Container => "container",
-                };
-                (PreferenceKey::SandboxMode, Some(value.into()))
-            }
-            Self::SearchProvider { value } => (PreferenceKey::SearchProvider, Some(value.as_str().into())),
-            Self::VoiceFilterLevel { value } => (PreferenceKey::VoiceFilterLevel, Some(value.as_str().into())),
-            Self::VoiceDownloadUrl { value } => (
-                PreferenceKey::VoiceDownloadUrl,
-                value.0.map(validate_download_url).transpose()?,
-            ),
-            Self::AndroidManageStorageEnabled { value } => {
-                (PreferenceKey::AndroidManageStorageEnabled, Some(value.to_string()))
-            }
-            Self::AutoReviewEnabled { value } => (PreferenceKey::AutoReviewEnabled, Some(value.to_string())),
-            Self::AutoReviewModel { value } => (
-                PreferenceKey::AutoReviewModel,
-                encode_model_selection(PreferenceKey::AutoReviewModel, value.0)?,
-            ),
-            Self::AutoReviewEscalate { value } => (PreferenceKey::AutoReviewEscalate, Some(value.to_string())),
-            Self::AutoReviewAskUserOnDeny { value } => {
-                (PreferenceKey::AutoReviewAskUserOnDeny, Some(value.to_string()))
-            }
-            Self::AutoReviewAskUserOnDenyScopes { value } => (
-                PreferenceKey::AutoReviewAskUserOnDenyScopes,
-                Some(encode_deny_ask_scopes(&value)?),
-            ),
-            Self::AutoReviewAllowRules { value } => (PreferenceKey::AutoReviewAllowRules, Some(value)),
-            Self::AutoReviewDenyRules { value } => (PreferenceKey::AutoReviewDenyRules, Some(value)),
-            Self::AutoReviewEnvironment { value } => (PreferenceKey::AutoReviewEnvironment, Some(value)),
-            Self::ApprovalsTtlMinutes { value } => {
-                validate_ttl(value)?;
-                (PreferenceKey::ApprovalsTtlMinutes, Some(value.to_string()))
-            }
-            Self::AuxiliaryModel { value } => (
-                PreferenceKey::AuxiliaryModel,
-                encode_model_selection(PreferenceKey::AuxiliaryModel, value.0)?,
-            ),
-            Self::SubAgentExploreModel { value } => (
-                PreferenceKey::SubAgentExploreModel,
-                encode_model_selection(PreferenceKey::SubAgentExploreModel, value.0)?,
-            ),
-            Self::SubAgentAgentModel { value } => (
-                PreferenceKey::SubAgentAgentModel,
-                encode_model_selection(PreferenceKey::SubAgentAgentModel, value.0)?,
-            ),
-            // A blank field is "back to the shipped default", which is the row
-            // being absent — stored as an empty string it would be a version of
-            // `""`, and the resolver would have to guess which was meant.
-            Self::CodexClientVersion { value } => (
-                PreferenceKey::CodexClientVersion,
-                value.0.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
-            ),
-            Self::GoogleCompatThinkingMode { value } => {
-                (PreferenceKey::GoogleCompatThinkingMode, Some(value.as_str().into()))
-            }
-            Self::GoogleIncludeThoughtsWhenOff { value } => {
-                (PreferenceKey::GoogleIncludeThoughtsWhenOff, Some(value.to_string()))
-            }
-            Self::MediaDefaultImageModelId { value } => (
-                PreferenceKey::MediaDefaultImageModelId,
-                value.0.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
-            ),
-            Self::MediaDefaultVideoModelId { value } => (
-                PreferenceKey::MediaDefaultVideoModelId,
-                value.0.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
-            ),
-            Self::ToolsAnthropicSearchStrategy { value } => (
-                PreferenceKey::ToolsAnthropicSearchStrategy,
-                Some(encode_anthropic_search_strategy(value).into()),
-            ),
-        })
-    }
+fn into_storage(request: PreferenceUpdateRequest) -> Result<(PreferenceKey, Option<String>), String> {
+    Ok(match request {
+        PreferenceUpdateRequest::Shell { value } => {
+            let value = match value {
+                ShellType::Bash => "bash",
+                ShellType::PowerShell => "powershell",
+                ShellType::Cmd => "cmd",
+            };
+            (PreferenceKey::Shell, Some(value.into()))
+        }
+        PreferenceUpdateRequest::SandboxMode { value } => (PreferenceKey::SandboxMode, Some(value.as_str().into())),
+        PreferenceUpdateRequest::SearchProvider { value } => {
+            (PreferenceKey::SearchProvider, Some(value.as_str().into()))
+        }
+        PreferenceUpdateRequest::VoiceFilterLevel { value } => {
+            (PreferenceKey::VoiceFilterLevel, Some(value.as_str().into()))
+        }
+        PreferenceUpdateRequest::VoiceDownloadUrl { value } => (
+            PreferenceKey::VoiceDownloadUrl,
+            value.0.map(validate_download_url).transpose()?,
+        ),
+        PreferenceUpdateRequest::AndroidManageStorageEnabled { value } => {
+            (PreferenceKey::AndroidManageStorageEnabled, Some(value.to_string()))
+        }
+        PreferenceUpdateRequest::AutoReviewEnabled { value } => {
+            (PreferenceKey::AutoReviewEnabled, Some(value.to_string()))
+        }
+        PreferenceUpdateRequest::AutoReviewModel { value } => (
+            PreferenceKey::AutoReviewModel,
+            encode_model_selection(PreferenceKey::AutoReviewModel, value.0)?,
+        ),
+        PreferenceUpdateRequest::AutoReviewEscalate { value } => {
+            (PreferenceKey::AutoReviewEscalate, Some(value.to_string()))
+        }
+        PreferenceUpdateRequest::AutoReviewAskUserOnDeny { value } => {
+            (PreferenceKey::AutoReviewAskUserOnDeny, Some(value.to_string()))
+        }
+        PreferenceUpdateRequest::AutoReviewAskUserOnDenyScopes { value } => (
+            PreferenceKey::AutoReviewAskUserOnDenyScopes,
+            Some(encode_deny_ask_scopes(&value)?),
+        ),
+        PreferenceUpdateRequest::AutoReviewAllowRules { value } => (PreferenceKey::AutoReviewAllowRules, Some(value)),
+        PreferenceUpdateRequest::AutoReviewDenyRules { value } => (PreferenceKey::AutoReviewDenyRules, Some(value)),
+        PreferenceUpdateRequest::AutoReviewEnvironment { value } => (PreferenceKey::AutoReviewEnvironment, Some(value)),
+        PreferenceUpdateRequest::ApprovalsTtlMinutes { value } => {
+            validate_ttl(value)?;
+            (PreferenceKey::ApprovalsTtlMinutes, Some(value.to_string()))
+        }
+        PreferenceUpdateRequest::AuxiliaryModel { value } => (
+            PreferenceKey::AuxiliaryModel,
+            encode_model_selection(PreferenceKey::AuxiliaryModel, value.0)?,
+        ),
+        PreferenceUpdateRequest::SubAgentExploreModel { value } => (
+            PreferenceKey::SubAgentExploreModel,
+            encode_model_selection(PreferenceKey::SubAgentExploreModel, value.0)?,
+        ),
+        PreferenceUpdateRequest::SubAgentAgentModel { value } => (
+            PreferenceKey::SubAgentAgentModel,
+            encode_model_selection(PreferenceKey::SubAgentAgentModel, value.0)?,
+        ),
+        // A blank field is "back to the shipped default", which is the row
+        // being absent — stored as an empty string it would be a version of
+        // `""`, and the resolver would have to guess which was meant.
+        PreferenceUpdateRequest::CodexClientVersion { value } => (
+            PreferenceKey::CodexClientVersion,
+            value.0.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
+        ),
+        PreferenceUpdateRequest::GoogleCompatThinkingMode { value } => {
+            (PreferenceKey::GoogleCompatThinkingMode, Some(value.as_str().into()))
+        }
+        PreferenceUpdateRequest::GoogleIncludeThoughtsWhenOff { value } => {
+            (PreferenceKey::GoogleIncludeThoughtsWhenOff, Some(value.to_string()))
+        }
+        PreferenceUpdateRequest::MediaDefaultImageModelId { value } => (
+            PreferenceKey::MediaDefaultImageModelId,
+            value.0.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
+        ),
+        PreferenceUpdateRequest::MediaDefaultVideoModelId { value } => (
+            PreferenceKey::MediaDefaultVideoModelId,
+            value.0.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
+        ),
+        PreferenceUpdateRequest::ToolsAnthropicSearchStrategy { value } => (
+            PreferenceKey::ToolsAnthropicSearchStrategy,
+            Some(encode_anthropic_search_strategy(value).into()),
+        ),
+    })
 }
 
 #[tauri::command]
@@ -639,7 +285,7 @@ pub async fn get_preference(
 
 #[tauri::command]
 pub async fn set_preference(app: tauri::AppHandle, request: PreferenceUpdateRequest) -> Result<(), String> {
-    let (key, value) = request.into_storage()?;
+    let (key, value) = into_storage(request)?;
     let services = app.services();
     services
         .db
@@ -771,7 +417,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            request.into_storage().unwrap(),
+            into_storage(request).unwrap(),
             (PreferenceKey::SubAgentAgentModel, Some("provider-1:qwen:7b".into()))
         );
 
@@ -803,7 +449,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            mode.into_storage().unwrap(),
+            into_storage(mode).unwrap(),
             (PreferenceKey::GoogleCompatThinkingMode, Some("reasoning_effort".into()))
         );
         assert!(
@@ -832,7 +478,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            include_off.into_storage().unwrap(),
+            into_storage(include_off).unwrap(),
             (PreferenceKey::GoogleIncludeThoughtsWhenOff, Some("true".into()))
         );
         assert_eq!(
@@ -849,7 +495,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            search.into_storage().unwrap(),
+            into_storage(search).unwrap(),
             (
                 PreferenceKey::ToolsAnthropicSearchStrategy,
                 Some("client_tool_reference".into())
@@ -877,7 +523,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            ask_on_deny.into_storage().unwrap(),
+            into_storage(ask_on_deny).unwrap(),
             (PreferenceKey::AutoReviewAskUserOnDeny, Some("true".into()))
         );
         assert!(decode_preference(PreferenceKey::AutoReviewAskUserOnDeny, Some("yes".into())).is_err());
@@ -888,7 +534,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            scopes.into_storage().unwrap(),
+            into_storage(scopes).unwrap(),
             (
                 PreferenceKey::AutoReviewAskUserOnDenyScopes,
                 Some(r#"["computer_use","phone_use"]"#.into())

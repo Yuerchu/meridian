@@ -1,6 +1,5 @@
 use crate::ServicesExt;
 use crate::commands::entity_response::{MemoryInfoResponse, MemoryListResponse, MemorySubjectListResponse};
-use crate::commands::model_config::RequiredNullable;
 use meridian_core::db::entity::memory;
 use meridian_core::db::entity::memory::{
     DeletedBy, GLOBAL_SCOPE_ID, MAX_PINNED_SUBJECTS, MemoryChangeset, MemoryScope, MemoryType, Origin, Visibility,
@@ -8,67 +7,10 @@ use meridian_core::db::entity::memory::{
 use meridian_core::db::sea::ops::memory as mem_ops;
 use meridian_core::util::now_ms;
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum MemoryListFilter {
-    All,
-    Project { project_id: String },
-    Trash { limit: RequiredNullable<i64> },
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryListRequest {
-    filter: MemoryListFilter,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryCreateRequest {
-    scope: MemoryScope,
-    project_id: RequiredNullable<String>,
-    subject_scope_id: RequiredNullable<String>,
-    key: String,
-    content: String,
-    memory_type: RequiredNullable<MemoryType>,
-    owner_only: RequiredNullable<bool>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryUpdateRequest {
-    id: String,
-    content: Option<String>,
-    memory_type: Option<MemoryType>,
-    owner_only: Option<bool>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryDeleteRequest {
-    ids: Vec<String>,
-    permanent: bool,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemoryRestoreRequest {
-    ids: Vec<String>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemorySubjectDeleteRequest {
-    subject_scope_id: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MemorySubjectUpdateRequest {
-    subject_scope_id: String,
-    is_pinned: RequiredNullable<bool>,
-    opted_out: RequiredNullable<bool>,
-}
+pub use meridian_core::ipc::memory::{
+    MemoryCreateRequest, MemoryDeleteRequest, MemoryEnumsResponse, MemoryListFilter, MemoryListRequest,
+    MemoryRestoreRequest, MemorySubjectDeleteRequest, MemorySubjectUpdateRequest, MemoryUpdateRequest,
+};
 
 /// Resolve the (scope, scope_id) pair the desktop UI is addressing. The UI names
 /// a layer plus an optional anchor; everything else is derived here so the
@@ -93,7 +35,7 @@ fn resolve_scope(
 #[tauri::command]
 pub async fn list_memories(app: tauri::AppHandle, request: MemoryListRequest) -> Result<MemoryListResponse, String> {
     let rows = match request.filter {
-        MemoryListFilter::All => mem_ops::list_all(&app.services().db).await.map_err(|e| e.to_string())?,
+        MemoryListFilter::All {} => mem_ops::list_all(&app.services().db).await.map_err(|e| e.to_string())?,
         MemoryListFilter::Project { project_id } => {
             mem_ops::list_by_scope(&app.services().db, MemoryScope::Project, &project_id)
                 .await
@@ -275,24 +217,9 @@ pub async fn restore_memories(app: tauri::AppHandle, request: MemoryRestoreReque
         .map_err(|e| e.to_string())
 }
 
-/// Enum values live in Rust and reach the front end through here, so the UI
-/// never keeps its own copy that can drift out of sync.
-#[derive(serde::Serialize)]
-pub struct MemoryEnumsResponse {
-    pub scopes: Vec<&'static str>,
-    pub origins: Vec<&'static str>,
-    pub visibilities: Vec<&'static str>,
-    pub memory_types: Vec<&'static str>,
-}
-
 #[tauri::command]
 pub async fn get_memory_enums(_app: tauri::AppHandle) -> Result<MemoryEnumsResponse, String> {
-    Ok(MemoryEnumsResponse {
-        scopes: MemoryScope::all(),
-        origins: Origin::all(),
-        visibilities: Visibility::all(),
-        memory_types: MemoryType::all(),
-    })
+    Ok(MemoryEnumsResponse::all())
 }
 
 #[cfg(test)]
