@@ -19,9 +19,11 @@ import { useConfirm } from '@/hooks/use-confirm'
 import { useHotkey } from '@/hooks/use-hotkey'
 import { useBoardStore } from '@/stores/board-store'
 import { useConversationStore, type AttentionItem } from '@/stores/conversation-store'
-import type { BoardStage, BoardTaskInfoResponse } from '@/types'
+import type { AcpAgentInfoResponse, BoardStage, BoardTaskInfoResponse } from '@/types'
 import { AgentCard } from './agent-card'
 import { agentStateOf, askedAtOf, needsPerson, type AgentState } from './agent-state'
+import { BoardApprovalDialog } from './board-approval'
+import { BoardConversationDialog, BoardPlanReviewDialog } from './board-modals'
 import { BoardReviewSettings } from './board-review-settings'
 import { DraftCard } from './draft-card'
 import { FoldedColumn } from './folded-column'
@@ -47,13 +49,11 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
   const openColumns = useBoardStore((s) => s.openColumns)
   const setColumnOpen = useBoardStore((s) => s.setColumnOpen)
   const setOpenColumns = useBoardStore((s) => s.setOpenColumns)
-  const expanded = useBoardStore((s) => s.expanded)
-  const setExpanded = useBoardStore((s) => s.setExpanded)
   const focused = useBoardStore((s) => s.focused)
   const setFocused = useBoardStore((s) => s.setFocused)
-  // Subscribe only to turn/streaming transitions for board tasks, never the
-  // entire `sessions` map — streaming text chunks in any conversation must not
-  // re-render the whole board.
+  // Subscribe only to turn/streaming transitions for board tasks (and active
+  // review threads), never the entire `sessions` map — streaming text chunks
+  // in any conversation must not re-render the whole board.
   const boardSessionSig = useConversationStore((s) => {
     let sig = ''
     for (const task of tasks) {
@@ -64,12 +64,34 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
       const last = sess.turns.length > 0 ? sess.turns[sess.turns.length - 1] : undefined
       sig += `${id}:${sess.streaming ? 1 : 0}:${last?.id ?? ''}:${last?.status ?? ''}:${last?.ended_at ?? ''};`
     }
+    for (const rev of reviews) {
+      if (rev.status !== 'running' && rev.status !== 'blocked') continue
+      const sess = s.sessions[rev.conversation_id]
+      if (!sess) continue
+      const last = sess.turns.length > 0 ? sess.turns[sess.turns.length - 1] : undefined
+      sig += `r:${rev.conversation_id}:${sess.streaming ? 1 : 0}:${last?.id ?? ''}:${last?.status ?? ''};`
+    }
     return sig
   })
   const attention = useConversationStore((s) => s.attention)
   const watchSession = useConversationStore((s) => s.watchSession)
   const [draft, setDraft] = useState<BoardStage | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  const [acpAgents, setAcpAgents] = useState<AcpAgentInfoResponse[]>([])
+  const [inspectedApproval, setInspectedApproval] = useState<{
+    taskTitle: string
+    conversationId: string
+    approvalId: string
+  } | null>(null)
+  const [previewConversation, setPreviewConversation] = useState<{
+    title: string
+    subtitle?: string | null
+    conversationId: string
+  } | null>(null)
+  const [inspectedPlanReview, setInspectedPlanReview] = useState<{
+    taskTitle: string
+    reviewId: string
+  } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
   const { confirm, confirmDialog } = useConfirm()
@@ -78,20 +100,45 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
     void useBoardStore.getState().load()
   }, [])
 
-  // Keep conversations in open columns watched so LRU eviction does not drop
-  // visible cards and finished turns refresh their status immediately.
+  useEffect(() => {
+    let cancelled = false
+    api.acp
+      .listAgents()
+      .then((list) => {
+        if (!cancelled) setAcpAgents(list)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const acpAgentById = useMemo(() => new Map(acpAgents.map((a) => [a.id, a])), [acpAgents])
+
+  // Keep conversations (and active review sub-agent threads) in open columns
+  // watched so LRU eviction does not drop visible cards and approvals resolve
+  // without stalling on "still loading".
   useEffect(() => {
     const openSet = new Set(openColumns)
+    const openTaskIds = new Set<string>()
     const releases: Array<() => void> = []
     for (const task of tasks) {
-      if (task.conversation_id !== null && openSet.has(task.stage)) {
+      if (!openSet.has(task.stage)) continue
+      openTaskIds.add(task.id)
+      if (task.conversation_id !== null) {
         releases.push(watchSession(task.conversation_id))
+      }
+    }
+    for (const rev of reviews) {
+      if (!openTaskIds.has(rev.task_id)) continue
+      if (rev.status === 'running' || rev.status === 'blocked') {
+        releases.push(watchSession(rev.conversation_id))
       }
     }
     return () => {
       for (const release of releases) release()
     }
-  }, [tasks, openColumns, watchSession])
+  }, [tasks, reviews, openColumns, watchSession])
 
   const cards: Card[] = useMemo(() => {
     void boardSessionSig
@@ -129,7 +176,6 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
 
   const reveal = (card: Card) => {
     setColumnOpen(card.task.stage, true)
-    setExpanded(card.task.id, true)
     setFocused(card.task.id)
     requestAnimationFrame(() => {
       boardRef.current
@@ -203,7 +249,11 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
         </section>
       )}
 
-      <section aria-label={t('board.strip.label')} className="m-board-page__strip">
+      <section
+        aria-label={t('board.strip.label')}
+        data-has-waiting={waiting.length > 0 || undefined}
+        className="m-board-page__strip"
+      >
         <span className="m-board-page__strip-count">{t('board.strip.count', { count: waiting.length })}</span>
         {waiting.length === 0 && <span className="m-board-page__strip-empty">{t('board.strip.empty')}</span>}
         {waiting.map((card) => (
@@ -282,14 +332,31 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
                         <AgentCard
                           key={item.task.id}
                           task={item.task}
+                          acpAgent={item.task.acp_agent_id ? acpAgentById.get(item.task.acp_agent_id) : undefined}
                           cardAttention={item.attention}
-                          expanded={expanded.includes(item.task.id)}
-                          focused={focused === item.task.id}
-                          onToggle={() => {
-                            setFocused(null)
-                            setExpanded(item.task.id, !expanded.includes(item.task.id))
-                          }}
-                          onOpenConversation={onOpenConversation}
+                          selected={focused === item.task.id}
+                          onSelect={() => setFocused(focused === item.task.id ? null : item.task.id)}
+                          onDeselect={() => setFocused(null)}
+                          onInspectApproval={(conversationId, approvalId) =>
+                            setInspectedApproval({
+                              taskTitle: item.task.title,
+                              conversationId,
+                              approvalId,
+                            })
+                          }
+                          onInspectPlanReview={(reviewId) =>
+                            setInspectedPlanReview({
+                              taskTitle: item.task.title,
+                              reviewId,
+                            })
+                          }
+                          onOpenConversation={(conversationId, subtitle) =>
+                            setPreviewConversation({
+                              title: item.task.title,
+                              subtitle,
+                              conversationId,
+                            })
+                          }
                           onError={setError}
                           confirm={confirm}
                         />
@@ -302,6 +369,30 @@ export function BoardPage({ onOpenConversation }: { onOpenConversation: (convers
           })}
         </div>
       </div>
+      {inspectedApproval && (
+        <BoardApprovalDialog
+          taskTitle={inspectedApproval.taskTitle}
+          conversationId={inspectedApproval.conversationId}
+          approvalId={inspectedApproval.approvalId}
+          onClose={() => setInspectedApproval(null)}
+        />
+      )}
+      {previewConversation && (
+        <BoardConversationDialog
+          title={previewConversation.title}
+          subtitle={previewConversation.subtitle}
+          conversationId={previewConversation.conversationId}
+          onOpenInMain={onOpenConversation}
+          onClose={() => setPreviewConversation(null)}
+        />
+      )}
+      {inspectedPlanReview && (
+        <BoardPlanReviewDialog
+          taskTitle={inspectedPlanReview.taskTitle}
+          reviewId={inspectedPlanReview.reviewId}
+          onClose={() => setInspectedPlanReview(null)}
+        />
+      )}
       {confirmDialog}
     </div>
   )

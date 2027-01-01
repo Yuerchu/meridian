@@ -1,28 +1,32 @@
-// One card: collapsed to a status line, or open in place with everything
-// needed to answer it. Nothing here opens an overlay — the point of the board
-// is that every agent stays in view while you answer one.
+// One card: always showing its live status, pending approval or question, and
+// stage-appropriate actions; selecting a card reveals its composer in place.
 import './agent-card.css'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button as RacButton } from 'react-aria-components'
-import { ArrowRight, ChevronDown, GitBranch, Message } from '@keyline-icons/react/two-tone'
+import { ArrowRight, GitBranch, Message } from '@keyline-icons/react/two-tone'
 
 import { api } from '@/api'
 import { Badge } from '@/components/yuerchu-ui/components/badge/badge'
 import { Button } from '@/components/yuerchu-ui/components/button/button'
 import { Segment, SegmentedControl } from '@/components/yuerchu-ui/components/segmented-control/segmented-control'
-import { ToolCallBlock } from '@/components/chat/tool-call-block'
+import { HostedAgentGlyph } from '@/components/ui/agent-icon'
 import type { ConfirmOptions } from '@/hooks/use-confirm'
-import { TranscriptConversationProvider } from '@/hooks/use-transcript-conversation'
 import { titleIfTruncated } from '@/lib/truncation'
 import { useConversationStore, type AttentionItem } from '@/stores/conversation-store'
 import { useBoardStore } from '@/stores/board-store'
-import { usePlanReviewStore } from '@/stores/plan-review-store'
 import { useSplitLayoutStore } from '@/stores/split-layout-store'
-import type { BoardReviewKind, BoardReviewStatus, BoardTaskInfoResponse, ToolCallDisplay } from '@/types'
+import type {
+  AcpAgentInfoResponse,
+  AcpBuiltinKind,
+  BoardReviewKind,
+  BoardReviewStatus,
+  BoardTaskInfoResponse,
+  ToolCallDisplay,
+} from '@/types'
 import { agentStateOf, type AgentState } from './agent-state'
+import { BoardApproval } from './board-approval'
 import { ConversationComposer, StartComposer } from './card-composer'
-import { InlineDecision } from './inline-decision'
 import { StateIcon } from './state-icon'
 
 /** What git said about the card's worktree: a branch, still detached
@@ -55,19 +59,31 @@ function useWorktreeBranch(conversationId: string | null, hasWorktree: boolean, 
 }
 
 /** The call a waiting question is about, as the transcript holds it: the real
- *  block carries what the queue entry does not (its diff, an escalation). */
-function useWaitingCall(conversationId: string | null, item: AttentionItem | null): ToolCallDisplay | null {
-  return useConversationStore((s) => {
-    if (conversationId === null || item === null || item.kind === 'plan_review') return null
-    const messages = s.sessions[conversationId]?.messages
+ *  block carries what the queue entry does not (its diff, an escalation).
+ *  Always looks up `item.conversationId` (which may be a review sub-agent
+ *  thread rather than the card's author conversation) and fetches the session
+ *  if its messages are not loaded yet. */
+function useWaitingCall(item: AttentionItem | null): ToolCallDisplay | null {
+  const targetConversationId = item !== null && item.kind !== 'plan_review' ? item.conversationId : null
+  const approvalId = item !== null && item.kind !== 'plan_review' ? item.approvalId : null
+  const call = useConversationStore((s) => {
+    if (targetConversationId === null || approvalId === null) return null
+    const messages = s.sessions[targetConversationId]?.messages
     if (!messages) return null
     for (let i = messages.length - 1; i >= 0; i--) {
       for (const block of messages[i]._blocks ?? []) {
-        if (block.type === 'tool_call' && block.data.approval_id === item.approvalId) return block.data
+        if (block.type === 'tool_call' && block.data.approval_id === approvalId) return block.data
       }
     }
     return null
   })
+
+  useEffect(() => {
+    if (targetConversationId === null || call !== null) return
+    void useConversationStore.getState().loadMessages(targetConversationId)
+  }, [targetConversationId, call])
+
+  return call
 }
 
 function StatusLine({ state }: { state: AgentState }) {
@@ -136,11 +152,14 @@ export async function settleAfterCardDeleted(conversationId: string | null) {
 
 export interface AgentCardProps {
   task: BoardTaskInfoResponse
+  acpAgent?: AcpAgentInfoResponse
   cardAttention: readonly AttentionItem[]
-  expanded: boolean
-  focused: boolean
-  onToggle: () => void
-  onOpenConversation: (conversationId: string) => void
+  selected: boolean
+  onSelect: () => void
+  onDeselect: () => void
+  onInspectApproval: (conversationId: string, approvalId: string) => void
+  onInspectPlanReview: (reviewId: string) => void
+  onOpenConversation: (conversationId: string, subtitle?: string | null) => void
   onError: (error: string) => void
   confirm: (options: ConfirmOptions) => Promise<boolean>
 }
@@ -160,10 +179,13 @@ function reviewBadgeTone(status: BoardReviewStatus): 'accent' | 'warning' | 'suc
 
 export function AgentCard({
   task,
+  acpAgent,
   cardAttention,
-  expanded,
-  focused,
-  onToggle,
+  selected,
+  onSelect,
+  onDeselect,
+  onInspectApproval,
+  onInspectPlanReview,
   onOpenConversation,
   onError,
   confirm,
@@ -195,23 +217,73 @@ export function AgentCard({
   const waiting = state.kind === 'approval' || state.kind === 'question' ? state.item : null
   const effectiveTab = activeReview ? activeTab : 'author'
   const shownConversationId = effectiveTab === 'review' && activeReview ? activeReview.conversation_id : conversationId
-  const shownWaiting = effectiveTab === 'review' ? reviewWaiting : waiting
-  const call = useWaitingCall(shownConversationId, shownWaiting)
+  // Review threads run as sub-agents of the task, so any pending approval or
+  // question from either author or review thread is shared on the card.
+  const sharedWaiting = waiting ?? reviewWaiting
+  const waitingReview = sharedWaiting
+    ? (taskReviews.find((r) => r.conversation_id === sharedWaiting.conversationId) ?? null)
+    : null
+  const waitingSourceLabel = waitingReview
+    ? t(`board.review.kind.${waitingReview.kind}`, { generation: waitingReview.generation })
+    : null
+  const call = useWaitingCall(sharedWaiting)
   const branch = useWorktreeBranch(conversationId, task.worktree_path !== null || isAttached, state.kind)
-  const openReview = usePlanReviewStore((s) => s.openReview)
   const busy = state.kind === 'working' || state.kind === 'approval' || state.kind === 'question'
+  const stopped = state.kind === 'finished' && state.stopped
+  const terminalFinished = state.kind === 'finished' && !stopped
   const toReview = task.stage === 'running'
   const toDone = task.stage === 'review' && task.worktree_path === null
-  const asking = waiting !== null || reviewWaiting !== null
+  const asking = sharedWaiting !== null
+  // Pair / final-gate reviews only make sense once the author turn has
+  // reached a completed terminal state — never mid-turn or while waiting.
   const canRequestReview =
-    conversationId !== null && (task.worktree_path !== null || (isAttached && task.worktree_removed_at === null))
-  const showToReview = toReview && !busy && conversationId !== null && (expanded || state.kind === 'finished')
-  const showToDone = toDone && !busy && conversationId !== null && (expanded || state.kind === 'finished')
+    terminalFinished &&
+    conversationId !== null &&
+    (task.worktree_path !== null || (isAttached && task.worktree_removed_at === null))
+  const canCloseReview = Boolean(
+    activeReview && (activeReview.status === 'running' || activeReview.status === 'blocked'),
+  )
+  const showToReview = toReview && !busy && conversationId !== null && state.kind === 'finished'
+  const showToDone = toDone && !busy && conversationId !== null && state.kind === 'finished'
   const showRemoveWorktree =
     task.worktree_path !== null &&
     !busy &&
-    (expanded || state.kind === 'finished' || task.stage === 'done' || task.stage === 'review')
-  const showDelete = task.worktree_path === null && (expanded || task.conversation_id === null)
+    (state.kind === 'finished' || task.stage === 'done' || task.stage === 'review')
+  const showDelete = task.worktree_path === null && (selected || task.conversation_id === null)
+  const showComposer = selected && task.stage !== 'done' && task.worktree_removed_at === null
+  const hasActions =
+    shownConversationId !== null ||
+    canRequestReview ||
+    canCloseReview ||
+    showToReview ||
+    showToDone ||
+    showRemoveWorktree ||
+    showDelete
+  const hasBody =
+    state.kind !== 'idle' ||
+    task.worktree_removed_at !== null ||
+    activeReview !== null ||
+    sharedWaiting !== null ||
+    hasActions ||
+    showComposer
+
+  const acpBuiltinKind: AcpBuiltinKind | null =
+    acpAgent?.builtin_kind ??
+    (task.acp_agent_id === 'antigravity' || task.acp_agent_id === 'claude_code' ? task.acp_agent_id : null)
+  const acpHint = acpAgent
+    ? [acpAgent.id, acpAgent.registry_id, acpAgent.name, acpAgent.command, ...acpAgent.args].filter(Boolean).join(' ')
+    : task.acp_agent_id
+  const agentTitle =
+    task.agent_kind === 'acp'
+      ? (acpAgent?.name ??
+        (task.acp_agent_id === 'antigravity'
+          ? 'Antigravity'
+          : task.acp_agent_id === 'claude_code'
+            ? 'Claude Code'
+            : t('board.agent.acp')))
+      : task.agent_kind === 'native'
+        ? t('board.agent.native')
+        : undefined
 
   const startReview = async (kind: BoardReviewKind) => {
     setReviewBusy(true)
@@ -293,44 +365,33 @@ export function AgentCard({
       data-slot="board-card"
       data-card-id={task.id}
       data-state={state.kind}
+      data-stopped={stopped || undefined}
       data-asking={asking || undefined}
-      data-focused={focused || undefined}
+      data-selected={selected || undefined}
       className="m-board-card"
     >
       <RacButton
-        aria-expanded={expanded}
+        aria-pressed={selected}
         aria-label={
-          expanded ? t('board.card.collapse', { title: task.title }) : t('board.card.expand', { title: task.title })
+          selected ? t('board.card.deselect', { title: task.title }) : t('board.card.select', { title: task.title })
         }
-        onPress={onToggle}
+        onPress={onSelect}
         className="m-board-card__header"
       >
         <span className="m-board-card__title-row">
+          {task.agent_kind !== null && (
+            <span className="m-board-card__agent-icon" title={agentTitle}>
+              {task.agent_kind === 'acp' ? (
+                <HostedAgentGlyph size={15} builtinKind={acpBuiltinKind} hint={acpHint} />
+              ) : (
+                <Message aria-hidden className="m-board-card__native-icon" />
+              )}
+            </span>
+          )}
           <span className="m-board-card__title">{task.title}</span>
-          <ChevronDown aria-hidden className="m-board-card__chevron" />
         </span>
-        {(task.agent_kind !== null ||
-          isAttached ||
-          branch.kind === 'read' ||
-          activeReview !== null ||
-          cardLocks.length > 0) && (
+        {(branch.kind === 'read' || activeReview !== null || cardLocks.length > 0) && (
           <span className="m-board-card__meta">
-            {task.agent_kind !== null && (
-              <Badge size="sm">
-                {task.agent_kind === 'acp'
-                  ? task.acp_agent_id === 'antigravity'
-                    ? 'Antigravity'
-                    : task.acp_agent_id === 'claude_code'
-                      ? 'Claude Code'
-                      : t('board.agent.acp')
-                  : t('board.agent.native')}
-              </Badge>
-            )}
-            {isAttached && (
-              <Badge size="sm" tone="neutral">
-                {t('board.source.attached')}
-              </Badge>
-            )}
             {activeReview !== null && (
               <Badge size="sm" tone={reviewBadgeTone(activeReview.status)} hasDot={activeReview.status === 'running'}>
                 {`${t(`board.review.kind.${activeReview.kind}`, { generation: activeReview.generation })} · ${t(`board.review.status.${activeReview.status}`)}`}
@@ -355,53 +416,55 @@ export function AgentCard({
         )}
       </RacButton>
 
-      <div className="m-board-card__body">
-        <StatusLine state={state} />
-        {task.worktree_removed_at !== null && (
-          <span className="m-board-card__note">{t('board.card.worktreeRemoved')}</span>
-        )}
+      {hasBody && (
+        <div className="m-board-card__body">
+          <StatusLine state={state} />
+          {task.worktree_removed_at !== null && (
+            <span className="m-board-card__note">{t('board.card.worktreeRemoved')}</span>
+          )}
 
-        {waiting && !expanded && <InlineDecision item={waiting} onOpen={onToggle} />}
+          {activeReview !== null && (
+            <SegmentedControl
+              size="sm"
+              aria-label={t('board.card.details')}
+              selectedKey={effectiveTab}
+              onSelectionChange={(key) => setActiveTab(key === 'review' ? 'review' : 'author')}
+            >
+              <Segment id="author">{t('board.review.tabAuthor')}</Segment>
+              <Segment id="review">
+                {t(`board.review.kind.${activeReview.kind}`, { generation: activeReview.generation })}
+              </Segment>
+            </SegmentedControl>
+          )}
+          {effectiveTab === 'review' && activeReview?.summary && (
+            <p className="m-board-card__review-summary">{activeReview.summary}</p>
+          )}
 
-        {expanded && (
-          <div data-slot="board-card-detail" className="m-board-card__detail">
-            {activeReview !== null && (
-              <SegmentedControl
-                size="sm"
-                aria-label={t('board.card.details')}
-                selectedKey={effectiveTab}
-                onSelectionChange={(key) => setActiveTab(key === 'review' ? 'review' : 'author')}
-              >
-                <Segment id="author">{t('board.review.tabAuthor')}</Segment>
-                <Segment id="review">
-                  {t(`board.review.kind.${activeReview.kind}`, { generation: activeReview.generation })}
-                </Segment>
-              </SegmentedControl>
-            )}
-            {effectiveTab === 'review' && activeReview?.summary && (
-              <p className="m-board-card__review-summary">{activeReview.summary}</p>
-            )}
-            {shownWaiting?.kind === 'plan_review' && (
-              <Button size="sm" onPress={() => openReview(shownWaiting.reviewId)}>
-                {t('chat.plan.reviewReady')}
-              </Button>
-            )}
-            {shownWaiting && shownWaiting.kind !== 'plan_review' && shownConversationId !== null && (
-              <TranscriptConversationProvider value={shownConversationId}>
-                {call ? (
-                  <ToolCallBlock data={call} />
-                ) : (
-                  <span className="m-board-card__note">{t('board.card.notLoaded')}</span>
-                )}
-              </TranscriptConversationProvider>
-            )}
-            <div className="m-board-card__review-actions">
+          {sharedWaiting && (
+            <BoardApproval
+              item={sharedWaiting}
+              call={call}
+              sourceLabel={waitingSourceLabel}
+              onInspectInDialog={() => onInspectApproval(sharedWaiting.conversationId, sharedWaiting.approvalId)}
+              onOpenPlanReview={onInspectPlanReview}
+            />
+          )}
+
+          {hasActions && (
+            <div className="m-board-card__actions">
               {shownConversationId !== null && (
                 <Button
                   size="sm"
-                  variant="secondary"
+                  variant="ghost"
                   icon={<Message />}
-                  onPress={() => onOpenConversation(shownConversationId)}
+                  onPress={() =>
+                    onOpenConversation(
+                      shownConversationId,
+                      effectiveTab === 'review' && activeReview
+                        ? t(`board.review.kind.${activeReview.kind}`, { generation: activeReview.generation })
+                        : null,
+                    )
+                  }
                 >
                   {effectiveTab === 'review' ? t('board.review.openConversation') : t('board.card.openConversation')}
                 </Button>
@@ -424,50 +487,50 @@ export function AgentCard({
                   >
                     {t('board.review.requestFinalGate')}
                   </Button>
-                  {activeReview && (activeReview.status === 'running' || activeReview.status === 'blocked') && (
-                    <Button size="sm" variant="ghost" isDisabled={reviewBusy} onPress={() => void closeActiveReview()}>
-                      {t('board.review.closeTrack')}
-                    </Button>
-                  )}
                 </>
               )}
+              {canCloseReview && (
+                <Button size="sm" variant="ghost" isDisabled={reviewBusy} onPress={() => void closeActiveReview()}>
+                  {t('board.review.closeTrack')}
+                </Button>
+              )}
+              {showToReview && (
+                <Button size="sm" variant="secondary" iconRight={<ArrowRight />} onPress={() => void move('review')}>
+                  {t('board.card.toReview')}
+                </Button>
+              )}
+              {showToDone && (
+                <Button size="sm" variant="secondary" iconRight={<ArrowRight />} onPress={() => void move('done')}>
+                  {t('board.card.toDone')}
+                </Button>
+              )}
+              {showRemoveWorktree && (
+                <Button size="sm" variant="secondary" onPress={() => void removeWorktree()}>
+                  {t('board.card.removeWorktree')}
+                </Button>
+              )}
+              {showDelete && (
+                <Button size="sm" variant="secondary" onPress={() => void removeCard()}>
+                  {isAttached ? t('board.card.detach') : t('board.card.delete')}
+                </Button>
+              )}
             </div>
-          </div>
-        )}
+          )}
 
-        {(showToReview || showToDone || showRemoveWorktree || showDelete) && (
-          <div className="m-board-card__actions">
-            {showToReview && (
-              <Button size="sm" variant="secondary" iconRight={<ArrowRight />} onPress={() => void move('review')}>
-                {t('board.card.toReview')}
-              </Button>
-            )}
-            {showToDone && (
-              <Button size="sm" variant="secondary" iconRight={<ArrowRight />} onPress={() => void move('done')}>
-                {t('board.card.toDone')}
-              </Button>
-            )}
-            {showRemoveWorktree && (
-              <Button size="sm" variant="secondary" onPress={() => void removeWorktree()}>
-                {t('board.card.removeWorktree')}
-              </Button>
-            )}
-            {showDelete && (
-              <Button size="sm" variant="secondary" onPress={() => void removeCard()}>
-                {isAttached ? t('board.card.detach') : t('board.card.delete')}
-              </Button>
-            )}
-          </div>
-        )}
-
-        {task.stage !== 'done' &&
-          task.worktree_removed_at === null &&
-          (conversationId === null ? (
-            <StartComposer task={task} onError={onError} />
-          ) : (
-            <ConversationComposer task={task} conversationId={conversationId} state={state} onError={onError} />
-          ))}
-      </div>
+          {showComposer &&
+            (conversationId === null ? (
+              <StartComposer task={task} onError={onError} onEscapeEmpty={onDeselect} />
+            ) : (
+              <ConversationComposer
+                task={task}
+                conversationId={conversationId}
+                state={state}
+                onError={onError}
+                onEscapeEmpty={onDeselect}
+              />
+            ))}
+        </div>
+      )}
     </article>
   )
 }

@@ -118,9 +118,11 @@ function SubAgentSheet({ request, onClose }: { request: SubAgentSheetRequest; on
             streaming={streaming}
             scrollToBottomLabel={t('chat.scrollToBottom')}
             emptyState={
-              <p data-slot="sub-agent-sheet-empty" className="m-sub-agent-sheet__empty">
-                {t('chat.tool.panel.processEmpty')}
-              </p>
+              turns.length === 0 && messages.length === 0 && !streaming && !failed ? (
+                <p data-slot="sub-agent-sheet-empty" className="m-sub-agent-sheet__empty">
+                  {t('chat.tool.panel.processEmpty')}
+                </p>
+              ) : undefined
             }
           />
         ) : failed ? null : (

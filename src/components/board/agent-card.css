@@ -9,18 +9,26 @@
     box-shadow: var(--shadow-resting);
     transition:
       box-shadow var(--dur-fast) var(--ease-standard),
-      border-color var(--dur-fast) var(--ease-standard);
+      border-color var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
   }
 
-  .m-board-card[data-asking] {
-    border-color: var(--warning-fg);
+  .m-board-card[data-state='finished']:not([data-stopped]) {
+    border-color: color-mix(in srgb, var(--success-fg) 45%, var(--border));
+    background: color-mix(in srgb, var(--success-bg) 50%, var(--surface));
   }
 
   .m-board-card[data-state='failed'] {
-    border-color: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 75%, var(--border));
+    background: color-mix(in srgb, var(--danger-bg) 65%, var(--surface));
   }
 
-  .m-board-card[data-focused] {
+  .m-board-card[data-asking] {
+    border-color: color-mix(in srgb, var(--warning-fg) 80%, var(--border));
+    background: color-mix(in srgb, var(--warning-bg) 65%, var(--surface));
+  }
+
+  .m-board-card[data-selected] {
     border-color: var(--accent);
     box-shadow: var(--focus-glow);
   }
@@ -41,8 +49,8 @@
     outline: none;
   }
 
-  .m-board-card__header[data-hovered]:not([data-disabled]) .m-board-card__chevron {
-    color: var(--text);
+  .m-board-card__header:last-child {
+    padding-block-end: calc(var(--space-2) + 2px);
   }
 
   .m-board-card__header[data-focus-visible] {
@@ -57,26 +65,26 @@
     width: 100%;
   }
 
+  .m-board-card__agent-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: var(--icon-md);
+    height: 20px;
+    color: var(--text-secondary);
+  }
+
+  .m-board-card__native-icon {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+  }
+
   .m-board-card__title {
     flex: 1;
     min-width: 0;
     color: var(--text);
     font: var(--text-small-medium);
-  }
-
-  .m-board-card__chevron {
-    flex-shrink: 0;
-    width: var(--icon-md);
-    height: var(--icon-md);
-    margin-block-start: 2px;
-    color: var(--text-secondary);
-    transition:
-      transform var(--dur-fast) var(--ease-standard),
-      color var(--dur-fast) var(--ease-standard);
-  }
-
-  .m-board-card__header[aria-expanded='true'] .m-board-card__chevron {
-    transform: rotate(180deg);
   }
 
   .m-board-card__meta {
@@ -123,39 +131,49 @@
   .m-board-card__status {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-1);
     min-width: 0;
   }
 
   .m-board-card__status-label {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: calc(var(--space-1) + 2px);
+    gap: var(--space-1);
+    width: fit-content;
+    padding: 2px var(--space-2) 2px calc(var(--space-1) + 2px);
+    border-radius: var(--radius-pill);
+    background: var(--info-bg);
     color: var(--text-secondary);
     font: var(--text-caption);
     font-weight: 500;
   }
 
   .m-board-card__status[data-state='working'] .m-board-card__status-label {
+    background: var(--info-bg);
     color: var(--info-fg);
   }
 
   .m-board-card__status[data-state='approval'] .m-board-card__status-label,
   .m-board-card__status[data-state='question'] .m-board-card__status-label {
+    background: var(--warning-bg);
     color: var(--warning-fg);
+    font-weight: 600;
   }
 
   .m-board-card__status[data-state='failed'] .m-board-card__status-label {
+    background: var(--danger-bg);
     color: var(--danger-fg);
+    font-weight: 600;
   }
 
   .m-board-card__status[data-state='finished']:not([data-stopped]) .m-board-card__status-label {
+    background: var(--success-bg);
     color: var(--success-fg);
+    font-weight: 600;
   }
 
   .m-board-card__status-detail {
     overflow: hidden;
-    padding-inline-start: calc(var(--icon-md) + var(--space-1) + 2px);
     color: var(--text-secondary);
     font: var(--text-caption);
     text-overflow: ellipsis;
@@ -165,16 +183,6 @@
   .m-board-card__note {
     color: var(--text-secondary);
     font: var(--text-caption);
-  }
-
-  .m-board-card__detail {
-    display: flex;
-    flex-direction: column;
-    gap: calc(var(--space-2) + 2px);
-  }
-
-  .m-board-card__open-conversation {
-    width: fit-content;
   }
 
   .m-board-card__review-summary {
@@ -188,16 +196,10 @@
     word-break: break-word;
   }
 
-  .m-board-card__review-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: calc(var(--space-1) + 2px);
-  }
-
   .m-board-card__actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
     gap: calc(var(--space-1) + 2px);
   }

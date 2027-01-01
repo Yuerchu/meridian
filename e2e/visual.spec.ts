@@ -110,13 +110,13 @@ const scenes: Scene[] = [
     },
   },
   {
-    // A card opened in place: the real approval block, inside the card.
+    // A card selected in place: its composer opens beneath the compact approval block.
     name: 'board-expanded',
     quiet: false,
     arrange: async (page) => {
       await page.getByRole('button', { name: '看板', exact: true }).click()
-      await page.getByRole('button', { name: '展开「release 构建体积」' }).click()
-      await expect(page.locator('[data-card-id="demo-card-approval"] [data-slot="board-card-detail"]')).toBeVisible()
+      await page.getByRole('button', { name: '选中「release 构建体积」' }).click()
+      await expect(page.locator('[data-card-id="demo-card-approval"] [data-slot="board-composer"]')).toBeVisible()
     },
   },
   {

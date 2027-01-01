@@ -7,8 +7,26 @@ import AntigravityMono from '@lobehub/icons/es/Antigravity/components/Mono'
 import AntigravityColor from '@lobehub/icons/es/Antigravity/components/Color'
 import ClaudeCodeMono from '@lobehub/icons/es/ClaudeCode/components/Mono'
 import ClaudeCodeColor from '@lobehub/icons/es/ClaudeCode/components/Color'
+import CodexColor from '@lobehub/icons/es/Codex/components/Color'
+import GeminiCLIColor from '@lobehub/icons/es/GeminiCLI/components/Color'
+import OpenCodeMono from '@lobehub/icons/es/OpenCode/components/Mono'
 import type { AcpBuiltinKind } from '@/types'
 import './agent-icon.css'
+
+type HostedAgentBrand = 'antigravity' | 'claude_code' | 'codex' | 'gemini' | 'opencode'
+
+function resolveHostedAgentBrand(builtinKind?: AcpBuiltinKind | null, hint?: string | null): HostedAgentBrand | null {
+  if (builtinKind === 'antigravity') return 'antigravity'
+  if (builtinKind === 'claude_code') return 'claude_code'
+  if (!hint) return null
+  const lower = hint.toLowerCase()
+  if (lower.includes('antigravity') || /\bagy\b/.test(lower)) return 'antigravity'
+  if (lower.includes('claude')) return 'claude_code'
+  if (lower.includes('codex') || lower.includes('openai')) return 'codex'
+  if (lower.includes('gemini')) return 'gemini'
+  if (lower.includes('opencode')) return 'opencode'
+  return null
+}
 
 /**
  * Whose conversation this is, in one glyph.
@@ -41,11 +59,24 @@ export function ConversationIcon({
 }
 
 /**
- * The logo for an ACP agent profile, used in pickers, settings, and assistant
- * avatars where a hosted agent reports a non-standard model id such as `"default"`.
+ * The logo for an ACP agent profile, used in pickers, settings, board cards,
+ * and assistant avatars where a hosted agent reports a non-standard model id
+ * such as `"default"`.
  */
-export function HostedAgentGlyph({ size = 18, builtinKind }: { size?: number; builtinKind?: AcpBuiltinKind | null }) {
-  if (builtinKind === 'antigravity') return <AntigravityColor size={size} aria-hidden />
-  if (builtinKind === 'claude_code') return <ClaudeCodeColor size={size} aria-hidden />
+export function HostedAgentGlyph({
+  size = 18,
+  builtinKind,
+  hint,
+}: {
+  size?: number
+  builtinKind?: AcpBuiltinKind | null
+  hint?: string | null
+}) {
+  const brand = resolveHostedAgentBrand(builtinKind, hint)
+  if (brand === 'antigravity') return <AntigravityColor size={size} aria-hidden />
+  if (brand === 'claude_code') return <ClaudeCodeColor size={size} aria-hidden />
+  if (brand === 'codex') return <CodexColor size={size} aria-hidden />
+  if (brand === 'gemini') return <GeminiCLIColor size={size} aria-hidden />
+  if (brand === 'opencode') return <OpenCodeMono size={size} aria-hidden />
   return <SquareTerminal width={size} height={size} className="m-agent-icon" aria-hidden />
 }

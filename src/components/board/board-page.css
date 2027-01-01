@@ -55,14 +55,27 @@
 
   .m-board-page__strip {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2);
+    box-sizing: border-box;
+    height: calc(var(--control-sm) + var(--space-2) * 2 + 2px);
+    padding-inline: var(--space-2);
     overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);
     background: var(--surface);
     box-shadow: var(--shadow-resting);
+    transition:
+      border-color var(--dur-fast) var(--ease-standard),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
+
+  .m-board-page__strip[data-has-waiting] {
+    border-color: color-mix(in srgb, var(--warning-fg) 45%, var(--border));
+    background: color-mix(in srgb, var(--warning-bg) 35%, var(--surface));
   }
 
   .m-board-page__strip-count {
@@ -71,6 +84,10 @@
     color: var(--text-secondary);
     font: var(--text-caption);
     font-weight: 500;
+  }
+
+  .m-board-page__strip[data-has-waiting] .m-board-page__strip-count {
+    color: var(--warning-fg);
   }
 
   .m-board-page__strip-empty {

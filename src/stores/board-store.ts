@@ -38,10 +38,7 @@ interface BoardState {
   openColumns: BoardStage[]
   setColumnOpen: (stage: BoardStage, open: boolean) => void
   setOpenColumns: (stages: BoardStage[]) => void
-  /** Cards opened in place; several at once. */
-  expanded: string[]
-  setExpanded: (id: string, open: boolean) => void
-  /** The card the strip or PageUp / PageDown last went to. */
+  /** The single selected card (shows its composer), or the one the strip / PageUp / PageDown last went to. */
   focused: string | null
   setFocused: (id: string | null) => void
   /** Which agent a card starts with, the last one chosen. */
@@ -150,11 +147,6 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     set({ openColumns })
     preloadStageTasks(get().tasks, openColumns)
   },
-  expanded: [],
-  setExpanded: (id, open) =>
-    set(({ expanded }) => ({
-      expanded: open ? [...new Set([...expanded, id])] : expanded.filter((e) => e !== id),
-    })),
   focused: null,
   setFocused: (focused) => set({ focused }),
   agentKind: storedAgentKind(),
