@@ -204,7 +204,15 @@ interface Problem {
   actions?: { label: string; run: () => void; pending?: boolean }[]
 }
 
-export function PlanReviewPage({ reviewId, onClose }: { reviewId: string; onClose: () => void }) {
+export function PlanReviewPage({
+  reviewId,
+  onClose,
+  hideCloseButton = false,
+}: {
+  reviewId: string
+  onClose: () => void
+  hideCloseButton?: boolean
+}) {
   const { t } = useTranslation()
   const [info, setInfo] = useState<PlanReviewInfoResponse | null>(null)
   const [revisions, setRevisions] = useState<PlanRevisionInfoResponse[]>([])
@@ -778,10 +786,12 @@ export function PlanReviewPage({ reviewId, onClose }: { reviewId: string; onClos
             </Menu>
           </MenuTrigger>
 
-          <TooltipTrigger>
-            <Button icon={<X />} variant="ghost" size="sm" aria-label={t('common.close')} onPress={onClose} />
-            <Tooltip>{t('common.close')}</Tooltip>
-          </TooltipTrigger>
+          {!hideCloseButton && (
+            <TooltipTrigger>
+              <Button icon={<X />} variant="ghost" size="sm" aria-label={t('common.close')} onPress={onClose} />
+              <Tooltip>{t('common.close')}</Tooltip>
+            </TooltipTrigger>
+          )}
         </div>
       </header>
 

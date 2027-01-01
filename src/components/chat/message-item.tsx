@@ -1,5 +1,6 @@
 import './message-item.css'
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
+import { mergeProps, useFocusWithin, useHover } from 'react-aria'
 import { useTranslation } from 'react-i18next'
 import {
   Bin,
@@ -1096,13 +1097,24 @@ export const AssistantGroupView = React.memo(function AssistantGroupView({
   // to write it on until the answer starts.
   const header = isHosted ? null : group.modelId
   const headerIndex = group.bubbles.findIndex((b) => b.kind === 'text')
+  const { hoverProps, isHovered } = useHover({})
+  const [isFocusWithin, setFocusWithin] = useState(false)
+  const { focusWithinProps } = useFocusWithin({ onFocusWithinChange: setFocusWithin })
 
   return (
     // The footer is outside the row, below it, and the reason is the avatar:
     // it sits at the bottom of the row, so a footer inside the row — even an
     // invisible one, which it is until hovered — pushed the avatar down to sit
-    // beside the footer rather than beside the last bubble.
-    <div data-slot="assistant-group" className="m-message-item__assistant-wrap">
+    // beside the footer rather than beside the last bubble. Because the footer
+    // sits outside `MessageGroupAssistant`, this wrapper owns hover/focus state
+    // so hovering anywhere on the assistant run reveals the footer actions.
+    <div
+      {...mergeProps(hoverProps, focusWithinProps)}
+      data-slot="assistant-group"
+      data-hovered={isHovered || undefined}
+      data-focus-within={isFocusWithin || undefined}
+      className="m-message-item__assistant-wrap"
+    >
       <MessageGroupAssistant className="m-message-item__assistant-group" onContextMenu={handleContextMenu}>
         <AssistantAvatar src={assistantAvatar} modelId={group.modelId} hosted={isHosted} />
         <MessageGroupBubbles>

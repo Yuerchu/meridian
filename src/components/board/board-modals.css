@@ -1,0 +1,52 @@
+@layer components {
+  .m-board-modal {
+    --ui-dialog-padding: var(--space-4);
+  }
+
+  .m-board-modal__title {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .m-board-modal__subtitle {
+    display: block;
+    color: var(--text-secondary);
+    font: var(--text-caption);
+  }
+
+  .m-board-modal__transcript,
+  .m-board-modal__plan-review {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .m-board-modal__error {
+    margin: var(--space-4) var(--space-4) 0;
+  }
+
+  .m-board-modal__empty {
+    margin: 0;
+    padding: var(--space-8) var(--space-6);
+    color: var(--text-secondary);
+    font: var(--text-body);
+    text-align: center;
+  }
+
+  .m-board-modal__loading {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-6);
+  }
+
+  .m-board-modal__outgoing-placeholder {
+    align-self: end;
+    width: 75%;
+  }
+}

@@ -138,7 +138,15 @@ export function ComposerField({
 }
 
 /** A card that has not started: choose the agent, and the first message starts it. */
-export function StartComposer({ task, onError }: { task: BoardTaskInfoResponse; onError: (error: string) => void }) {
+export function StartComposer({
+  task,
+  onError,
+  onEscapeEmpty,
+}: {
+  task: BoardTaskInfoResponse
+  onError: (error: string) => void
+  onEscapeEmpty?: () => void
+}) {
   const { t } = useTranslation()
   const value = useBoardStore((s) => s.composerText[task.id] ?? '')
   const setComposerText = useBoardStore((s) => s.setComposerText)
@@ -231,6 +239,7 @@ export function StartComposer({ task, onError }: { task: BoardTaskInfoResponse; 
         running={false}
         maxLines={4}
         onSend={(text) => void start(text)}
+        onEscapeEmpty={onEscapeEmpty}
       />
     </div>
   )
@@ -256,11 +265,13 @@ export function ConversationComposer({
   conversationId,
   state,
   onError,
+  onEscapeEmpty,
 }: {
   task: BoardTaskInfoResponse
   conversationId: string
   state: AgentState
   onError: (error: string) => void
+  onEscapeEmpty?: () => void
 }) {
   const { t } = useTranslation()
   const value = useBoardStore((s) => s.composerText[task.id] ?? '')
@@ -324,6 +335,7 @@ export function ConversationComposer({
       maxLines={4}
       onSend={(text) => void send(text)}
       onStop={stop}
+      onEscapeEmpty={onEscapeEmpty}
     />
   )
 }

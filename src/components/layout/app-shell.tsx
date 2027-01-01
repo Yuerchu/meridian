@@ -301,7 +301,6 @@ export function AppShell(props: ShellProps) {
   const revealBoardTask = (taskId: string, stage: (typeof boardTasks)[number]['stage']) => {
     const board = useBoardStore.getState()
     board.setColumnOpen(stage, true)
-    board.setExpanded(taskId, true)
     board.setFocused(taskId)
     void openBoard()
   }

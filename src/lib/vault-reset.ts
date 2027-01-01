@@ -22,7 +22,6 @@ export function wipeSensitiveStores(): void {
     loaded: false,
     indexLoaded: false,
     error: null,
-    expanded: [],
     focused: null,
     composerText: {},
     draftProjectId: {},
