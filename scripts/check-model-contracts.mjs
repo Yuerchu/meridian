@@ -24,6 +24,7 @@ import {
   hasForbiddenChannelIdentifier,
   isBooleanField,
   isMoneyLeafField,
+  parseRustSerdeFieldAttributes,
   rustEnumDeclarations,
   rustIpcFieldExpectation,
   rustIpcTypeToExpectedTs,
@@ -43,6 +44,7 @@ import {
   typescriptInterfaceFields,
   typescriptStringUnionValues,
   typescriptTypeAliases,
+  validateSharedIpcFieldSerde,
 } from './model-contract-rules.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -2856,7 +2858,13 @@ for (const file of coreIpcFiles) {
     if (/rename_all\s*=\s*"camelCase"/.test(attributes)) {
       add(file, `meridian_core::ipc DTO ${name} 必须使用 Rust snake_case，禁止 rename_all = "camelCase"`)
     }
-    if (name !== 'RequiredNullable' && /\bDeserialize\b/.test(attributes)) {
+    const structSerde = parseRustSerdeFieldAttributes(attributes)
+    if (structSerde.hasDefault) {
+      add(file, `共享 IPC 结构体 ${name} 禁止使用结构体级 #[serde(default)]（会允许缺键）`)
+    }
+    const structDerivesSerialize = /\bSerialize\b/.test(attributes)
+    const structDerivesDeserialize = /\bDeserialize\b/.test(attributes)
+    if (name !== 'RequiredNullable' && structDerivesDeserialize) {
       if (!name.endsWith('Request') && !name.endsWith('Response')) {
         add(file, `公开 IPC DTO ${name} 必须以 Request 或 Response 结尾`)
       }
@@ -2867,12 +2875,19 @@ for (const file of coreIpcFiles) {
     const fieldDecls = rustStructFieldDeclarations(prodWithLiterals, name)
     if (fieldDecls == null) continue
     const isRequest = name.endsWith('Request')
+    const serdeInvalidFields = new Set()
     for (const [field, fDecl] of fieldDecls) {
       const { type } = fDecl
       const qualified = `${name}.${field}`
       if (EXPLICIT_CORE_IPC_MONEY_FIELDS.has(qualified)) seenExplicitCoreIpcMoneyFields.add(qualified)
-      if (fDecl.hasFieldRename) {
-        add(file, `共享 IPC 字段 ${qualified} 使用了 serde(rename)，当前守卫不支持`)
+      const serdeProblems = validateSharedIpcFieldSerde(qualified, fDecl, {
+        isRequest,
+        structDerivesSerialize,
+        structDerivesDeserialize,
+      })
+      if (serdeProblems.length > 0) {
+        serdeInvalidFields.add(field)
+        for (const msg of serdeProblems) add(file, msg)
       }
       if (hasForbiddenChannelIdentifier(field)) {
         add(file, `开源 meridian_core::ipc 禁止包含闭源渠道字段 ${qualified}`)
@@ -2913,12 +2928,12 @@ for (const file of coreIpcFiles) {
           if (tsDecl == null) continue
           const expected = rustIpcFieldExpectation(fDecl.type, {
             isRequest,
-            hasRequiredNullableAttr: fDecl.hasRequiredNullableAttr,
-            hasDoubleOptionAttr: fDecl.hasDoubleOptionAttr,
-            hasPatchNullableAttr: fDecl.hasPatchNullableAttr,
+            serde: fDecl.serde,
           })
           if (expected == null) {
-            add(file, `无法将共享 IPC 字段 ${name}.${field} 的 Rust 类型 ${fDecl.type} 映射到精确 TS 类型`)
+            if (!serdeInvalidFields.has(field)) {
+              add(file, `无法将共享 IPC 字段 ${name}.${field} 的 Rust 类型 ${fDecl.type} 映射到精确 TS 类型`)
+            }
             continue
           }
           if (!expected.optional && tsDecl.optional) {

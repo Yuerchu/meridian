@@ -9,6 +9,7 @@ import {
   hasForbiddenChannelIdentifier,
   isBooleanField,
   isMoneyLeafField,
+  parseRustSerdeFieldAttributes,
   rustEnumDeclarations,
   rustIpcFieldExpectation,
   rustIpcTypeToExpectedTs,
@@ -30,6 +31,7 @@ import {
   typescriptInterfaceFields,
   typescriptStringUnionValues,
   typescriptTypeAliases,
+  validateSharedIpcFieldSerde,
 } from './model-contract-rules.mjs'
 
 test('extracts Rust fields without truncating nested generic types', () => {
@@ -523,11 +525,18 @@ test('handles Fable minors: leading-pipe TS unions, :: paths, field serde(rename
     type: 'string',
     nullable: false,
   })
-  assert.deepEqual(rustIpcFieldExpectation('Option<Option<String>>', { isRequest: true, hasDoubleOptionAttr: true }), {
-    optional: true,
-    type: 'string | null',
-    nullable: true,
-  })
+  assert.deepEqual(
+    rustIpcFieldExpectation('Option<Option<String>>', {
+      isRequest: true,
+      hasDefault: true,
+      hasDoubleOptionAttr: true,
+    }),
+    {
+      optional: true,
+      type: 'string | null',
+      nullable: true,
+    },
+  )
 
   // Minor 1: field serde(rename) and data-carrying enum variants are explicitly flagged.
   const renamedStruct = rustStructFieldDeclarations(
@@ -556,4 +565,200 @@ test('handles Fable minors: leading-pipe TS unions, :: paths, field serde(rename
       ['Struct', true],
     ],
   )
+})
+
+test('fails closed on shared IPC serde invariants (R1 three-state, R2 default on required-null, R3 all rename forms, R4 response skip)', () => {
+  // R1: Option<Option<T>> and Option<RequiredNullable<T>> require BOTH exact type shape AND serde attributes.
+  const doubleOptValid = rustStructFieldDeclarations(
+    `
+    pub struct UpdateRequest {
+      #[serde(default, deserialize_with = "double_option")]
+      pub provider_id: Option<Option<String>>,
+      pub bare_nested: Option<Option<String>>,
+      #[serde(deserialize_with = "double_option")]
+      pub missing_default: Option<Option<String>>,
+      #[serde(default)]
+      pub missing_deser: Option<Option<String>>,
+      #[serde(default, deserialize_with = "double_option")]
+      pub wrong_shape: Option<String>,
+    }
+    `,
+    'UpdateRequest',
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('UpdateRequest.provider_id', doubleOptValid.get('provider_id'), { isRequest: true }),
+    [],
+  )
+  assert.deepEqual(
+    rustIpcFieldExpectation('Option<Option<String>>', {
+      isRequest: true,
+      serde: doubleOptValid.get('provider_id').serde,
+    }),
+    { optional: true, type: 'string | null', nullable: true },
+  )
+  for (const badField of ['bare_nested', 'missing_default', 'missing_deser', 'wrong_shape']) {
+    const decl = doubleOptValid.get(badField)
+    assert.ok(
+      validateSharedIpcFieldSerde(`UpdateRequest.${badField}`, decl, { isRequest: true }).length > 0,
+      `${badField} must fail validation`,
+    )
+    assert.equal(
+      rustIpcFieldExpectation(decl.type, { isRequest: true, serde: decl.serde }),
+      null,
+      `${badField} expectation must fail closed`,
+    )
+  }
+
+  const patchNullStruct = rustStructFieldDeclarations(
+    `
+    pub struct PatchRequest {
+      #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "patch_nullable")]
+      pub label: Option<RequiredNullable<String>>,
+      pub bare_patch: Option<RequiredNullable<String>>,
+      #[serde(deserialize_with = "patch_nullable")]
+      pub missing_default: Option<RequiredNullable<String>>,
+      #[serde(default, deserialize_with = "patch_nullable")]
+      pub missing_skip_ser: Option<RequiredNullable<String>>,
+      #[serde(default, deserialize_with = "patch_nullable")]
+      pub wrong_patch_shape: Option<String>,
+    }
+    `,
+    'PatchRequest',
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('PatchRequest.label', patchNullStruct.get('label'), {
+      isRequest: true,
+      structDerivesSerialize: true,
+    }),
+    [],
+  )
+  assert.deepEqual(
+    rustIpcFieldExpectation('Option<RequiredNullable<String>>', {
+      isRequest: true,
+      serde: patchNullStruct.get('label').serde,
+    }),
+    { optional: true, type: 'string | null', nullable: true },
+  )
+  for (const badField of ['bare_patch', 'missing_default', 'wrong_patch_shape']) {
+    const decl = patchNullStruct.get(badField)
+    assert.ok(
+      validateSharedIpcFieldSerde(`PatchRequest.${badField}`, decl, { isRequest: true, structDerivesSerialize: false })
+        .length > 0,
+      `${badField} must fail validation`,
+    )
+    assert.equal(
+      rustIpcFieldExpectation(decl.type, { isRequest: true, serde: decl.serde }),
+      null,
+      `${badField} expectation must fail closed`,
+    )
+  }
+  assert.ok(
+    validateSharedIpcFieldSerde('PatchRequest.missing_skip_ser', patchNullStruct.get('missing_skip_ser'), {
+      isRequest: true,
+      structDerivesSerialize: true,
+    }).some((m) => m.includes('skip_serializing_if')),
+  )
+
+  // R2: required-nullable and required fields reject #[serde(default)] (both inline and split attrs).
+  const reqNullStruct = rustStructFieldDeclarations(
+    `
+    pub struct BindingRequest {
+      #[serde(deserialize_with = "deserialize_required_nullable")]
+      pub good_anchor: Option<String>,
+      #[serde(default, deserialize_with = "deserialize_required_nullable")]
+      pub bad_inline_default: Option<String>,
+      #[serde(default)]
+      #[serde(deserialize_with = "deserialize_required_nullable")]
+      pub bad_split_default: Option<String>,
+      #[serde(default)]
+      pub bad_req_null_wrapper: RequiredNullable<String>,
+      #[serde(default = "default_name")]
+      pub bad_plain_default: String,
+    }
+    `,
+    'BindingRequest',
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('BindingRequest.good_anchor', reqNullStruct.get('good_anchor'), { isRequest: true }),
+    [],
+  )
+  for (const badField of ['bad_inline_default', 'bad_split_default', 'bad_req_null_wrapper', 'bad_plain_default']) {
+    const decl = reqNullStruct.get(badField)
+    assert.ok(
+      validateSharedIpcFieldSerde(`BindingRequest.${badField}`, decl, { isRequest: true }).some((m) =>
+        m.includes('serde(default)'),
+      ),
+      `${badField} must reject serde(default)`,
+    )
+    assert.equal(
+      rustIpcFieldExpectation(decl.type, { isRequest: true, serde: decl.serde }),
+      null,
+      `${badField} expectation must fail closed`,
+    )
+  }
+
+  // R3: all serde(rename ...) forms are detected (rename =, deserialize, serialize, bidirectional).
+  for (const attr of [
+    '#[serde(rename = "label")]',
+    '#[serde(rename(deserialize = "label"))]',
+    '#[serde(rename(serialize = "label"))]',
+    '#[serde(rename(serialize = "out_label", deserialize = "in_label"))]',
+    '#[serde(default, rename(deserialize = "label"))]',
+  ]) {
+    const parsed = parseRustSerdeFieldAttributes(attr)
+    assert.equal(parsed.hasFieldRename, true, `${attr} must set hasFieldRename`)
+  }
+  const renameForms = rustStructFieldDeclarations(
+    `
+    pub struct CreateRequest {
+      #[serde(rename(deserialize = "label"))]
+      pub name: String,
+      #[serde(rename(serialize = "s", deserialize = "d"))]
+      pub title: String,
+    }
+    `,
+    'CreateRequest',
+  )
+  assert.ok(
+    validateSharedIpcFieldSerde('CreateRequest.name', renameForms.get('name'), { isRequest: true }).some((m) =>
+      m.includes('serde(rename)'),
+    ),
+  )
+  assert.ok(
+    validateSharedIpcFieldSerde('CreateRequest.title', renameForms.get('title'), { isRequest: true }).some((m) =>
+      m.includes('serde(rename)'),
+    ),
+  )
+
+  // R4: required response fields reject skip_serializing_if, skip_serializing, and skip.
+  const respStruct = rustStructFieldDeclarations(
+    `
+    pub struct SampleInfoResponse {
+      pub ok_nullable: Option<String>,
+      #[serde(skip_serializing_if = "Option::is_none")]
+      pub bad_skip_if: Option<String>,
+      #[serde(skip_serializing)]
+      pub bad_skip_ser: Option<String>,
+      #[serde(skip)]
+      pub bad_skip: Option<String>,
+    }
+    `,
+    'SampleInfoResponse',
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('SampleInfoResponse.ok_nullable', respStruct.get('ok_nullable'), { isRequest: false }),
+    [],
+  )
+  for (const [field, expectedText] of [
+    ['bad_skip_if', 'skip_serializing_if'],
+    ['bad_skip_ser', 'skip_serializing'],
+    ['bad_skip', 'serde(skip)'],
+  ]) {
+    assert.ok(
+      validateSharedIpcFieldSerde(`SampleInfoResponse.${field}`, respStruct.get(field), { isRequest: false }).some(
+        (m) => m.includes(expectedText),
+      ),
+      `${field} must reject ${expectedText}`,
+    )
+  }
 })

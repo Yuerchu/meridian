@@ -115,6 +115,101 @@ function stripRustComments(source) {
   return out
 }
 
+function serdeFnMatches(fnPath, name) {
+  if (typeof fnPath !== 'string') return false
+  return new RegExp(`^(?:::)?(?:\\w+::)*${name}$`).test(fnPath.trim())
+}
+
+/**
+ * Parse every `#[serde(...)]` attribute on a Rust struct or field into
+ * structured flags (quote- and paren-aware, supporting multiple `#[serde(...)]`
+ * attributes on the same item).
+ */
+export function parseRustSerdeFieldAttributes(attributes) {
+  const result = {
+    hasDefault: false,
+    hasFieldRename: false,
+    hasAlias: false,
+    hasSkip: false,
+    hasSkipSerializing: false,
+    hasSkipSerializingIf: false,
+    skipSerializingIf: null,
+    hasSkipDeserializing: false,
+    deserializeWith: null,
+    isDoubleOptionDeserializer: false,
+    isPatchNullableDeserializer: false,
+    isRequiredNullableDeserializer: false,
+    hasWith: false,
+    hasFlatten: false,
+  }
+  if (!attributes) return result
+
+  const clean = stripRustComments(attributes)
+  const serdePattern = /#\s*\[\s*serde\s*\(/g
+  let match
+  while ((match = serdePattern.exec(clean)) != null) {
+    let depth = 1
+    let inStr = false
+    let i = match.index + match[0].length
+    const start = i
+    while (i < clean.length && depth > 0) {
+      const ch = clean[i]
+      if (inStr) {
+        if (ch === '\\') i += 2
+        else {
+          if (ch === '"') inStr = false
+          i += 1
+        }
+        continue
+      }
+      if (ch === '"') {
+        inStr = true
+        i += 1
+        continue
+      }
+      if (ch === '(') depth += 1
+      else if (ch === ')') depth -= 1
+      i += 1
+    }
+    if (depth !== 0) continue
+    const inner = clean.slice(start, i - 1)
+    for (const rawItem of splitTopLevelType(inner, ',')) {
+      const item = rawItem.trim()
+      if (!item) continue
+      if (/^default(?:\s*=[\s\S]*)?$/.test(item)) {
+        result.hasDefault = true
+      } else if (/^rename(?:\s*=|\s*\()/.test(item)) {
+        result.hasFieldRename = true
+      } else if (/^alias\s*=/.test(item)) {
+        result.hasAlias = true
+      } else if (/^skip$/.test(item)) {
+        result.hasSkip = true
+      } else if (/^skip_serializing$/.test(item)) {
+        result.hasSkipSerializing = true
+      } else if (/^skip_serializing_if\s*=/.test(item)) {
+        result.hasSkipSerializingIf = true
+        const val = item.match(/^skip_serializing_if\s*=\s*"([^"]*)"$/)
+        if (val) result.skipSerializingIf = val[1].trim()
+      } else if (/^skip_deserializing$/.test(item)) {
+        result.hasSkipDeserializing = true
+      } else if (/^deserialize_with\s*=/.test(item)) {
+        const val = item.match(/^deserialize_with\s*=\s*"([^"]*)"$/)
+        if (val) result.deserializeWith = val[1].trim()
+      } else if (/^with\s*=/.test(item)) {
+        result.hasWith = true
+      } else if (/^flatten$/.test(item)) {
+        result.hasFlatten = true
+      }
+    }
+    serdePattern.lastIndex = i
+  }
+
+  result.isDoubleOptionDeserializer = serdeFnMatches(result.deserializeWith, 'double_option')
+  result.isPatchNullableDeserializer = serdeFnMatches(result.deserializeWith, 'patch_nullable')
+  result.isRequiredNullableDeserializer = serdeFnMatches(result.deserializeWith, 'deserialize_required_nullable')
+  return result
+}
+
 export function rustStructFieldDeclarations(source, name) {
   const body = rustStructBody(source, name)
   if (body == null) return null
@@ -128,20 +223,20 @@ export function rustStructFieldDeclarations(source, name) {
       while (idx < item.length && /\s/.test(item[idx])) idx += 1
       if (item[idx] === '#' && item[idx + 1] === '[') {
         let depth = 0
-        let quote = null
+        let inStr = false
         let j = idx + 1
         while (j < item.length) {
           const ch = item[j]
-          if (quote != null) {
+          if (inStr) {
             if (ch === '\\') j += 2
             else {
-              if (ch === quote) quote = null
+              if (ch === '"') inStr = false
               j += 1
             }
             continue
           }
-          if (ch === '"' || ch === "'") {
-            quote = ch
+          if (ch === '"') {
+            inStr = true
             j += 1
             continue
           }
@@ -166,13 +261,16 @@ export function rustStructFieldDeclarations(source, name) {
     if (!fm) continue
     const fieldName = fm[1]
     const fieldType = fm[2].replace(/\s+/g, ' ').trim()
+    const serde = parseRustSerdeFieldAttributes(attributes)
     fields.set(fieldName, {
       attributes,
       type: fieldType,
-      hasFieldRename: /#\[serde\([^\]]*\brename\s*=/.test(attributes),
-      hasRequiredNullableAttr: /deserialize_required_nullable/.test(attributes),
-      hasDoubleOptionAttr: /double_option/.test(attributes),
-      hasPatchNullableAttr: /patch_nullable/.test(attributes),
+      serde,
+      hasDefault: serde.hasDefault,
+      hasFieldRename: serde.hasFieldRename,
+      hasRequiredNullableAttr: serde.isRequiredNullableDeserializer,
+      hasDoubleOptionAttr: serde.isDoubleOptionDeserializer,
+      hasPatchNullableAttr: serde.isPatchNullableDeserializer,
     })
   }
   return fields
@@ -407,20 +505,170 @@ export function stripRustModulePath(type) {
 }
 
 /**
+ * Validate field-level `#[serde(...)]` attributes against the Rust type shape
+ * for shared `meridian_core::ipc` structs. Fails closed on:
+ * - unsupported `rename` / `alias` / `flatten` / `with`
+ * - three-state `Option<Option<T>>` (`double_option`) or
+ *   `Option<RequiredNullable<T>>` (`patch_nullable`) missing `default` or
+ *   mismatched deserializer / type shape
+ * - required or required-nullable fields carrying `#[serde(default)]`
+ * - required / response fields carrying `skip`, `skip_serializing`, or
+ *   `skip_serializing_if`
+ */
+export function validateSharedIpcFieldSerde(
+  qualified,
+  fieldDecl,
+  { isRequest = false, structDerivesSerialize = !isRequest, structDerivesDeserialize = isRequest } = {},
+) {
+  const problems = []
+  const normalized = stripRustModulePath((fieldDecl.type ?? '').replace(/\s+/g, ' ').trim())
+  const serde = fieldDecl.serde ?? parseRustSerdeFieldAttributes(fieldDecl.attributes ?? '')
+
+  if (serde.hasFieldRename) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(rename)，当前守卫不支持`)
+  }
+  if (serde.hasAlias) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(alias)，当前守卫不支持`)
+  }
+  if (serde.hasFlatten) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(flatten)，当前守卫不支持`)
+  }
+  if (serde.hasWith) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(with)，当前守卫不支持`)
+  }
+
+  const optInner = unwrapRustGeneric(normalized, 'Option')
+  const normOptInner = optInner == null ? null : stripRustModulePath(optInner)
+  const isNestedOption = normOptInner != null && unwrapRustGeneric(normOptInner, 'Option') != null
+  const isOptionRequiredNullable = normOptInner != null && unwrapRustGeneric(normOptInner, 'RequiredNullable') != null
+  const isTopRequiredNullable = unwrapRustGeneric(normalized, 'RequiredNullable') != null
+
+  // R1: Three-state `Option<Option<T>>` / `double_option` requires BOTH exact type shape and serde attributes.
+  if (isNestedOption || serde.isDoubleOptionDeserializer) {
+    if (!isRequest) {
+      problems.push(`共享 IPC 字段 ${qualified} 是三态更新字段，不能用于响应结构`)
+    }
+    if (!isNestedOption) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用了 double_option，但 Rust 类型不是 Option<Option<T>>（当前为 ${fieldDecl.type}）`,
+      )
+    }
+    if (!serde.isDoubleOptionDeserializer) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<Option<T>> 三态类型，必须声明 deserialize_with = "double_option"`,
+      )
+    }
+    if (!serde.hasDefault) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<Option<T>> 三态类型，必须声明 #[serde(default, deserialize_with = "double_option")]`,
+      )
+    }
+  }
+
+  // R1: Three-state `Option<RequiredNullable<T>>` / `patch_nullable` requires BOTH exact type shape and serde attributes.
+  if (isOptionRequiredNullable || serde.isPatchNullableDeserializer) {
+    if (!isRequest) {
+      problems.push(`共享 IPC 字段 ${qualified} 是三态更新字段，不能用于响应结构`)
+    }
+    if (!isOptionRequiredNullable) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用了 patch_nullable，但 Rust 类型不是 Option<RequiredNullable<T>>（当前为 ${fieldDecl.type}）`,
+      )
+    }
+    if (!serde.isPatchNullableDeserializer) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<RequiredNullable<T>> 三态类型，必须声明 deserialize_with = "patch_nullable"`,
+      )
+    }
+    if (!serde.hasDefault) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<RequiredNullable<T>> 三态类型，必须声明 #[serde(default, ...)] 搭配 patch_nullable`,
+      )
+    }
+    if (
+      structDerivesSerialize &&
+      (!serde.hasSkipSerializingIf || !serdeFnMatches(serde.skipSerializingIf, 'is_none'))
+    ) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 patch_nullable 且可序列化，必须同时声明 skip_serializing_if = "Option::is_none"`,
+      )
+    }
+  }
+
+  // R2: Required-null and required fields must never allow omitted keys via `serde(default)`.
+  if (serde.isRequiredNullableDeserializer) {
+    if (optInner == null || isNestedOption || isOptionRequiredNullable) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用了 deserialize_required_nullable，但 Rust 类型不是单层 Option<T>（当前为 ${fieldDecl.type}）`,
+      )
+    }
+    if (serde.hasDefault) {
+      problems.push(`共享 IPC 字段 ${qualified} 是必填可空字段，禁止使用 serde(default)（会允许缺键）`)
+    }
+  } else if (isTopRequiredNullable && serde.hasDefault) {
+    problems.push(`共享 IPC 字段 ${qualified} 是必填可空字段，禁止使用 serde(default)（会允许缺键）`)
+  } else if (serde.hasDefault && !isNestedOption && !isOptionRequiredNullable && !(isRequest && optInner != null)) {
+    problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(default)（会允许缺键）`)
+  }
+
+  if ((isRequest || structDerivesDeserialize) && (serde.hasSkip || serde.hasSkipDeserializing)) {
+    problems.push(`共享 IPC 字段 ${qualified} 禁止使用 serde(skip / skip_deserializing)`)
+  }
+
+  // R4: Required response/serializable fields must never omit keys via skip / skip_serializing / skip_serializing_if.
+  const isOptionalRequestPatch =
+    isRequest &&
+    (isNestedOption || isOptionRequiredNullable || (optInner != null && !serde.isRequiredNullableDeserializer))
+  if (!isOptionalRequestPatch) {
+    if (serde.hasSkip) {
+      problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(skip)，必填键必须始终序列化`)
+    }
+    if (serde.hasSkipSerializing) {
+      problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(skip_serializing)，必填键必须始终序列化`)
+    }
+    if (serde.hasSkipSerializingIf) {
+      problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(skip_serializing_if)，必填键必须始终序列化`)
+    }
+  } else {
+    if (serde.hasSkip) {
+      problems.push(`共享 IPC 字段 ${qualified} 禁止使用 serde(skip)`)
+    }
+    if (serde.hasSkipSerializing) {
+      problems.push(`共享 IPC 字段 ${qualified} 禁止使用 serde(skip_serializing)`)
+    }
+    if (serde.hasSkipSerializingIf && !serdeFnMatches(serde.skipSerializingIf, 'is_none')) {
+      problems.push(
+        `共享 IPC 可选更新字段 ${qualified} 的 skip_serializing_if 只能使用 Option::is_none（当前为 ${serde.skipSerializingIf ?? 'unknown'}）`,
+      )
+    }
+  }
+
+  return problems
+}
+
+/**
  * Resolve a Rust shared-IPC struct field type (taking into account whether it
- * lives on a Request vs Response and whether it carries `double_option`,
- * `patch_nullable`, or `deserialize_required_nullable`) into its exact expected
- * TypeScript wire type and optionality.
+ * lives on a Request vs Response and its parsed serde attributes) into its
+ * exact expected TypeScript wire type and optionality. Fails closed (`null`)
+ * whenever three-state or required-nullable type shapes disagree with their
+ * required serde attributes.
  */
 export function rustIpcFieldExpectation(
   rustType,
   {
     isRequest = false,
+    hasDefault = false,
     hasRequiredNullableAttr = false,
     hasDoubleOptionAttr = false,
     hasPatchNullableAttr = false,
+    serde = null,
   } = {},
 ) {
+  const effectiveDefault = serde?.hasDefault ?? hasDefault
+  const effectiveReqNull = serde?.isRequiredNullableDeserializer ?? hasRequiredNullableAttr
+  const effectiveDoubleOpt = serde?.isDoubleOptionDeserializer ?? hasDoubleOptionAttr
+  const effectivePatchNull = serde?.isPatchNullableDeserializer ?? hasPatchNullableAttr
+
   const normalized = stripRustModulePath(rustType.replace(/\s+/g, ' ').trim())
   if (!normalized) return null
 
@@ -428,29 +676,41 @@ export function rustIpcFieldExpectation(
   if (optInner != null) {
     const normInner = stripRustModulePath(optInner)
     const reqNullInside = unwrapRustGeneric(normInner, 'RequiredNullable')
-    if (reqNullInside != null || hasPatchNullableAttr) {
-      const mapped = rustIpcTypeToExpectedTs(reqNullInside ?? normInner)
+    if (reqNullInside != null || effectivePatchNull) {
+      if (!isRequest || reqNullInside == null || !effectivePatchNull || !effectiveDefault) return null
+      const mapped = rustIpcTypeToExpectedTs(reqNullInside)
       return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
     }
     const nestedOpt = unwrapRustGeneric(normInner, 'Option')
-    if (nestedOpt != null || hasDoubleOptionAttr) {
-      const mapped = rustIpcTypeToExpectedTs(nestedOpt ?? normInner)
+    if (nestedOpt != null || effectiveDoubleOpt) {
+      if (!isRequest || nestedOpt == null || !effectiveDoubleOpt || !effectiveDefault) return null
+      const mapped = rustIpcTypeToExpectedTs(nestedOpt)
       return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
     }
-    if (isRequest && !hasRequiredNullableAttr) {
+    if (effectiveReqNull) {
+      if (effectiveDefault) return null
+      const mapped = rustIpcTypeToExpectedTs(normInner)
+      return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
+    }
+    if (isRequest) {
       const mapped = rustIpcTypeToExpectedTs(normInner)
       return mapped == null ? null : { optional: true, type: mapped, nullable: false }
     }
+    if (effectiveDefault) return null
     const mapped = rustIpcTypeToExpectedTs(normInner)
     return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
   }
 
+  if (effectiveDoubleOpt || effectivePatchNull || effectiveReqNull) return null
+
   const reqNullInner = unwrapRustGeneric(normalized, 'RequiredNullable')
   if (reqNullInner != null) {
+    if (effectiveDefault) return null
     const mapped = rustIpcTypeToExpectedTs(reqNullInner)
     return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
   }
 
+  if (effectiveDefault) return null
   const mapped = rustIpcTypeToExpectedTs(normalized)
   return mapped == null ? null : { optional: false, type: mapped, nullable: false }
 }
