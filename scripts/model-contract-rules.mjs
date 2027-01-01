@@ -128,6 +128,8 @@ function serdeFnMatches(fnPath, name) {
 export function parseRustSerdeFieldAttributes(attributes) {
   const result = {
     hasDefault: false,
+    hasBareDefault: false,
+    hasCustomDefault: false,
     hasFieldRename: false,
     hasAlias: false,
     hasSkip: false,
@@ -176,7 +178,11 @@ export function parseRustSerdeFieldAttributes(attributes) {
     for (const rawItem of splitTopLevelType(inner, ',')) {
       const item = rawItem.trim()
       if (!item) continue
-      if (/^default(?:\s*=[\s\S]*)?$/.test(item)) {
+      if (/^default$/.test(item)) {
+        result.hasBareDefault = true
+        result.hasDefault = true
+      } else if (/^default\s*=[\s\S]*$/.test(item)) {
+        result.hasCustomDefault = true
         result.hasDefault = true
       } else if (/^rename(?:\s*=|\s*\()/.test(item)) {
         result.hasFieldRename = true
@@ -543,7 +549,9 @@ export function validateSharedIpcFieldSerde(
   const isOptionRequiredNullable = normOptInner != null && unwrapRustGeneric(normOptInner, 'RequiredNullable') != null
   const isTopRequiredNullable = unwrapRustGeneric(normalized, 'RequiredNullable') != null
 
-  // R1: Three-state `Option<Option<T>>` / `double_option` requires BOTH exact type shape and serde attributes.
+  // R1 / R5 / R6: Three-state `Option<Option<T>>` / `double_option` requires BOTH exact type shape,
+  // bare `#[serde(default)]` (never custom `default = "..."`), and `skip_serializing_if = "Option::is_none"`
+  // whenever the struct derives `Serialize`.
   if (isNestedOption || serde.isDoubleOptionDeserializer) {
     if (!isRequest) {
       problems.push(`共享 IPC 字段 ${qualified} 是三态更新字段，不能用于响应结构`)
@@ -558,14 +566,28 @@ export function validateSharedIpcFieldSerde(
         `共享 IPC 字段 ${qualified} 使用 Option<Option<T>> 三态类型，必须声明 deserialize_with = "double_option"`,
       )
     }
-    if (!serde.hasDefault) {
+    if (serde.hasCustomDefault) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<Option<T>> 三态类型，只允许裸 #[serde(default)]，禁止自定义 default = "..."`,
+      )
+    } else if (!serde.hasBareDefault) {
       problems.push(
         `共享 IPC 字段 ${qualified} 使用 Option<Option<T>> 三态类型，必须声明 #[serde(default, deserialize_with = "double_option")]`,
       )
     }
+    if (
+      structDerivesSerialize &&
+      (!serde.hasSkipSerializingIf || !serdeFnMatches(serde.skipSerializingIf, 'is_none'))
+    ) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 double_option 且可序列化，必须同时声明 skip_serializing_if = "Option::is_none"`,
+      )
+    }
   }
 
-  // R1: Three-state `Option<RequiredNullable<T>>` / `patch_nullable` requires BOTH exact type shape and serde attributes.
+  // R1 / R5: Three-state `Option<RequiredNullable<T>>` / `patch_nullable` requires BOTH exact type shape,
+  // bare `#[serde(default)]` (never custom `default = "..."`), and `skip_serializing_if = "Option::is_none"`
+  // when serializable.
   if (isOptionRequiredNullable || serde.isPatchNullableDeserializer) {
     if (!isRequest) {
       problems.push(`共享 IPC 字段 ${qualified} 是三态更新字段，不能用于响应结构`)
@@ -580,7 +602,11 @@ export function validateSharedIpcFieldSerde(
         `共享 IPC 字段 ${qualified} 使用 Option<RequiredNullable<T>> 三态类型，必须声明 deserialize_with = "patch_nullable"`,
       )
     }
-    if (!serde.hasDefault) {
+    if (serde.hasCustomDefault) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用 Option<RequiredNullable<T>> 三态类型，只允许裸 #[serde(default)]，禁止自定义 default = "..."`,
+      )
+    } else if (!serde.hasBareDefault) {
       problems.push(
         `共享 IPC 字段 ${qualified} 使用 Option<RequiredNullable<T>> 三态类型，必须声明 #[serde(default, ...)] 搭配 patch_nullable`,
       )
@@ -595,7 +621,8 @@ export function validateSharedIpcFieldSerde(
     }
   }
 
-  // R2: Required-null and required fields must never allow omitted keys via `serde(default)`.
+  // R2 / R5: Required-null and required fields must never allow omitted keys via `serde(default)`,
+  // and custom `default = "..."` is rejected on all shared IPC fields.
   if (serde.isRequiredNullableDeserializer) {
     if (optInner == null || isNestedOption || isOptionRequiredNullable) {
       problems.push(
@@ -609,6 +636,23 @@ export function validateSharedIpcFieldSerde(
     problems.push(`共享 IPC 字段 ${qualified} 是必填可空字段，禁止使用 serde(default)（会允许缺键）`)
   } else if (serde.hasDefault && !isNestedOption && !isOptionRequiredNullable && !(isRequest && optInner != null)) {
     problems.push(`共享 IPC 必填字段 ${qualified} 禁止使用 serde(default)（会允许缺键）`)
+  } else if (serde.hasCustomDefault && !isNestedOption && !isOptionRequiredNullable) {
+    problems.push(`共享 IPC 字段 ${qualified} 禁止使用自定义 serde(default = "...")`)
+  }
+
+  // R7: Shared Response structs that also derive `Deserialize` must annotate single-layer
+  // `Option<T>` fields with `deserialize_required_nullable` so omitted keys are rejected.
+  if (
+    !isRequest &&
+    structDerivesDeserialize &&
+    optInner != null &&
+    !isNestedOption &&
+    !isOptionRequiredNullable &&
+    !serde.isRequiredNullableDeserializer
+  ) {
+    problems.push(
+      `共享 IPC 可反序列化响应字段 ${qualified} 使用 Option<T> 对应必填可空键，必须声明 #[serde(deserialize_with = "deserialize_required_nullable")]`,
+    )
   }
 
   if ((isRequest || structDerivesDeserialize) && (serde.hasSkip || serde.hasSkipDeserializing)) {
@@ -657,17 +701,28 @@ export function rustIpcFieldExpectation(
   rustType,
   {
     isRequest = false,
+    structDerivesSerialize = !isRequest,
+    structDerivesDeserialize = isRequest,
     hasDefault = false,
+    hasBareDefault = hasDefault,
+    hasCustomDefault = false,
     hasRequiredNullableAttr = false,
     hasDoubleOptionAttr = false,
     hasPatchNullableAttr = false,
     serde = null,
   } = {},
 ) {
-  const effectiveDefault = serde?.hasDefault ?? hasDefault
+  const effectiveDefault = serde?.hasDefault ?? (hasBareDefault || hasCustomDefault)
+  const effectiveBareDefault =
+    serde != null ? serde.hasBareDefault && !serde.hasCustomDefault : hasBareDefault && !hasCustomDefault
+  const effectiveCustomDefault = serde?.hasCustomDefault ?? hasCustomDefault
+  const effectiveSkipIsNone =
+    serde != null ? serde.hasSkipSerializingIf && serdeFnMatches(serde.skipSerializingIf, 'is_none') : false
   const effectiveReqNull = serde?.isRequiredNullableDeserializer ?? hasRequiredNullableAttr
   const effectiveDoubleOpt = serde?.isDoubleOptionDeserializer ?? hasDoubleOptionAttr
   const effectivePatchNull = serde?.isPatchNullableDeserializer ?? hasPatchNullableAttr
+
+  if (effectiveCustomDefault) return null
 
   const normalized = stripRustModulePath(rustType.replace(/\s+/g, ' ').trim())
   if (!normalized) return null
@@ -677,13 +732,15 @@ export function rustIpcFieldExpectation(
     const normInner = stripRustModulePath(optInner)
     const reqNullInside = unwrapRustGeneric(normInner, 'RequiredNullable')
     if (reqNullInside != null || effectivePatchNull) {
-      if (!isRequest || reqNullInside == null || !effectivePatchNull || !effectiveDefault) return null
+      if (!isRequest || reqNullInside == null || !effectivePatchNull || !effectiveBareDefault) return null
+      if (structDerivesSerialize && !effectiveSkipIsNone) return null
       const mapped = rustIpcTypeToExpectedTs(reqNullInside)
       return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
     }
     const nestedOpt = unwrapRustGeneric(normInner, 'Option')
     if (nestedOpt != null || effectiveDoubleOpt) {
-      if (!isRequest || nestedOpt == null || !effectiveDoubleOpt || !effectiveDefault) return null
+      if (!isRequest || nestedOpt == null || !effectiveDoubleOpt || !effectiveBareDefault) return null
+      if (structDerivesSerialize && !effectiveSkipIsNone) return null
       const mapped = rustIpcTypeToExpectedTs(nestedOpt)
       return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
     }
@@ -696,7 +753,7 @@ export function rustIpcFieldExpectation(
       const mapped = rustIpcTypeToExpectedTs(normInner)
       return mapped == null ? null : { optional: true, type: mapped, nullable: false }
     }
-    if (effectiveDefault) return null
+    if (effectiveDefault || structDerivesDeserialize) return null
     const mapped = rustIpcTypeToExpectedTs(normInner)
     return mapped == null ? null : { optional: false, type: `${mapped} | null`, nullable: true }
   }

@@ -762,3 +762,152 @@ test('fails closed on shared IPC serde invariants (R1 three-state, R2 default on
     )
   }
 })
+
+test('fails closed on R5 custom default, R6 serializable double_option, and R7 deserializable response Option<T>', () => {
+  // R5: distinguish bare `default` from custom `default = "fn"`; three-state fields only accept bare `default`.
+  const bareParsed = parseRustSerdeFieldAttributes('#[serde(default, deserialize_with = "double_option")]')
+  assert.equal(bareParsed.hasBareDefault, true)
+  assert.equal(bareParsed.hasCustomDefault, false)
+
+  const customParsed = parseRustSerdeFieldAttributes(
+    '#[serde(default = "clear_provider", deserialize_with = "double_option")]',
+  )
+  assert.equal(customParsed.hasBareDefault, false)
+  assert.equal(customParsed.hasCustomDefault, true)
+  assert.equal(customParsed.hasDefault, true)
+
+  const customThreeState = rustStructFieldDeclarations(
+    `
+    pub struct CustomDefaultRequest {
+      #[serde(default = "clear_provider", deserialize_with = "double_option")]
+      pub provider_id: Option<Option<String>>,
+      #[serde(default = "clear_label", skip_serializing_if = "Option::is_none", deserialize_with = "patch_nullable")]
+      pub label: Option<RequiredNullable<String>>,
+      #[serde(default = "fallback_name")]
+      pub name: Option<String>,
+    }
+    `,
+    'CustomDefaultRequest',
+  )
+  for (const field of ['provider_id', 'label', 'name']) {
+    const decl = customThreeState.get(field)
+    assert.ok(
+      validateSharedIpcFieldSerde(`CustomDefaultRequest.${field}`, decl, { isRequest: true }).some((m) =>
+        m.includes('default = "..."'),
+      ),
+      `${field} must reject custom default function`,
+    )
+    assert.equal(
+      rustIpcFieldExpectation(decl.type, { isRequest: true, serde: decl.serde }),
+      null,
+      `${field} expectation must fail closed on custom default`,
+    )
+  }
+
+  // R6: double_option on a Serialize-deriving struct requires skip_serializing_if = "Option::is_none";
+  // Deserialize-only structs do not require it.
+  const doubleOptSer = rustStructFieldDeclarations(
+    `
+    pub struct SerializableUpdateRequest {
+      #[serde(default, deserialize_with = "double_option")]
+      pub missing_skip: Option<Option<String>>,
+      #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "double_option")]
+      pub with_skip: Option<Option<String>>,
+    }
+    `,
+    'SerializableUpdateRequest',
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('SerializableUpdateRequest.missing_skip', doubleOptSer.get('missing_skip'), {
+      isRequest: true,
+      structDerivesSerialize: false,
+      structDerivesDeserialize: true,
+    }),
+    [],
+  )
+  assert.ok(
+    validateSharedIpcFieldSerde('SerializableUpdateRequest.missing_skip', doubleOptSer.get('missing_skip'), {
+      isRequest: true,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: true,
+    }).some((m) => m.includes('skip_serializing_if = "Option::is_none"')),
+  )
+  assert.equal(
+    rustIpcFieldExpectation('Option<Option<String>>', {
+      isRequest: true,
+      structDerivesSerialize: true,
+      serde: doubleOptSer.get('missing_skip').serde,
+    }),
+    null,
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('SerializableUpdateRequest.with_skip', doubleOptSer.get('with_skip'), {
+      isRequest: true,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: true,
+    }),
+    [],
+  )
+  assert.deepEqual(
+    rustIpcFieldExpectation('Option<Option<String>>', {
+      isRequest: true,
+      structDerivesSerialize: true,
+      serde: doubleOptSer.get('with_skip').serde,
+    }),
+    { optional: true, type: 'string | null', nullable: true },
+  )
+
+  // R7: Response structs deriving Deserialize require deserialize_required_nullable on Option<T>;
+  // Serialize-only Response structs do not.
+  const deserResp = rustStructFieldDeclarations(
+    `
+    pub struct DeviceInfoResponse {
+      pub revoked_at: Option<i64>,
+      #[serde(deserialize_with = "deserialize_required_nullable")]
+      pub last_seen_at: Option<i64>,
+    }
+    `,
+    'DeviceInfoResponse',
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('DeviceInfoResponse.revoked_at', deserResp.get('revoked_at'), {
+      isRequest: false,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: false,
+    }),
+    [],
+  )
+  assert.ok(
+    validateSharedIpcFieldSerde('DeviceInfoResponse.revoked_at', deserResp.get('revoked_at'), {
+      isRequest: false,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: true,
+    }).some((m) => m.includes('deserialize_required_nullable')),
+  )
+  assert.equal(
+    rustIpcFieldExpectation('Option<i64>', {
+      isRequest: false,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: true,
+      serde: deserResp.get('revoked_at').serde,
+    }),
+    null,
+  )
+  assert.deepEqual(
+    validateSharedIpcFieldSerde('DeviceInfoResponse.last_seen_at', deserResp.get('last_seen_at'), {
+      isRequest: false,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: true,
+    }),
+    [],
+  )
+  assert.deepEqual(
+    rustIpcFieldExpectation('Option<i64>', {
+      isRequest: false,
+      structDerivesSerialize: true,
+      structDerivesDeserialize: true,
+      serde: deserResp.get('last_seen_at').serde,
+    }),
+    { optional: false, type: 'number | null', nullable: true },
+  )
+})

@@ -2928,6 +2928,8 @@ for (const file of coreIpcFiles) {
           if (tsDecl == null) continue
           const expected = rustIpcFieldExpectation(fDecl.type, {
             isRequest,
+            structDerivesSerialize,
+            structDerivesDeserialize,
             serde: fDecl.serde,
           })
           if (expected == null) {
