@@ -1903,7 +1903,7 @@ const media: Record<string, DemoHandler> = {
       remote_model_id: req.capability_domain === 'image_gen' ? 'gpt-image-1' : 'veo-3.1-generate-preview',
       protocol_id: req.capability_domain === 'image_gen' ? 'openai_images' : 'google_veo',
       prompt: req.prompt,
-      params_json: JSON.stringify({
+      params: {
         aspect_ratio: req.aspect_ratio,
         size: req.size,
         quality: req.quality,
@@ -1912,7 +1912,7 @@ const media: Record<string, DemoHandler> = {
         duration_seconds: req.duration_seconds,
         seed: req.seed,
         generate_audio: req.generate_audio,
-      }),
+      },
       status: 'succeeded',
       progress_pct: 100,
       upstream_job_id: null,

@@ -282,4 +282,68 @@ describe('invoke response schema', () => {
       ),
     ).toThrow('unknown field "future"')
   })
+
+  it('validates typed media generation params strictly and preserves full i64 seeds via canonical strings', () => {
+    const valid = {
+      id: 'gen-1',
+      capability_domain: 'image_gen',
+      logical_model_id: null,
+      deployment_id: null,
+      provider_id: null,
+      remote_model_id: 'gpt-image-1',
+      protocol_id: 'openai_images',
+      prompt: 'a cat',
+      params: {
+        aspect_ratio: '16:9',
+        size: null,
+        quality: null,
+        count: 2,
+        resolution: null,
+        duration_seconds: null,
+        seed: '42',
+        generate_audio: null,
+      },
+      status: 'succeeded',
+      progress_pct: 100,
+      upstream_job_id: null,
+      assets: [],
+      error_message: null,
+      conversation_id: null,
+      source: 'studio',
+      created_at: 1,
+      updated_at: 2,
+      completed_at: 2,
+    }
+    expect(() => validate('get_media_generation', valid)).not.toThrow()
+    expect(() => validate('get_media_generation', null)).not.toThrow()
+
+    // Full signed 64-bit integer range survives JSON.parse losslessly as canonical strings.
+    for (const seed of ['-9223372036854775808', '9223372036854775807', '9007199254740993', '42', '0', null]) {
+      const parsed = JSON.parse(JSON.stringify({ ...valid, params: { ...valid.params, seed } }))
+      expect(() => validate('get_media_generation', parsed)).not.toThrow()
+      expect(parsed.params.seed).toBe(seed)
+    }
+
+    // Raw JSON numbers (including > 2^53 where JSON.parse silently rounds) must be rejected.
+    for (const rawNumberJson of ['42', '9007199254740993', '9223372036854775807', '-9223372036854775808']) {
+      const wire = JSON.stringify(valid).replace('"seed":"42"', `"seed":${rawNumberJson}`)
+      const parsed = JSON.parse(wire)
+      expect(() => validate('get_media_generation', parsed)).toThrow()
+    }
+
+    // Non-canonical and out-of-range i64 strings must be rejected.
+    for (const badSeed of ['01', '-0', '+42', ' 42', '42.0', '9223372036854775808', '-9223372036854775809']) {
+      expect(() => validate('get_media_generation', { ...valid, params: { ...valid.params, seed: badSeed } })).toThrow()
+    }
+
+    expect(() => validate('get_media_generation', { ...valid, params: '{' })).toThrow()
+    expect(() => validate('get_media_generation', { ...valid, params: { ...valid.params, count: 'wrong' } })).toThrow()
+    expect(() => validate('get_media_generation', { ...valid, params: { ...valid.params, extra: true } })).toThrow(
+      'unknown field "extra"',
+    )
+    const { seed: _seed, ...missingSeed } = valid.params
+    expect(() => validate('get_media_generation', { ...valid, params: missingSeed })).toThrow('seed must be present')
+    const { params: _params, ...legacyParamsJson } = valid
+    expect(() => validate('get_media_generation', { ...legacyParamsJson, params_json: '{}' })).toThrow()
+  })
 })

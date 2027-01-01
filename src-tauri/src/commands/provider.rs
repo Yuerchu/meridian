@@ -1,6 +1,7 @@
+use std::collections::BTreeMap;
+
 use crate::ServicesExt;
 use crate::commands::entity_response::{ProviderInfoResponse, ProviderListResponse};
-use crate::commands::model_config::RequiredNullable;
 use meridian_core::agent::{get_provider_api_key, provider_secret_name};
 use meridian_core::db;
 use meridian_core::db::entity::provider;
@@ -11,14 +12,18 @@ use meridian_core::db::sea::ops::{
     cached_model as cached_ops, conversation as conversation_ops, provider as provider_ops,
 };
 use meridian_core::db::types::SqlBool;
-use meridian_core::decimal::Decimal;
-use meridian_core::provider::registry::{
-    ApiFormat, CredentialKind, LocalInferenceBackend, ProviderType, TransportProfile,
-};
-use meridian_core::provider::{ServerToolKind, ThinkingStyle};
+use meridian_core::ipc::RequiredNullable;
+use meridian_core::ipc::provider::ProviderModelInfoResponse;
+use meridian_core::provider::registry::{ApiFormat, CredentialKind, ProviderType, TransportProfile};
 use meridian_core::secrets::{SecretName, SecretScope};
 use meridian_core::util::now_ms;
-use std::collections::BTreeMap;
+
+pub use meridian_core::ipc::provider::{
+    CodexAuthStatusResponse, ProviderBalanceInfoResponse, ProviderBalanceReadRequest, ProviderCapabilitiesInfoResponse,
+    ProviderCapabilitiesReadRequest, ProviderCatalogEntryListResponse, ProviderCreateRequest, ProviderDeleteRequest,
+    ProviderKeyTestRequest, ProviderKeyUpdateRequest, ProviderModelFetchPolicy, ProviderModelListRequest,
+    ProviderModelListResponse, ProviderUpdateRequest,
+};
 
 #[derive(Debug)]
 enum GuardedProviderMutation<T> {
@@ -89,177 +94,6 @@ fn finish_guarded_provider_mutation<T>(result: GuardedProviderMutation<T>) -> Re
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderCatalogWebsitesInfoResponse {
-    pub official: Option<String>,
-    pub api_key: Option<String>,
-    pub docs: Option<String>,
-    pub models: Option<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderCatalogAuthOptionInfoResponse {
-    pub id: String,
-    pub credential_kind: CredentialKind,
-    pub transport_profile: TransportProfile,
-    pub api_formats: Vec<ApiFormat>,
-    pub default_base_url: BTreeMap<String, String>,
-}
-
-impl TryFrom<&meridian_core::provider::catalog::AuthOption> for ProviderCatalogAuthOptionInfoResponse {
-    type Error = String;
-
-    fn try_from(value: &meridian_core::provider::catalog::AuthOption) -> Result<Self, Self::Error> {
-        let credential_kind = CredentialKind::parse(&value.credential_kind)?;
-        let transport_profile = TransportProfile::parse(&value.transport_profile)?;
-        let api_formats = value
-            .api_formats
-            .iter()
-            .map(|format| ApiFormat::parse(format))
-            .collect::<Result<Vec<_>, _>>()?;
-        let default_base_url = value
-            .default_base_url
-            .iter()
-            .map(|(format, url)| {
-                let format = ApiFormat::parse(format)?;
-                Ok((format.as_str().to_owned(), url.clone()))
-            })
-            .collect::<Result<BTreeMap<_, _>, String>>()?;
-        Ok(Self {
-            id: value.id.clone(),
-            credential_kind,
-            transport_profile,
-            api_formats,
-            default_base_url,
-        })
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderCatalogModelGroupInfoResponse {
-    pub family: String,
-    pub ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderCatalogConfigFieldOptionInfoResponse {
-    pub value: String,
-    pub label: String,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderCatalogConfigFieldInfoResponse {
-    pub key: String,
-    pub label: String,
-    pub kind: meridian_core::provider::ConfigFieldKind,
-    pub required: bool,
-    pub secret: bool,
-    pub default_value: Option<String>,
-    pub placeholder: Option<String>,
-    pub options: Vec<ProviderCatalogConfigFieldOptionInfoResponse>,
-    pub visible_when_protocol: Option<Vec<String>>,
-    pub visible_when_auth: Option<Vec<String>>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderCatalogEntryInfoResponse {
-    pub id: String,
-    pub provider_type: ProviderType,
-    pub name: String,
-    pub icon: String,
-    pub domains: Vec<meridian_core::provider::CapabilityDomain>,
-    pub balance: bool,
-    pub websites: ProviderCatalogWebsitesInfoResponse,
-    pub auth: Vec<ProviderCatalogAuthOptionInfoResponse>,
-    pub config_fields: Vec<ProviderCatalogConfigFieldInfoResponse>,
-    pub models: Vec<ProviderCatalogModelGroupInfoResponse>,
-}
-
-impl TryFrom<&meridian_core::provider::catalog::CatalogEntry> for ProviderCatalogEntryInfoResponse {
-    type Error = String;
-
-    fn try_from(value: &meridian_core::provider::catalog::CatalogEntry) -> Result<Self, Self::Error> {
-        Ok(Self {
-            id: value.id.clone(),
-            provider_type: ProviderType::parse(&value.provider_type)?,
-            name: value.name.clone(),
-            icon: value.icon.clone(),
-            domains: value.domains.clone(),
-            balance: value.balance,
-            websites: ProviderCatalogWebsitesInfoResponse {
-                official: value.websites.official.clone(),
-                api_key: value.websites.api_key.clone(),
-                docs: value.websites.docs.clone(),
-                models: value.websites.models.clone(),
-            },
-            auth: value
-                .auth
-                .iter()
-                .map(TryInto::try_into)
-                .collect::<Result<Vec<_>, _>>()?,
-            config_fields: value
-                .config_fields
-                .iter()
-                .map(|field| ProviderCatalogConfigFieldInfoResponse {
-                    key: field.key.clone(),
-                    label: field.label.clone(),
-                    kind: field.kind,
-                    required: field.required,
-                    secret: field.secret,
-                    default_value: field.default_value.clone(),
-                    placeholder: field.placeholder.clone(),
-                    options: field
-                        .options
-                        .iter()
-                        .map(|opt| ProviderCatalogConfigFieldOptionInfoResponse {
-                            value: opt.value.clone(),
-                            label: opt.label.clone(),
-                        })
-                        .collect(),
-                    visible_when_protocol: field.visible_when_protocol.clone(),
-                    visible_when_auth: field.visible_when_auth.clone(),
-                })
-                .collect(),
-            models: value
-                .models
-                .iter()
-                .map(|group| ProviderCatalogModelGroupInfoResponse {
-                    family: group.family.clone(),
-                    ids: group.ids.clone(),
-                })
-                .collect(),
-        })
-    }
-}
-
-pub type ProviderCatalogEntryListResponse = Vec<ProviderCatalogEntryInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderModelInfoResponse {
-    pub id: String,
-    pub name: String,
-    pub suggested_canonical_id: Option<String>,
-    pub suggested_protocol: Option<String>,
-    pub suggested_domain: meridian_core::provider::CapabilityDomain,
-}
-
-impl From<meridian_core::provider::models::ModelInfo> for ProviderModelInfoResponse {
-    fn from(value: meridian_core::provider::models::ModelInfo) -> Self {
-        let canonical = meridian_core::provider::canonical_models::canonicalize_model_id(&value.id);
-        let suggested_domain = canonical
-            .as_ref()
-            .map(meridian_core::provider::canonical_models::CanonicalModelMatch::capability_domain)
-            .unwrap_or(meridian_core::provider::CapabilityDomain::Chat);
-        Self {
-            id: value.id,
-            name: value.name,
-            suggested_canonical_id: canonical.as_ref().map(|m| m.canonical_id.clone()),
-            suggested_protocol: canonical.and_then(|m| m.canonical_protocols.first().cloned()),
-            suggested_domain,
-        }
-    }
-}
-
 fn catalog_models_for(catalog_id: Option<&str>) -> Vec<ProviderModelInfoResponse> {
     let Some(entry) = catalog_id.and_then(meridian_core::provider::catalog::find) else {
         return Vec::new();
@@ -300,266 +134,6 @@ fn merge_catalog_media_models(
         }
     }
     models
-}
-
-pub type ProviderModelListResponse = Vec<ProviderModelInfoResponse>;
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderBalanceAccountInfoResponse {
-    pub currency: String,
-    pub total_balance: Decimal,
-    pub granted_balance: Option<Decimal>,
-    pub topped_up_balance: Option<Decimal>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderBalanceInfoResponse {
-    pub is_available: bool,
-    pub accounts: Vec<ProviderBalanceAccountInfoResponse>,
-}
-
-impl From<meridian_core::provider::balance::ProviderBalance> for ProviderBalanceInfoResponse {
-    fn from(value: meridian_core::provider::balance::ProviderBalance) -> Self {
-        Self {
-            is_available: value.is_available,
-            accounts: value
-                .accounts
-                .into_iter()
-                .map(|account| ProviderBalanceAccountInfoResponse {
-                    currency: account.currency,
-                    total_balance: account.total_balance,
-                    granted_balance: account.granted_balance,
-                    topped_up_balance: account.topped_up_balance,
-                })
-                .collect(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ProviderCapabilityEffort {
-    Minimal,
-    Low,
-    Medium,
-    High,
-    Xhigh,
-    Max,
-}
-
-impl ProviderCapabilityEffort {
-    fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "minimal" => Ok(Self::Minimal),
-            "low" => Ok(Self::Low),
-            "medium" => Ok(Self::Medium),
-            "high" => Ok(Self::High),
-            "xhigh" => Ok(Self::Xhigh),
-            "max" => Ok(Self::Max),
-            _ => Err(format!("unknown provider capability effort `{value}`")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ProviderCapabilityVerbosity {
-    Low,
-    Medium,
-    High,
-}
-
-impl ProviderCapabilityVerbosity {
-    fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "low" => Ok(Self::Low),
-            "medium" => Ok(Self::Medium),
-            "high" => Ok(Self::High),
-            _ => Err(format!("unknown provider capability verbosity `{value}`")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderCapabilitiesInfoResponse {
-    pub supports_tools: bool,
-    pub supports_streaming_tools: bool,
-    pub supports_thinking: bool,
-    pub supports_thinking_off: bool,
-    pub readable_mime_types: Vec<meridian_core::files::ReadableMime>,
-    pub max_context_tokens: Option<u32>,
-    pub max_output_tokens: Option<u32>,
-    pub supports_temperature: bool,
-    pub supports_top_p: bool,
-    pub max_temperature: Option<f32>,
-    pub thinking_style: ThinkingStyle,
-    pub supported_efforts: Vec<ProviderCapabilityEffort>,
-    pub default_effort: Option<ProviderCapabilityEffort>,
-    pub supports_fast: bool,
-    pub fast_mode_headers: std::collections::BTreeMap<String, String>,
-    pub interleaved_reasoning_field: Option<meridian_core::provider::InterleavedReasoningField>,
-    pub supports_verbosity: bool,
-    pub default_verbosity: Option<ProviderCapabilityVerbosity>,
-    pub server_tools: Vec<ServerToolKind>,
-    pub supports_remote_compaction: bool,
-    pub responses_lite: bool,
-    pub supported_cache_ttls: Vec<meridian_core::provider::PromptCacheTtl>,
-    pub default_cache_ttl: Option<meridian_core::provider::PromptCacheTtl>,
-    pub default_cache_ttl_secs: Option<u32>,
-    pub deferred_tool_mode: meridian_core::provider::DeferredToolMode,
-    pub image_token_estimate: Option<u32>,
-    pub file_token_estimate: Option<u32>,
-}
-
-impl TryFrom<meridian_core::provider::ProviderCapabilities> for ProviderCapabilitiesInfoResponse {
-    type Error = String;
-
-    fn try_from(value: meridian_core::provider::ProviderCapabilities) -> Result<Self, Self::Error> {
-        Ok(Self {
-            supports_tools: value.supports_tools,
-            supports_streaming_tools: value.supports_streaming_tools,
-            supports_thinking: value.supports_thinking,
-            supports_thinking_off: value.supports_thinking_off,
-            readable_mime_types: value.readable_mime_types,
-            max_context_tokens: value.max_context_tokens,
-            max_output_tokens: value.max_output_tokens,
-            supports_temperature: value.supports_temperature,
-            supports_top_p: value.supports_top_p,
-            max_temperature: value.max_temperature,
-            thinking_style: value.thinking_style,
-            supported_efforts: value
-                .supported_efforts
-                .iter()
-                .map(|effort| ProviderCapabilityEffort::parse(effort))
-                .collect::<Result<Vec<_>, _>>()?,
-            default_effort: value
-                .default_effort
-                .as_deref()
-                .map(ProviderCapabilityEffort::parse)
-                .transpose()?,
-            supports_fast: value.supports_fast,
-            fast_mode_headers: value.fast_mode_headers,
-            interleaved_reasoning_field: value.interleaved_reasoning_field,
-            supports_verbosity: value.supports_verbosity,
-            default_verbosity: value
-                .default_verbosity
-                .as_deref()
-                .map(ProviderCapabilityVerbosity::parse)
-                .transpose()?,
-            server_tools: value.server_tools,
-            supports_remote_compaction: value.supports_remote_compaction,
-            responses_lite: value.responses_lite,
-            supported_cache_ttls: value.supported_cache_ttls,
-            default_cache_ttl: value.default_cache_ttl,
-            default_cache_ttl_secs: value.default_cache_ttl_secs,
-            deferred_tool_mode: value.deferred_tool_mode,
-            image_token_estimate: value.image_token_estimate,
-            file_token_estimate: value.file_token_estimate,
-        })
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CodexAuthStorage {
-    File,
-    Keyring,
-}
-
-impl CodexAuthStorage {
-    fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "file" => Ok(Self::File),
-            "keyring" => Ok(Self::Keyring),
-            _ => Err(format!("unknown Codex auth storage `{value}`")),
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct CodexAuthStatusResponse {
-    pub logged_in: bool,
-    pub email: Option<String>,
-    pub plan: Option<String>,
-    pub storage: Option<CodexAuthStorage>,
-    pub codex_home: Option<String>,
-    pub problem: Option<String>,
-}
-
-impl TryFrom<meridian_core::codex_auth::AuthStatus> for CodexAuthStatusResponse {
-    type Error = String;
-
-    fn try_from(value: meridian_core::codex_auth::AuthStatus) -> Result<Self, Self::Error> {
-        Ok(Self {
-            logged_in: value.logged_in,
-            email: value.email,
-            plan: value.plan,
-            storage: value.storage.as_deref().map(CodexAuthStorage::parse).transpose()?,
-            codex_home: value.codex_home,
-            problem: value.problem,
-        })
-    }
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderCreateRequest {
-    name: String,
-    provider_type: ProviderType,
-    base_url: String,
-    api_format: RequiredNullable<ApiFormat>,
-    catalog_id: RequiredNullable<String>,
-    auth_option: RequiredNullable<String>,
-    local_backend: RequiredNullable<LocalInferenceBackend>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderUpdateRequest {
-    id: String,
-    name: Option<String>,
-    provider_type: Option<ProviderType>,
-    base_url: Option<String>,
-    is_enabled: Option<bool>,
-    api_format: Option<ApiFormat>,
-    credential_kind: Option<CredentialKind>,
-    transport_profile: Option<TransportProfile>,
-    #[serde(default, deserialize_with = "patch_nullable")]
-    catalog_id: Option<RequiredNullable<String>>,
-    /// Absent leaves the logo alone, `null` puts it back to whatever the
-    /// catalog says this vendor is, and a string names a mark.
-    #[serde(default, deserialize_with = "patch_nullable")]
-    icon: Option<RequiredNullable<String>>,
-    /// A plain `Option`, unlike `icon` above: the column is `NOT NULL` with two
-    /// values, so there is no third state to distinguish and absent means
-    /// "leave it alone" with nothing to be confused with.
-    codex_request_shape: Option<bool>,
-    #[serde(default, deserialize_with = "patch_nullable")]
-    local_backend: Option<RequiredNullable<LocalInferenceBackend>>,
-    #[serde(default, deserialize_with = "patch_nullable")]
-    config_json: Option<RequiredNullable<BTreeMap<String, serde_json::Value>>>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderDeleteRequest {
-    id: String,
-}
-
-/// A patch key with three states: absent, null, or a value.
-///
-/// `Option<RequiredNullable<T>>` cannot express it on its own — serde's derive
-/// for `Option` answers a JSON `null` with `None` before the inner type is
-/// reached, so "put it back to the default" and "leave it alone" arrive
-/// identical, and the picker's own default entry would silently do nothing.
-/// `default` supplies the absent case; this is called only when the key is
-/// present, so a null reaching it is an answer somebody gave.
-fn patch_nullable<'de, D, T>(deserializer: D) -> Result<Option<RequiredNullable<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::de::DeserializeOwned,
-{
-    <RequiredNullable<T> as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 
 /// The longest logo name worth storing.
@@ -942,19 +516,6 @@ pub async fn delete_provider(app: tauri::AppHandle, request: ProviderDeleteReque
     Ok(())
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderKeyUpdateRequest {
-    pub provider_id: String,
-    pub api_key: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderKeyTestRequest {
-    pub provider_id: String,
-}
-
 #[tauri::command]
 pub async fn set_provider_key(app: tauri::AppHandle, request: ProviderKeyUpdateRequest) -> Result<(), String> {
     let services = app.services();
@@ -1020,21 +581,6 @@ pub async fn test_provider_key(app: tauri::AppHandle, request: ProviderKeyTestRe
             Err(format!("Could not read the saved key: {e}"))
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProviderModelFetchPolicy {
-    CacheOnly,
-    CacheFirst,
-    ForceRemote,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderModelListRequest {
-    pub provider_id: String,
-    pub fetch_policy: ProviderModelFetchPolicy,
 }
 
 async fn cached_models_for(
@@ -1180,12 +726,6 @@ pub async fn list_provider_models(
     Ok(merged)
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderBalanceReadRequest {
-    pub provider_id: String,
-}
-
 /// What is left on this provider's account, for the few upstreams that say.
 ///
 /// Never cached. A balance is the one figure here whose whole value is being
@@ -1225,13 +765,6 @@ pub async fn get_provider_balance(
         .await
         .map(|balance| Some(balance.into()))
         .map_err(|e| e.to_string())
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProviderCapabilitiesReadRequest {
-    pub provider_id: String,
-    pub model_id: String,
 }
 
 #[tauri::command]
@@ -1349,7 +882,9 @@ mod response_contract_tests {
             serde_json::from_value(serde_json::json!({"id":"p1","local_backend":"gpu"})).unwrap();
         assert!(matches!(
             gpu.local_backend,
-            Some(RequiredNullable(Some(LocalInferenceBackend::Gpu)))
+            Some(RequiredNullable(Some(
+                meridian_core::provider::registry::LocalInferenceBackend::Gpu
+            )))
         ));
         assert!(
             serde_json::from_value::<ProviderUpdateRequest>(serde_json::json!({"id":"p1","local_backend":"future"}))
@@ -1476,7 +1011,7 @@ mod response_contract_tests {
     fn shipped_catalog_maps_to_the_public_response_contract() {
         let responses = meridian_core::provider::catalog::entries()
             .iter()
-            .map(ProviderCatalogEntryInfoResponse::try_from)
+            .map(meridian_core::ipc::provider::ProviderCatalogEntryInfoResponse::try_from)
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert!(!responses.is_empty());
@@ -1487,7 +1022,7 @@ mod response_contract_tests {
     fn balance_response_serializes_decimal_amounts_as_strings() {
         let response = ProviderBalanceInfoResponse {
             is_available: true,
-            accounts: vec![ProviderBalanceAccountInfoResponse {
+            accounts: vec![meridian_core::ipc::provider::ProviderBalanceAccountInfoResponse {
                 currency: "USD".into(),
                 total_balance: "12.3400".parse().unwrap(),
                 granted_balance: Some("0.1".parse().unwrap()),

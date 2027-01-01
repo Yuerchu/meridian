@@ -17,6 +17,7 @@ import { Switch } from '@/components/yuerchu-ui/components/switch/switch'
 import { TextField } from '@/components/yuerchu-ui/components/text-field/text-field'
 import { assetSrc } from '@/lib/asset-src'
 import { can } from '@/lib/capabilities'
+import { assertI64String } from '@/lib/i64'
 import { listen } from '@/lib/transport'
 import type {
   LogicalModelInfoResponse,
@@ -246,7 +247,8 @@ export function StudioPage({ onOpenModelsSettings }: StudioPageProps) {
       }))
       const parsedCount = Number.parseInt(count, 10)
       const parsedDuration = Number.parseInt(durationSeconds, 10)
-      const parsedSeed = seed.trim() ? Number.parseInt(seed.trim(), 10) : null
+      const trimmedSeed = seed.trim()
+      const parsedSeed = trimmedSeed ? assertI64String(trimmedSeed) : null
 
       const created = await api.media.create({
         capability_domain: domain,
@@ -259,7 +261,7 @@ export function StudioPage({ onOpenModelsSettings }: StudioPageProps) {
         count: domain === 'image_gen' && !Number.isNaN(parsedCount) ? parsedCount : null,
         resolution: domain === 'video_gen' ? resolution : null,
         duration_seconds: domain === 'video_gen' && !Number.isNaN(parsedDuration) ? parsedDuration : null,
-        seed: parsedSeed !== null && !Number.isNaN(parsedSeed) ? parsedSeed : null,
+        seed: parsedSeed,
         generate_audio: domain === 'video_gen' ? generateAudio : null,
         conversation_id: null,
       })

@@ -114,7 +114,11 @@ const REQUIRED_FILES = [
   'src-tauri/crates/core/src/ipc/credits.rs',
   'src-tauri/crates/core/src/ipc/devices.rs',
   'src-tauri/crates/core/src/ipc/dream.rs',
+  'src-tauri/crates/core/src/ipc/mcp.rs',
+  'src-tauri/crates/core/src/ipc/media_gen.rs',
+  'src-tauri/crates/core/src/ipc/model_config.rs',
   'src-tauri/crates/core/src/ipc/project.rs',
+  'src-tauri/crates/core/src/ipc/provider.rs',
   'src-tauri/crates/core/src/ipc/queue.rs',
   'src-tauri/crates/core/src/ipc/secret.rs',
   'src-tauri/crates/core/src/ipc/server_auth.rs',
@@ -507,7 +511,10 @@ requireRustFields('src-tauri/src/commands/tool_system.rs', 'CustomToolCreateRequ
   timeout_ms: /^RequiredNullable<i32>$/,
   permission: /^RequiredNullable<Permission>$/,
 })
-requireRustFields(entityResponseFile, 'ModelConfigInfoResponse', {
+const modelConfigIpcFile = 'src-tauri/crates/core/src/ipc/model_config.rs'
+const providerIpcFile = 'src-tauri/crates/core/src/ipc/provider.rs'
+const mcpIpcFile = 'src-tauri/crates/core/src/ipc/mcp.rs'
+requireRustFields(modelConfigIpcFile, 'ModelConfigInfoResponse', {
   profile: /^ModelProfileInfoResponse$/,
   overrides_pricing: /^bool$/,
   pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
@@ -515,21 +522,21 @@ requireRustFields(entityResponseFile, 'ModelConfigInfoResponse', {
   effective_pricing: /^ModelPricingInfoResponse$/,
 })
 // The model's own description, shared by every provider that reaches it.
-requireRustFields(entityResponseFile, 'ModelProfileInfoResponse', {
+requireRustFields(modelConfigIpcFile, 'ModelProfileInfoResponse', {
   capability_overrides: /^Option<(?:\w+::)*ProviderCapabilityOverrides>$/,
   pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
   model_count: /^i64$/,
 })
-requireRustFields(entityResponseFile, 'ModelPricingInfoResponse', {
+requireRustFields(modelConfigIpcFile, 'ModelPricingInfoResponse', {
   pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
 })
 requireRustFields('src-tauri/crates/provider-sdk/src/chat.rs', 'ProviderCapabilities', {
   server_tools: /^Vec<ServerToolKind>$/,
 })
-requireRustFields(entityResponseFile, 'ProviderCapabilityOverrides', {
+requireRustFields(modelConfigIpcFile, 'ProviderCapabilityOverrides', {
   server_tools: /^OverrideField<Vec<(?:\w+::)*ServerToolKind>>$/,
 })
-requireRustFields('src-tauri/src/commands/model_config.rs', 'ModelConfigUpsertRequest', {
+requireRustFields(modelConfigIpcFile, 'ModelConfigUpsertRequest', {
   provider_id: /^String$/,
   model_id: /^String$/,
   profile: /^ModelProfileUpsertRequest$/,
@@ -537,25 +544,25 @@ requireRustFields('src-tauri/src/commands/model_config.rs', 'ModelConfigUpsertRe
   pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
   server_tools: /^RequiredNullable<Vec<(?:\w+::)*ServerToolKind>>$/,
 })
-requireRustFields('src-tauri/src/commands/model_config.rs', 'ModelProfileUpsertRequest', {
+requireRustFields(modelConfigIpcFile, 'ModelProfileUpsertRequest', {
   id: /^RequiredNullable<String>$/,
   name: /^String$/,
   max_output_tokens: /^RequiredNullable<i32>$/,
   capability_overrides: /^RequiredNullable<(?:\w+::)*ProviderCapabilityOverrides>$/,
   pricing_tiers: /^Vec<(?:\w+::)*PriceTier>$/,
 })
-requireRustFields('src-tauri/src/commands/model_config.rs', 'ModelConfigReadRequest', {
+requireRustFields(modelConfigIpcFile, 'ModelConfigReadRequest', {
   provider_id: /^String$/,
   model_id: /^String$/,
 })
-requireRustFields('src-tauri/src/commands/model_config.rs', 'PriceTierRequest', {
+requireRustFields(modelConfigIpcFile, 'PriceTierRequest', {
   input_price: /^(?:\w+::)*Decimal$/,
   output_price: /^(?:\w+::)*Decimal$/,
   cache_read_price: /^RequiredNullable<(?:\w+::)*Decimal>$/,
   cache_write_price: /^RequiredNullable<(?:\w+::)*Decimal>$/,
   cache_write_1h_price: /^RequiredNullable<(?:\w+::)*Decimal>$/,
 })
-requireRustFields('src-tauri/src/commands/provider.rs', 'ProviderCreateRequest', {
+requireRustFields(providerIpcFile, 'ProviderCreateRequest', {
   name: /^String$/,
   provider_type: /^ProviderType$/,
   base_url: /^String$/,
@@ -563,7 +570,7 @@ requireRustFields('src-tauri/src/commands/provider.rs', 'ProviderCreateRequest',
   catalog_id: /^RequiredNullable<String>$/,
   auth_option: /^RequiredNullable<String>$/,
 })
-requireRustFields('src-tauri/src/commands/provider.rs', 'ProviderUpdateRequest', {
+requireRustFields(providerIpcFile, 'ProviderUpdateRequest', {
   id: /^String$/,
   name: /^Option<String>$/,
   provider_type: /^Option<ProviderType>$/,
@@ -573,40 +580,41 @@ requireRustFields('src-tauri/src/commands/provider.rs', 'ProviderUpdateRequest',
   credential_kind: /^Option<CredentialKind>$/,
   transport_profile: /^Option<TransportProfile>$/,
 })
-requireRustFields('src-tauri/src/commands/provider.rs', 'ProviderKeyUpdateRequest', {
+requireRustFields(providerIpcFile, 'ProviderKeyUpdateRequest', {
   provider_id: /^String$/,
   api_key: /^String$/,
 })
-requireRustFields('src-tauri/src/commands/provider.rs', 'ProviderModelListRequest', {
+requireRustFields(providerIpcFile, 'ProviderModelListRequest', {
   provider_id: /^String$/,
   fetch_policy: /^ProviderModelFetchPolicy$/,
 })
-requireRustFields('src-tauri/src/commands/provider.rs', 'ProviderCapabilitiesReadRequest', {
+requireRustFields(providerIpcFile, 'ProviderCapabilitiesReadRequest', {
   provider_id: /^String$/,
   model_id: /^String$/,
 })
-const modelConfigCommandFile = 'src-tauri/src/commands/model_config.rs'
-const modelConfigCommand = readAt(modelConfigCommandFile)
-if (!/<Vec<PriceTierRequest> as serde::Deserialize>::deserialize\(deserializer\)/.test(modelConfigCommand ?? '')) {
-  add(modelConfigCommandFile, 'pricing_tiers 必须经 PriceTierRequest 严格反序列化')
+const modelConfigIpcSource = readAt(modelConfigIpcFile)
+if (!/<Vec<PriceTierRequest> as serde::Deserialize>::deserialize\(deserializer\)/.test(modelConfigIpcSource ?? '')) {
+  add(modelConfigIpcFile, 'pricing_tiers 必须经 PriceTierRequest 严格反序列化')
 }
 if (
-  !/#\[serde\(deserialize_with\s*=\s*"deserialize_price_tiers"\)\]\s*pub pricing_tiers:/.test(modelConfigCommand ?? '')
+  !/#\[serde\(deserialize_with\s*=\s*"deserialize_price_tiers"\)\]\s*pub pricing_tiers:/.test(
+    modelConfigIpcSource ?? '',
+  )
 ) {
-  add(modelConfigCommandFile, 'ModelConfigUpsertRequest.pricing_tiers 必须绑定严格 PriceTierRequest 反序列化器')
+  add(modelConfigIpcFile, 'ModelConfigUpsertRequest.pricing_tiers 必须绑定严格 PriceTierRequest 反序列化器')
 }
-requireRustFields(entityResponseFile, 'McpServerInfoResponse', {
+requireRustFields(mcpIpcFile, 'McpServerInfoResponse', {
   args: /^Option<Vec<String>>$/,
   env: /^Option<(?:BTreeMap|HashMap)<String, String>>$/,
   headers: /^Option<(?:BTreeMap|HashMap)<String, String>>$/,
 })
-requireRustFields('src-tauri/src/commands/mcp.rs', 'McpServerUpdateRequest', {
+requireRustFields(mcpIpcFile, 'McpServerUpdateRequest', {
   id: /^String$/,
   args: /^Option<Option<Vec<String>>>$/,
   env: /^Option<Option<(?:BTreeMap|HashMap)<String, String>>>$/,
   headers: /^Option<Option<(?:BTreeMap|HashMap)<String, String>>>$/,
 })
-requireRustFields('src-tauri/src/commands/mcp.rs', 'McpServerCreateRequest', {
+requireRustFields(mcpIpcFile, 'McpServerCreateRequest', {
   command: /^RequiredNullable<String>$/,
   args: /^RequiredNullable<Vec<String>>$/,
   env: /^RequiredNullable<(?:BTreeMap|HashMap)<String, String>>$/,
@@ -2703,13 +2711,13 @@ if (/body\.ok\s+as\s+T\b/.test(transportSource ?? '') || /return\s+body\.ok\b/.t
   add(transportFile, 'invoke response 禁止 generic cast / unknown passthrough')
 }
 if (
-  !/pub\(crate\) const API_REV:\s*u32\s*=\s*12;/.test(remoteHttp ?? '') ||
-  !/pub\(crate\) const MIN_CLIENT_REV:\s*u32\s*=\s*12;/.test(remoteHttp ?? '')
+  !/pub\(crate\) const API_REV:\s*u32\s*=\s*13;/.test(remoteHttp ?? '') ||
+  !/pub\(crate\) const MIN_CLIENT_REV:\s*u32\s*=\s*13;/.test(remoteHttp ?? '')
 ) {
-  add(remoteHttpFile, 'Rust API_REV 与 MIN_CLIENT_REV 必须共同锁定为 12')
+  add(remoteHttpFile, 'Rust API_REV 与 MIN_CLIENT_REV 必须共同锁定为 13')
 }
-if (!/export const CLIENT_API_REV\s*=\s*12\b/.test(transportSource ?? '')) {
-  add(transportFile, 'TypeScript CLIENT_API_REV 必须与 Rust API_REV 共同锁定为 12')
+if (!/export const CLIENT_API_REV\s*=\s*13\b/.test(transportSource ?? '')) {
+  add(transportFile, 'TypeScript CLIENT_API_REV 必须与 Rust API_REV 共同锁定为 13')
 }
 
 // IPC standardization gate (`.claude/rules/ipc.md`):
@@ -2829,7 +2837,9 @@ const EXACT_RUST_DECIMAL_TYPE = new RegExp(
   `^(?:${RUST_PATH_PREFIX}(?:Option|RequiredNullable)<${RUST_PATH_PREFIX}Decimal>|${RUST_PATH_PREFIX}Decimal)$`,
 )
 const EXACT_RUST_BOOL_TYPE = new RegExp(`^(?:${RUST_PATH_PREFIX}(?:Option|RequiredNullable)<bool>|bool)$`)
+const EXACT_RUST_OVERRIDE_BOOL_TYPE = new RegExp(`^${RUST_PATH_PREFIX}OverrideField<bool>$`)
 
+const CORE_IPC_WIRE_PRIMITIVES = new Set(['RequiredNullable', 'I64String'])
 const coreIpcPublicTypes = readAt('src/types.ts')
 const coreIpcTsTypeAliases = coreIpcPublicTypes == null ? new Map() : typescriptTypeAliases(coreIpcPublicTypes)
 for (const file of coreIpcFiles) {
@@ -2859,20 +2869,35 @@ for (const file of coreIpcFiles) {
       add(file, `meridian_core::ipc DTO ${name} 必须使用 Rust snake_case，禁止 rename_all = "camelCase"`)
     }
     const structSerde = parseRustSerdeFieldAttributes(attributes)
-    if (structSerde.hasDefault) {
-      add(file, `共享 IPC 结构体 ${name} 禁止使用结构体级 #[serde(default)]（会允许缺键）`)
-    }
     const structDerivesSerialize = /\bSerialize\b/.test(attributes)
     const structDerivesDeserialize = /\bDeserialize\b/.test(attributes)
-    if (name !== 'RequiredNullable' && structDerivesDeserialize) {
-      if (!name.endsWith('Request') && !name.endsWith('Response')) {
+    const fieldDecls = rustStructFieldDeclarations(prodWithLiterals, name)
+    const allFieldsOverride =
+      fieldDecls != null &&
+      fieldDecls.size > 0 &&
+      [...fieldDecls.values()].every((fDecl) =>
+        /^OverrideField<[\s\S]+>$/.test(fDecl.type.replace(/^(?:::)?(?:\w+::)*/, '')),
+      )
+    const isOverrideStruct =
+      allFieldsOverride &&
+      structSerde.hasBareDefault &&
+      !structSerde.hasCustomDefault &&
+      /deny_unknown_fields/.test(attributes)
+    if (structSerde.hasDefault && !isOverrideStruct) {
+      add(file, `共享 IPC 结构体 ${name} 禁止使用结构体级 #[serde(default)]（会允许缺键）`)
+    }
+    if (!CORE_IPC_WIRE_PRIMITIVES.has(name) && structDerivesDeserialize) {
+      if (
+        !name.endsWith('Request') &&
+        !name.endsWith('Response') &&
+        !(isOverrideStruct && name.endsWith('Overrides'))
+      ) {
         add(file, `公开 IPC DTO ${name} 必须以 Request 或 Response 结尾`)
       }
       if (!/deny_unknown_fields/.test(attributes)) {
         add(file, `${name} 必须使用 serde deny_unknown_fields`)
       }
     }
-    const fieldDecls = rustStructFieldDeclarations(prodWithLiterals, name)
     if (fieldDecls == null) continue
     const isRequest = name.endsWith('Request')
     const serdeInvalidFields = new Set()
@@ -2884,6 +2909,7 @@ for (const file of coreIpcFiles) {
         isRequest,
         structDerivesSerialize,
         structDerivesDeserialize,
+        isOverrideStruct,
       })
       if (serdeProblems.length > 0) {
         serdeInvalidFields.add(field)
@@ -2892,7 +2918,10 @@ for (const file of coreIpcFiles) {
       if (hasForbiddenChannelIdentifier(field)) {
         add(file, `开源 meridian_core::ipc 禁止包含闭源渠道字段 ${qualified}`)
       }
-      if (isBooleanField(field) && !EXACT_RUST_BOOL_TYPE.test(type)) {
+      if (
+        isBooleanField(field) &&
+        !(isOverrideStruct ? EXACT_RUST_OVERRIDE_BOOL_TYPE.test(type) : EXACT_RUST_BOOL_TYPE.test(type))
+      ) {
         add(file, `公开 IPC 布尔字段 ${qualified} 必须使用 bool，当前为 ${type}`)
       }
       if (isCoreIpcMoneyField(name, field) && !EXACT_RUST_DECIMAL_TYPE.test(type)) {
@@ -2905,7 +2934,13 @@ for (const file of coreIpcFiles) {
         add(file, `公开 IPC 金额字段 ${qualified} 禁止二进制浮点，当前为 ${type}`)
       }
     }
-    if (name !== 'RequiredNullable' && coreIpcPublicTypes != null) {
+    if (name === 'I64String' && coreIpcPublicTypes != null) {
+      if (!/export\s+type\s+\{\s*I64String\s*\}\s+from\s+['"]\.\/lib\/i64['"]/.test(coreIpcPublicTypes)) {
+        add('src/types.ts', 'meridian_core::ipc::I64String 必须在 src/types.ts 中以 branded I64String 导出')
+      }
+      continue
+    }
+    if (!CORE_IPC_WIRE_PRIMITIVES.has(name) && coreIpcPublicTypes != null) {
       const tsDecls = typescriptInterfaceFieldDeclarations(coreIpcPublicTypes, name)
       if (tsDecls == null) {
         add('src/types.ts', `缺少与 meridian_core::ipc::${name} 对应的 TypeScript interface ${name}`)
@@ -2930,6 +2965,7 @@ for (const file of coreIpcFiles) {
             isRequest,
             structDerivesSerialize,
             structDerivesDeserialize,
+            isOverrideStruct,
             serde: fDecl.serde,
           })
           if (expected == null) {

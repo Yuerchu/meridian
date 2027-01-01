@@ -137,7 +137,10 @@ export function parseRustSerdeFieldAttributes(attributes) {
     hasSkipSerializingIf: false,
     skipSerializingIf: null,
     hasSkipDeserializing: false,
+    hasDeserializeWith: false,
     deserializeWith: null,
+    hasSerializeWith: false,
+    serializeWith: null,
     isDoubleOptionDeserializer: false,
     isPatchNullableDeserializer: false,
     isRequiredNullableDeserializer: false,
@@ -199,8 +202,13 @@ export function parseRustSerdeFieldAttributes(attributes) {
       } else if (/^skip_deserializing$/.test(item)) {
         result.hasSkipDeserializing = true
       } else if (/^deserialize_with\s*=/.test(item)) {
+        result.hasDeserializeWith = true
         const val = item.match(/^deserialize_with\s*=\s*"([^"]*)"$/)
         if (val) result.deserializeWith = val[1].trim()
+      } else if (/^serialize_with\s*=/.test(item)) {
+        result.hasSerializeWith = true
+        const val = item.match(/^serialize_with\s*=\s*"([^"]*)"$/)
+        if (val) result.serializeWith = val[1].trim()
       } else if (/^with\s*=/.test(item)) {
         result.hasWith = true
       } else if (/^flatten$/.test(item)) {
@@ -524,7 +532,12 @@ export function stripRustModulePath(type) {
 export function validateSharedIpcFieldSerde(
   qualified,
   fieldDecl,
-  { isRequest = false, structDerivesSerialize = !isRequest, structDerivesDeserialize = isRequest } = {},
+  {
+    isRequest = false,
+    structDerivesSerialize = !isRequest,
+    structDerivesDeserialize = isRequest,
+    isOverrideStruct = false,
+  } = {},
 ) {
   const problems = []
   const normalized = stripRustModulePath((fieldDecl.type ?? '').replace(/\s+/g, ' ').trim())
@@ -541,6 +554,36 @@ export function validateSharedIpcFieldSerde(
   }
   if (serde.hasWith) {
     problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(with)，当前守卫不支持`)
+  }
+  if (serde.hasSerializeWith) {
+    problems.push(`共享 IPC 字段 ${qualified} 使用了 serde(serialize_with)，当前守卫不支持`)
+  }
+
+  const overrideInner = unwrapRustGeneric(normalized, 'OverrideField')
+  if (overrideInner != null) {
+    if (!isOverrideStruct) {
+      problems.push(
+        `共享 IPC 字段 ${qualified} 使用了 OverrideField<T>，但所在结构体不是合法的全 OverrideField 补丁对象（必须全部字段为 OverrideField 且带裸 #[serde(default, deny_unknown_fields)]）`,
+      )
+    }
+    if (serde.hasDefault) {
+      problems.push(
+        `共享 IPC 覆盖字段 ${qualified} 禁止字段级 serde(default)（应由结构体级裸 #[serde(default)] 统一提供）`,
+      )
+    }
+    if (serde.hasSkip || serde.hasSkipSerializing || serde.hasSkipDeserializing) {
+      problems.push(`共享 IPC 覆盖字段 ${qualified} 禁止使用 serde(skip / skip_serializing / skip_deserializing)`)
+    }
+    if (serde.hasDeserializeWith) {
+      problems.push(`共享 IPC 覆盖字段 ${qualified} 禁止使用自定义 serde(deserialize_with)`)
+    }
+    if (
+      structDerivesSerialize &&
+      (!serde.hasSkipSerializingIf || !serdeFnMatches(serde.skipSerializingIf, 'is_unset'))
+    ) {
+      problems.push(`共享 IPC 覆盖字段 ${qualified} 可序列化，必须声明 skip_serializing_if = "OverrideField::is_unset"`)
+    }
+    return problems
   }
 
   const optInner = unwrapRustGeneric(normalized, 'Option')
@@ -703,6 +746,7 @@ export function rustIpcFieldExpectation(
     isRequest = false,
     structDerivesSerialize = !isRequest,
     structDerivesDeserialize = isRequest,
+    isOverrideStruct = false,
     hasDefault = false,
     hasBareDefault = hasDefault,
     hasCustomDefault = false,
@@ -718,14 +762,30 @@ export function rustIpcFieldExpectation(
   const effectiveCustomDefault = serde?.hasCustomDefault ?? hasCustomDefault
   const effectiveSkipIsNone =
     serde != null ? serde.hasSkipSerializingIf && serdeFnMatches(serde.skipSerializingIf, 'is_none') : false
+  const effectiveSkipIsUnset =
+    serde != null ? serde.hasSkipSerializingIf && serdeFnMatches(serde.skipSerializingIf, 'is_unset') : false
   const effectiveReqNull = serde?.isRequiredNullableDeserializer ?? hasRequiredNullableAttr
   const effectiveDoubleOpt = serde?.isDoubleOptionDeserializer ?? hasDoubleOptionAttr
   const effectivePatchNull = serde?.isPatchNullableDeserializer ?? hasPatchNullableAttr
 
-  if (effectiveCustomDefault) return null
+  if (effectiveCustomDefault || serde?.hasSerializeWith) return null
 
   const normalized = stripRustModulePath(rustType.replace(/\s+/g, ' ').trim())
   if (!normalized) return null
+
+  const overrideInner = unwrapRustGeneric(normalized, 'OverrideField')
+  if (overrideInner != null) {
+    if (!isOverrideStruct || effectiveDefault || serde?.hasDeserializeWith || serde?.hasSerializeWith) return null
+    if (structDerivesSerialize && !effectiveSkipIsUnset) return null
+    const normInner = stripRustModulePath(overrideInner)
+    const optInside = unwrapRustGeneric(normInner, 'Option')
+    if (optInside != null) {
+      const mapped = rustIpcTypeToExpectedTs(optInside)
+      return mapped == null ? null : { optional: true, type: `${mapped} | null`, nullable: true }
+    }
+    const mapped = rustIpcTypeToExpectedTs(normInner)
+    return mapped == null ? null : { optional: true, type: mapped, nullable: false }
+  }
 
   const optInner = unwrapRustGeneric(normalized, 'Option')
   if (optInner != null) {
@@ -807,17 +867,26 @@ export function rustIpcTypeToExpectedTs(rustType) {
   const mapInner = unwrapRustGeneric(normalized, 'BTreeMap') ?? unwrapRustGeneric(normalized, 'HashMap')
   if (mapInner != null) {
     const args = splitTopLevelType(mapInner, ',')
-    if (args.length !== 2 || stripRustModulePath(args[0]) !== 'String') return null
+    if (args.length !== 2) return null
     const valueTs = rustIpcTypeToExpectedTs(args[1])
     if (valueTs == null) return null
-    return `Record<string, ${valueTs}>`
+    if (stripRustModulePath(args[0]) === 'String') {
+      return `Record<string, ${valueTs}>`
+    }
+    const keyTs = rustIpcTypeToExpectedTs(args[0])
+    if (keyTs == null || !/^[A-Z][A-Za-z0-9_]*$/.test(keyTs)) return null
+    return `Partial<Record<${keyTs}, ${valueTs}>>`
   }
 
   if (normalized === 'String') return 'string'
   if (normalized === 'bool') return 'boolean'
   if (/^(?:[iu](?:8|16|32|64|size)|f(?:32|64))$/.test(normalized)) return 'number'
   if (normalized === 'Decimal') return 'DecimalString'
+  if (normalized === 'I64String') return 'I64String'
   if (normalized === 'Value') return 'unknown'
+  if (normalized === 'ApiFormat') return 'ProviderApiFormat'
+  if (normalized === 'CredentialKind') return 'ProviderCredentialKind'
+  if (normalized === 'TransportProfile') return 'ProviderTransportProfile'
   if (/^[A-Z][A-Za-z0-9_]*$/.test(normalized)) return normalized
   return null
 }
@@ -833,7 +902,11 @@ export function tsTypeMatchesExpected(actualTs, expectedTs) {
   if (actualParts.length === 0 || actualParts.some((part) => part === '')) return false
   if (actualParts.length !== expectedParts.length) return false
   if (new Set(actualParts).size !== actualParts.length) return false
-  const sortedActual = [...actualParts].sort()
+  const allowJsonValueForUnknown = expectedParts.includes('unknown') && !expectedParts.includes('JsonValue')
+  const normalizedActual = allowJsonValueForUnknown
+    ? actualParts.map((part) => (part === 'JsonValue' ? 'unknown' : part))
+    : actualParts
+  const sortedActual = [...normalizedActual].sort()
   const sortedExpected = [...expectedParts].sort()
   return sortedActual.every((part, index) => part === sortedExpected[index])
 }

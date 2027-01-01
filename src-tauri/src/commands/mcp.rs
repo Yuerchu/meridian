@@ -1,207 +1,21 @@
-use std::collections::BTreeMap;
-
 use crate::ServicesExt;
 use crate::commands::entity_response::{McpServerInfoResponse, McpServerListResponse};
-use crate::commands::model_config::RequiredNullable;
 use meridian_core::db::entity::mcp_server;
-use meridian_core::db::entity::mcp_server::{McpServerChangeset, McpTransport};
+use meridian_core::db::entity::mcp_server::McpServerChangeset;
 use meridian_core::db::sea::DbErr;
 use meridian_core::db::sea::ops::mcp_server as mcp_server_ops;
 use meridian_core::db::types::{Json, SqlBool};
+use meridian_core::ipc::mcp::{McpServerToolInfoResponse, McpToolInfoResponse, McpToolSource};
 use meridian_core::mcp;
 use meridian_core::services::Services;
-use meridian_core::util::{double_option, now_ms};
+use meridian_core::util::now_ms;
 
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub struct McpResolvedToolPolicyInfoResponse {
-    pub scope: meridian_core::agent::hooks::ToolScope,
-    pub loading: meridian_core::agent::hooks::ToolLoading,
-    pub approval: meridian_core::agent::hooks::ToolApprovalPolicy,
-    pub needs_always_reapproval: bool,
-}
-
-impl From<mcp::policy::ResolvedMcpToolPolicy> for McpResolvedToolPolicyInfoResponse {
-    fn from(value: mcp::policy::ResolvedMcpToolPolicy) -> Self {
-        Self {
-            scope: value.scope,
-            loading: value.loading,
-            approval: value.approval,
-            needs_always_reapproval: value.needs_always_reapproval,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub struct McpDefaultPolicyInfoResponse {
-    pub scope: meridian_core::agent::hooks::ToolScope,
-    pub loading: meridian_core::agent::hooks::ToolLoading,
-    pub approval: meridian_core::agent::hooks::ToolApprovalPolicy,
-}
-
-impl From<mcp::policy::McpToolPolicy> for McpDefaultPolicyInfoResponse {
-    fn from(value: mcp::policy::McpToolPolicy) -> Self {
-        Self {
-            scope: value.scope,
-            loading: value.loading,
-            approval: value.approval,
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct McpServerToolInfoResponse {
-    pub server_id: String,
-    pub server_name: String,
-    pub qualified_name: String,
-    pub name: String,
-    pub description: String,
-    pub input_schema: serde_json::Value,
-    pub enabled: bool,
-    pub definition_tokens: usize,
-    pub resolved_policy: McpResolvedToolPolicyInfoResponse,
-}
-
-fn tool_response(
-    value: mcp::McpToolDef,
-    enabled: bool,
-    resolved_policy: mcp::policy::ResolvedMcpToolPolicy,
-) -> McpServerToolInfoResponse {
-    let definition_tokens = mcp::definition_tokens(&value.qualified_name, &value.description, &value.input_schema);
-    McpServerToolInfoResponse {
-        server_id: value.server_id,
-        server_name: value.server_name,
-        qualified_name: value.qualified_name,
-        name: value.name,
-        description: value.description,
-        input_schema: value.input_schema,
-        enabled,
-        definition_tokens,
-        resolved_policy: resolved_policy.into(),
-    }
-}
-
-pub type McpServerToolListResponse = Vec<McpServerToolInfoResponse>;
-
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum McpConnectionStateResponse {
-    Disconnected,
-    Connecting,
-    Connected,
-}
-
-impl From<mcp::ConnectionState> for McpConnectionStateResponse {
-    fn from(value: mcp::ConnectionState) -> Self {
-        match value {
-            mcp::ConnectionState::Disconnected => Self::Disconnected,
-            mcp::ConnectionState::Connecting => Self::Connecting,
-            mcp::ConnectionState::Connected => Self::Connected,
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct McpConnectionStatusInfoResponse {
-    pub server_id: String,
-    pub state: McpConnectionStateResponse,
-    pub tool_count: usize,
-}
-
-impl From<mcp::McpConnectionStatus> for McpConnectionStatusInfoResponse {
-    fn from(value: mcp::McpConnectionStatus) -> Self {
-        Self {
-            server_id: value.server_id,
-            state: value.state.into(),
-            tool_count: value.tool_count,
-        }
-    }
-}
-
-pub type McpConnectionStatusListResponse = Vec<McpConnectionStatusInfoResponse>;
-
-#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum McpToolSource {
-    Builtin,
-    Mcp,
-}
-
-#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum McpToolScope {
-    Any,
-    Group,
-    Private,
-}
-
-#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpToolInfoResponse {
-    pub name: String,
-    pub description: String,
-    pub source: McpToolSource,
-    pub server_name: Option<String>,
-    pub admin_only: Option<bool>,
-    pub needs_approval: Option<bool>,
-    pub scope: Option<McpToolScope>,
-}
-
-pub type McpToolListResponse = Vec<McpToolInfoResponse>;
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpServerCreateRequest {
-    name: String,
-    transport_type: McpTransport,
-    command: RequiredNullable<String>,
-    args: RequiredNullable<Vec<String>>,
-    env: RequiredNullable<BTreeMap<String, String>>,
-    url: RequiredNullable<String>,
-    headers: RequiredNullable<BTreeMap<String, String>>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpServerUpdateRequest {
-    id: String,
-    name: Option<String>,
-    transport_type: Option<McpTransport>,
-    #[serde(default, deserialize_with = "double_option")]
-    command: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    args: Option<Option<Vec<String>>>,
-    #[serde(default, deserialize_with = "double_option")]
-    env: Option<Option<BTreeMap<String, String>>>,
-    #[serde(default, deserialize_with = "double_option")]
-    url: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    headers: Option<Option<BTreeMap<String, String>>>,
-    is_enabled: Option<bool>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpServerDeleteRequest {
-    id: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpServerConnectRequest {
-    id: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpServerDisconnectRequest {
-    id: String,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpToolListRequest {
-    server_id: RequiredNullable<String>,
-}
+pub use meridian_core::ipc::mcp::{
+    McpConnectionStatusListResponse, McpDefaultPolicyInfoResponse, McpDefaultPolicyUpdateRequest,
+    McpServerApproveAlwaysToolsRequest, McpServerConnectRequest, McpServerCreateRequest, McpServerDeleteRequest,
+    McpServerDisconnectRequest, McpServerPolicyUpdateRequest, McpServerToolListResponse, McpServerUpdateRequest,
+    McpToolEnabledUpdateRequest, McpToolListRequest, McpToolListResponse, McpToolPolicyUpdateRequest,
+};
 
 async fn list_mcp_servers_with_services(services: &Services) -> Result<McpServerListResponse, String> {
     let rows = mcp_server_ops::list(&services.db).await.map_err(|e| e.to_string())?;
@@ -472,43 +286,9 @@ pub async fn list_mcp_tools(
                     .map(|j| j.0.as_slice()),
                 &tool.name,
             );
-            tool_response(tool, enabled, resolved)
+            McpServerToolInfoResponse::from_tool_def(tool, enabled, resolved)
         })
         .collect())
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpDefaultPolicyUpdateRequest {
-    scope: meridian_core::agent::hooks::ToolScope,
-    loading: meridian_core::agent::hooks::ToolLoading,
-    approval: meridian_core::agent::hooks::ToolApprovalPolicy,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpServerPolicyUpdateRequest {
-    server_id: String,
-    scope: RequiredNullable<meridian_core::agent::hooks::ToolScope>,
-    loading: RequiredNullable<meridian_core::agent::hooks::ToolLoading>,
-    approval: RequiredNullable<meridian_core::agent::hooks::ToolApprovalPolicy>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpToolPolicyUpdateRequest {
-    server_id: String,
-    tool_name: String,
-    scope: RequiredNullable<meridian_core::agent::hooks::ToolScope>,
-    loading: RequiredNullable<meridian_core::agent::hooks::ToolLoading>,
-    approval: RequiredNullable<meridian_core::agent::hooks::ToolApprovalPolicy>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpServerApproveAlwaysToolsRequest {
-    server_id: String,
-    tool_names: Vec<String>,
 }
 
 #[tauri::command]
@@ -710,14 +490,6 @@ pub async fn set_mcp_approved_always_tools(
     Ok(row.into())
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct McpToolEnabledUpdateRequest {
-    server_id: String,
-    tool_name: String,
-    enabled: bool,
-}
-
 /// Turn one of a server's tools on or off. The name is the server's own, not
 /// the `mcp__…` qualified form. Writes first, then the live snapshot, so a
 /// failed save cannot leave the model seeing a tool the row still offers.
@@ -827,6 +599,7 @@ pub async fn list_tools(app: tauri::AppHandle) -> Result<McpToolListResponse, St
 #[cfg(test)]
 mod response_contract_tests {
     use super::*;
+    use std::collections::BTreeMap;
 
     #[test]
     fn tool_response_is_closed_and_complete() {
@@ -834,6 +607,7 @@ mod response_contract_tests {
             "name": "read_file",
             "description": "",
             "source": "builtin",
+            "server_name": null,
             "admin_only": false,
             "needs_approval": false,
             "scope": "any"

@@ -4,7 +4,7 @@ use crate::ServicesExt;
 use crate::commands::entity_response::{
     LogicalModelInfoResponse, LogicalModelListResponse, ModelConfigInfoResponse, ModelConfigListResponse,
     ModelDeploymentInfoResponse, ModelPricingInfoResponse, ModelProfileInfoResponse, ModelProfileListResponse,
-    ProviderCapabilityOverrides, validate_model_server_tools,
+    ProviderCapabilityOverrides,
 };
 use meridian_core::db::entity::model_profile::{CapabilitySource, ModelProfileChangeset, PricingSource};
 use meridian_core::db::entity::{model_config, model_profile, provider};
@@ -15,8 +15,16 @@ use meridian_core::db::sea::ops::{
     provider as provider_ops,
 };
 use meridian_core::db::types::SqlBool;
+use meridian_core::ipc::model_config::validate_protocol_id;
 use meridian_core::provider::{CapabilityDomain, ProtocolCompliance, RoutingPolicy};
 use meridian_core::util::now_ms;
+
+pub use meridian_core::ipc::RequiredNullable;
+pub use meridian_core::ipc::model_config::{
+    LogicalModelCreateRequest, LogicalModelDeleteRequest, LogicalModelUpdateRequest, ModelConfigDeleteRequest,
+    ModelConfigListRequest, ModelConfigReadRequest, ModelConfigUpsertRequest, ModelDeploymentAttachRequest,
+    ModelDeploymentDeleteRequest, ModelDeploymentProfileSwitchRequest, ModelDeploymentUpdateRequest,
+};
 
 #[derive(Debug)]
 enum GuardedModelConfigMutation<T> {
@@ -330,195 +338,6 @@ async fn sorted_conversation_ids(db: &Db) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
-pub use meridian_core::ipc::RequiredNullable;
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PriceTierRequest {
-    pub min_prompt_tokens: i64,
-    pub input_price: meridian_core::decimal::Decimal,
-    pub output_price: meridian_core::decimal::Decimal,
-    pub cache_read_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_write_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_write_1h_price: RequiredNullable<meridian_core::decimal::Decimal>,
-}
-
-impl From<PriceTierRequest> for meridian_core::agent::pricing::PriceTier {
-    fn from(value: PriceTierRequest) -> Self {
-        Self {
-            min_prompt_tokens: value.min_prompt_tokens,
-            input_price: value.input_price,
-            output_price: value.output_price,
-            cache_read_price: value.cache_read_price.0,
-            cache_write_price: value.cache_write_price.0,
-            cache_write_1h_price: value.cache_write_1h_price.0,
-        }
-    }
-}
-
-fn deserialize_price_tiers<'de, D>(deserializer: D) -> Result<Vec<meridian_core::agent::pricing::PriceTier>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let requests = <Vec<PriceTierRequest> as serde::Deserialize>::deserialize(deserializer)?;
-    Ok(requests.into_iter().map(Into::into).collect())
-}
-
-/// The model half of a save: what this model is, wherever it is served from.
-///
-/// `id` absent means a new profile; naming an existing one is how two providers
-/// come to share a single description, which is the whole point of the split.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelProfileUpsertRequest {
-    pub id: RequiredNullable<String>,
-    pub name: String,
-    pub capability_domain: CapabilityDomain,
-    pub context_window: i32,
-    pub compact_threshold: i32,
-    pub max_output_tokens: RequiredNullable<i32>,
-    pub input_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub output_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_read_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_write_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_write_1h_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_ttl: RequiredNullable<meridian_core::provider::PromptCacheTtl>,
-    #[serde(deserialize_with = "deserialize_price_tiers")]
-    pub pricing_tiers: Vec<meridian_core::agent::pricing::PriceTier>,
-    pub derived_capabilities: RequiredNullable<ProviderCapabilityOverrides>,
-    pub capability_source: RequiredNullable<CapabilitySource>,
-    pub capability_overrides: RequiredNullable<ProviderCapabilityOverrides>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelConfigUpsertRequest {
-    pub provider_id: String,
-    pub model_id: String,
-    pub profile: ModelProfileUpsertRequest,
-    pub protocol_override: RequiredNullable<String>,
-    pub overrides_pricing: bool,
-    pub input_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub output_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_read_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_write_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_write_1h_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    #[serde(deserialize_with = "deserialize_price_tiers")]
-    pub pricing_tiers: Vec<meridian_core::agent::pricing::PriceTier>,
-    pub server_tools: RequiredNullable<Vec<meridian_core::provider::ServerToolKind>>,
-    pub server_tool_price: RequiredNullable<meridian_core::decimal::Decimal>,
-}
-
-impl ModelProfileUpsertRequest {
-    fn validate(mut self) -> Result<Self, String> {
-        if self.name.trim().is_empty() {
-            return Err("profile.name is required".into());
-        }
-        if self.capability_domain == CapabilityDomain::Chat {
-            if self.context_window <= 0 {
-                return Err("context_window must be positive".into());
-            }
-            if self.compact_threshold <= 0 || self.compact_threshold >= self.context_window {
-                return Err("compact_threshold must be positive and smaller than context_window".into());
-            }
-        } else if self.context_window < 0 || self.compact_threshold < 0 {
-            return Err("context_window and compact_threshold must be non-negative".into());
-        }
-        if self.max_output_tokens.0.is_some_and(|value| value <= 0) {
-            return Err("max_output_tokens must be positive".into());
-        }
-        if self.input_price.0.is_some() != self.output_price.0.is_some() {
-            return Err("input_price and output_price must be configured together".into());
-        }
-        for (field, value) in [
-            ("input_price", self.input_price.0.as_ref()),
-            ("output_price", self.output_price.0.as_ref()),
-            ("cache_read_price", self.cache_read_price.0.as_ref()),
-            ("cache_write_price", self.cache_write_price.0.as_ref()),
-            ("cache_write_1h_price", self.cache_write_1h_price.0.as_ref()),
-        ] {
-            if value.is_some_and(meridian_core::decimal::Decimal::is_negative) {
-                return Err(format!("profile.{field} must be non-negative"));
-            }
-        }
-        if !self.pricing_tiers.is_empty() && self.input_price.0.is_none() {
-            return Err("pricing_tiers requires configured input_price and output_price".into());
-        }
-        self.pricing_tiers =
-            meridian_core::agent::pricing::validate_tiers(self.pricing_tiers).map_err(|error| error.to_string())?;
-        if let Some(derived) = self.derived_capabilities.0.as_ref() {
-            derived.storage_json()?;
-        }
-        if let Some(overrides) = self.capability_overrides.0.as_ref() {
-            overrides.storage_json()?;
-        }
-        Ok(self)
-    }
-}
-
-impl ModelConfigUpsertRequest {
-    fn validate(mut self) -> Result<Self, String> {
-        if self.provider_id.trim().is_empty() || self.model_id.trim().is_empty() {
-            return Err("provider_id and model_id are required".into());
-        }
-        if let Some(protocol) = self.protocol_override.0.as_deref() {
-            validate_protocol_id(protocol)?;
-        }
-        self.profile = self.profile.validate()?;
-
-        // Blank-and-ignored and blank-and-meaningful are different states, and
-        // the switch is what says which. A row carrying rates it has switched
-        // off would be a second answer to "what does this cost" — the thing the
-        // profile split exists to prevent.
-        if !self.overrides_pricing {
-            let carried = self.input_price.0.is_some()
-                || self.output_price.0.is_some()
-                || self.cache_read_price.0.is_some()
-                || self.cache_write_price.0.is_some()
-                || self.cache_write_1h_price.0.is_some()
-                || !self.pricing_tiers.is_empty();
-            if carried {
-                return Err("overrides_pricing is off, so the provider price fields must be null".into());
-            }
-        }
-        if self.input_price.0.is_some() != self.output_price.0.is_some() {
-            return Err("input_price and output_price must be configured together".into());
-        }
-        for (field, value) in [
-            ("input_price", self.input_price.0.as_ref()),
-            ("output_price", self.output_price.0.as_ref()),
-            ("cache_read_price", self.cache_read_price.0.as_ref()),
-            ("cache_write_price", self.cache_write_price.0.as_ref()),
-            ("cache_write_1h_price", self.cache_write_1h_price.0.as_ref()),
-            ("server_tool_price", self.server_tool_price.0.as_ref()),
-        ] {
-            if value.is_some_and(meridian_core::decimal::Decimal::is_negative) {
-                return Err(format!("{field} must be non-negative"));
-            }
-        }
-
-        if !self.pricing_tiers.is_empty() && self.input_price.0.is_none() {
-            return Err("pricing_tiers requires configured input_price and output_price".into());
-        }
-        self.pricing_tiers =
-            meridian_core::agent::pricing::validate_tiers(self.pricing_tiers).map_err(|error| error.to_string())?;
-
-        if let Some(tools) = self.server_tools.0.as_ref() {
-            validate_model_server_tools(tools)?;
-            if tools.is_empty() {
-                self.server_tools.0 = None;
-            }
-        }
-        Ok(self)
-    }
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelConfigListRequest {
-    pub provider_id: String,
-}
-
 /// Every model configured on one provider, each beside the profile describing
 /// it and how many providers share that profile.
 #[tauri::command]
@@ -559,13 +378,6 @@ pub async fn list_model_profiles(app: tauri::AppHandle) -> Result<ModelProfileLi
         .into_iter()
         .map(|(profile, count)| ModelProfileInfoResponse::from_row(profile, count))
         .collect()
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelConfigReadRequest {
-    pub provider_id: String,
-    pub model_id: String,
 }
 
 #[tauri::command]
@@ -727,12 +539,6 @@ async fn set_model_config_inner(
     ModelConfigInfoResponse::from_rows(row, saved_profile, count)
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelConfigDeleteRequest {
-    pub id: String,
-}
-
 #[tauri::command]
 pub async fn delete_model_config(app: tauri::AppHandle, request: ModelConfigDeleteRequest) -> Result<(), String> {
     let id = request.id;
@@ -759,25 +565,6 @@ pub async fn delete_model_config(app: tauri::AppHandle, request: ModelConfigDele
         .await
         .map_err(|error| error.to_string())?;
     finish_guarded_model_config_mutation(guarded)
-}
-
-fn patch_nullable<'de, D, T>(deserializer: D) -> Result<Option<RequiredNullable<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::de::DeserializeOwned,
-{
-    <RequiredNullable<T> as serde::Deserialize>::deserialize(deserializer).map(Some)
-}
-
-fn validate_protocol_id(protocol: &str) -> Result<(), String> {
-    if meridian_core::provider::protocols::BUILTIN_PROTOCOLS
-        .iter()
-        .any(|p| p.id == protocol)
-    {
-        Ok(())
-    } else {
-        Err(format!("unknown wire protocol `{protocol}`"))
-    }
 }
 
 fn build_deployment_response(
@@ -901,78 +688,6 @@ pub async fn list_logical_models(app: tauri::AppHandle) -> Result<LogicalModelLi
     Ok(out)
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LogicalModelCreateRequest {
-    pub name: String,
-    pub canonical_id: RequiredNullable<String>,
-    pub capability_domain: CapabilityDomain,
-    pub family: RequiredNullable<String>,
-    pub icon: RequiredNullable<String>,
-    pub routing_policy: RoutingPolicy,
-    pub context_window: i32,
-    pub compact_threshold: i32,
-    pub max_output_tokens: RequiredNullable<i32>,
-    pub input_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub output_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_read_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_write_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_write_1h_price: RequiredNullable<meridian_core::decimal::Decimal>,
-    pub cache_ttl: RequiredNullable<meridian_core::provider::PromptCacheTtl>,
-    #[serde(deserialize_with = "deserialize_price_tiers")]
-    pub pricing_tiers: Vec<meridian_core::agent::pricing::PriceTier>,
-    pub derived_capabilities: RequiredNullable<ProviderCapabilityOverrides>,
-    pub capability_source: RequiredNullable<CapabilitySource>,
-    pub capability_overrides: RequiredNullable<ProviderCapabilityOverrides>,
-}
-
-impl LogicalModelCreateRequest {
-    fn validate(mut self) -> Result<Self, String> {
-        if self.name.trim().is_empty() {
-            return Err("logical model name is required".into());
-        }
-        if self.capability_domain == CapabilityDomain::Chat {
-            if self.context_window <= 0 {
-                return Err("context_window must be positive".into());
-            }
-            if self.compact_threshold <= 0 || self.compact_threshold >= self.context_window {
-                return Err("compact_threshold must be positive and smaller than context_window".into());
-            }
-        } else if self.context_window < 0 || self.compact_threshold < 0 {
-            return Err("context_window and compact_threshold must be non-negative".into());
-        }
-        if self.max_output_tokens.0.is_some_and(|v| v <= 0) {
-            return Err("max_output_tokens must be positive".into());
-        }
-        if self.input_price.0.is_some() != self.output_price.0.is_some() {
-            return Err("input_price and output_price must be configured together".into());
-        }
-        for (field, value) in [
-            ("input_price", self.input_price.0.as_ref()),
-            ("output_price", self.output_price.0.as_ref()),
-            ("cache_read_price", self.cache_read_price.0.as_ref()),
-            ("cache_write_price", self.cache_write_price.0.as_ref()),
-            ("cache_write_1h_price", self.cache_write_1h_price.0.as_ref()),
-        ] {
-            if value.is_some_and(meridian_core::decimal::Decimal::is_negative) {
-                return Err(format!("{field} must be non-negative"));
-            }
-        }
-        if !self.pricing_tiers.is_empty() && self.input_price.0.is_none() {
-            return Err("pricing_tiers requires configured input_price and output_price".into());
-        }
-        self.pricing_tiers =
-            meridian_core::agent::pricing::validate_tiers(self.pricing_tiers).map_err(|error| error.to_string())?;
-        if let Some(derived) = self.derived_capabilities.0.as_ref() {
-            derived.storage_json()?;
-        }
-        if let Some(overrides) = self.capability_overrides.0.as_ref() {
-            overrides.storage_json()?;
-        }
-        Ok(self)
-    }
-}
-
 #[tauri::command]
 pub async fn create_logical_model(
     app: tauri::AppHandle,
@@ -1059,22 +774,6 @@ pub async fn create_logical_model(
     ModelProfileInfoResponse::from_row(saved, 0)
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LogicalModelUpdateRequest {
-    pub id: String,
-    pub name: Option<String>,
-    #[serde(default, deserialize_with = "patch_nullable")]
-    pub canonical_id: Option<RequiredNullable<String>>,
-    pub capability_domain: Option<CapabilityDomain>,
-    #[serde(default, deserialize_with = "patch_nullable")]
-    pub family: Option<RequiredNullable<String>>,
-    #[serde(default, deserialize_with = "patch_nullable")]
-    pub icon: Option<RequiredNullable<String>>,
-    pub routing_policy: Option<RoutingPolicy>,
-    pub is_archived: Option<bool>,
-}
-
 #[tauri::command]
 pub async fn update_logical_model(
     app: tauri::AppHandle,
@@ -1128,13 +827,6 @@ pub async fn update_logical_model(
     ModelProfileInfoResponse::from_row(updated, count)
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LogicalModelDeleteRequest {
-    pub id: String,
-    pub cascade_deployments: bool,
-}
-
 #[tauri::command]
 pub async fn delete_logical_model(app: tauri::AppHandle, request: LogicalModelDeleteRequest) -> Result<(), String> {
     let services = app.services();
@@ -1158,21 +850,6 @@ pub async fn delete_logical_model(app: tauri::AppHandle, request: LogicalModelDe
         .await
         .map_err(|error| error.to_string())?;
     finish_guarded_model_config_mutation(guarded)
-}
-
-/// Explicit opt-in from a provider's discovered model list: links
-/// `(provider_id, model_id)` to an existing logical model (either explicit
-/// `profile_id` or matched by canonical ID) or creates a new logical model +
-/// deployment in one transaction.
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelDeploymentAttachRequest {
-    pub provider_id: String,
-    pub model_id: String,
-    pub display_name: RequiredNullable<String>,
-    pub profile_id: RequiredNullable<String>,
-    pub protocol_override: RequiredNullable<String>,
-    pub priority: RequiredNullable<i32>,
 }
 
 #[tauri::command]
@@ -1354,18 +1031,6 @@ pub async fn attach_model_deployment(
     ModelConfigInfoResponse::from_rows(row, saved_profile, count)
 }
 
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelDeploymentUpdateRequest {
-    pub id: String,
-    pub is_enabled: Option<bool>,
-    pub priority: Option<i32>,
-    #[serde(default, deserialize_with = "patch_nullable")]
-    pub protocol_override: Option<RequiredNullable<String>>,
-    #[serde(default, deserialize_with = "patch_nullable")]
-    pub capability_overrides: Option<RequiredNullable<ProviderCapabilityOverrides>>,
-}
-
 #[tauri::command]
 pub async fn update_model_deployment(
     app: tauri::AppHandle,
@@ -1436,16 +1101,6 @@ pub async fn update_model_deployment(
     ModelConfigInfoResponse::from_rows(row, profile, count)
 }
 
-/// Merge a deployment into an existing logical model (`target_profile_id: Some`)
-/// or split it out onto a brand-new logical model (`target_profile_id: None`).
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelDeploymentProfileSwitchRequest {
-    pub deployment_id: String,
-    pub target_profile_id: RequiredNullable<String>,
-    pub new_profile_name: RequiredNullable<String>,
-}
-
 #[tauri::command]
 pub async fn switch_model_deployment_profile(
     app: tauri::AppHandle,
@@ -1514,12 +1169,6 @@ pub async fn switch_model_deployment_profile(
         .await
         .map_err(|error| error.to_string())??;
     ModelConfigInfoResponse::from_rows(row, profile, count)
-}
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelDeploymentDeleteRequest {
-    pub id: String,
 }
 
 /// Unlink one provider deployment without deleting its logical model even when

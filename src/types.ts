@@ -1,6 +1,8 @@
 import type { DecimalString } from './lib/decimal'
+import type { I64String } from './lib/i64'
 
 export type { DecimalString } from './lib/decimal'
+export type { I64String } from './lib/i64'
 
 export type AssistantListResponse = AssistantInfoResponse[]
 export type ConversationListResponse = ConversationInfoResponse[]
@@ -2741,12 +2743,14 @@ export type ProviderCatalogEntryListResponse = ProviderCatalogEntryInfoResponse[
  * not inherit a terminal's environment, which is the usual reason for "I am
  * logged in but the app says I am not".
  */
+export type CodexAuthStorage = 'file' | 'keyring'
+
 export interface CodexAuthStatusResponse {
   logged_in: boolean
   email: string | null
   plan: string | null
   /** Where the login actually lives. */
-  storage: 'file' | 'keyring' | null
+  storage: CodexAuthStorage | null
   codex_home: string | null
   /** Present when something is wrong, phrased as what to do about it. */
   problem: string | null
@@ -2826,25 +2830,30 @@ export interface McpServerToolInfoResponse {
 
 export type McpServerToolListResponse = McpServerToolInfoResponse[]
 
+export type McpConnectionStateResponse = 'disconnected' | 'connecting' | 'connected'
+
 /** Reported for servers the backend currently has an entry for. A server that
  *  is connected but exposes no tools is still connected — which is exactly what
  *  guessing from the tool list got wrong. */
 export interface McpConnectionStatusInfoResponse {
   server_id: string
-  state: 'disconnected' | 'connecting' | 'connected'
+  state: McpConnectionStateResponse
   tool_count: number
 }
 
 export type McpConnectionStatusListResponse = McpConnectionStatusInfoResponse[]
 
+export type McpToolSource = 'builtin' | 'mcp'
+export type McpToolScope = 'any' | 'group' | 'private'
+
 export interface McpToolInfoResponse {
   name: string
   description: string
-  source: 'builtin' | 'mcp'
+  source: McpToolSource
   server_name: string | null
   admin_only: boolean | null
   needs_approval: boolean | null
-  scope: 'any' | 'group' | 'private' | null
+  scope: McpToolScope | null
 }
 
 export type McpToolListResponse = McpToolInfoResponse[]
@@ -3879,7 +3888,7 @@ export interface MediaGenerationCreateRequest {
   count: number | null
   resolution: string | null
   duration_seconds: number | null
-  seed: number | null
+  seed: I64String | null
   generate_audio: boolean | null
   conversation_id: string | null
 }
@@ -3922,6 +3931,17 @@ export interface MediaAssetInfoResponse {
   watermark_snapshot: string | null
 }
 
+export interface MediaGenerationParamsInfoResponse {
+  aspect_ratio: string | null
+  size: string | null
+  quality: string | null
+  count: number | null
+  resolution: string | null
+  duration_seconds: number | null
+  seed: I64String | null
+  generate_audio: boolean | null
+}
+
 export interface MediaGenerationInfoResponse {
   id: string
   capability_domain: MediaGenerationDomain
@@ -3931,7 +3951,7 @@ export interface MediaGenerationInfoResponse {
   remote_model_id: string | null
   protocol_id: string | null
   prompt: string
-  params_json: string
+  params: MediaGenerationParamsInfoResponse
   status: MediaGenerationStatus
   progress_pct: number | null
   upstream_job_id: string | null
